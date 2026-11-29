@@ -1,0 +1,50 @@
+#!/usr/bin/env lispico-confetti
+# License SPDX: MIT
+
+# WORK IN PROGRESS…
+
+# set-stdout-buffering 0
+set-stdout-buffering 512_000 # Huge buffer, only manually flushing
+
+include "modules/debug.confetti"
+include "modules/const.confetti"
+include "modules/enum-const.confetti"
+include "modules/key-codes.confetti"
+include "modules/terminal-colors.confetti"
+include "modules/prng.confetti"
+include "modules/text-graphics.confetti"
+include "modules/tty-cursor-control.confetti"
+include "modules/print-num-to-buffer.confetti"
+
+include "labyrinth/actions.confetti"
+include "labyrinth/draw.confetti"
+
+prng-urandom-seed
+
+# Wait for these amount of milliseconds for the byte reading.
+# Set to 0 to immediately poll.
+const "key-timeout" 100
+
+do {
+  defer do {
+    tty-show-cursor
+    tty-disable
+  }
+
+  tty-enable
+  tty-hide-cursor
+
+  var "is-running" true
+
+  println "Starting the game…"
+
+  scene-intro
+
+  while is-running do {
+    local-label "next"
+    action = action-noop
+
+    include "labyrinth/key-resolving.confetti"
+    include "labyrinth/actions/handling.confetti"
+  }
+}

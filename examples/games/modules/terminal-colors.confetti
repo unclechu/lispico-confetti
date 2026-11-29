@@ -1,0 +1,153 @@
+# License SPDX: MIT
+
+# ANSI terminal colors and text formatting.
+#
+# SGR escape sequence: ESC[CODEm
+# ESC = ASCII byte 27.
+#
+# Foreground: 30–37, bright 90–97
+# Background: 40–47, bright 100–107
+# Reset: 0
+
+include "terminal-colors/color-constants.confetti"
+include "terminal-colors/packing.confetti"
+
+# Sequence start escape symbol.
+const "tc-esc" 27
+
+arr-new "tc-print-colorized-unpack-buf" u32 tc-max-codes
+
+# Print colorized text to the buffer starting at specified index.
+#
+# Returns new `buf` index right after the added bytes.
+# If unpacked colors count is 0 then plain text is added to the buffer,
+# without any coloring sequences.
+fn "tc-print-colorized" immutable-args \
+  buf buf-index is-auto-reset packed-colors text \
+do {
+  if enable-assert do {
+    assert { type-of buf == s }
+    assert { kind-of buf == var-kind }
+    assert { type-of buf-index == u32 }
+
+    # Is final color reset added automatically?
+    assert { type-of is-auto-reset == u32 }
+
+    assert { type-of packed-colors == u32 }
+    assert { type-of text == s }
+  }
+
+  local "colors-count" {
+    tc-unpack-codes packed-colors { var-ref "tc-print-colorized-unpack-buf" }
+  }
+
+  # If no colors are provided just print the uncolorized text.
+  if colors-count == 0 do {
+    str-set buf buf-index text
+    return { buf-index + str-size text }
+  }
+
+  # Construct ESC[<color>m.
+  str-set buf buf-index tc-esc
+  buf-index = { buf-index + 1 }
+  str-set buf buf-index { str-char "[" }
+  buf-index = { buf-index + 1 }
+
+  local "i" 0
+  repeat colors-count do {
+    defer { i = { i + 1 } }
+
+    # Add separator.
+    if i > 0 do {
+      str-set buf buf-index { str-char ";" }
+      buf-index = { buf-index + 1 }
+    }
+
+    buf-index = {
+      print-num-to-buffer buf buf-index tc-print-colorized-unpack-buf[i]
+    }
+  }
+
+  str-set buf buf-index { str-char "m" }
+  buf-index = { buf-index + 1 }
+
+  # Print the text.
+  str-set buf buf-index text
+  buf-index = { buf-index + str-size text }
+
+  if is-auto-reset == false {
+    return buf-index
+  }
+
+  # Reset terminal formatting with ESC[0m.
+  tc-print-color-reset buf buf-index
+}
+
+freeze "tc-print-colorized"
+
+fn "tc-print-color" immutable-args buf buf-index color do {
+  if enable-assert do {
+    assert { type-of buf == s }
+    assert { kind-of buf == var-kind }
+    assert { type-of buf-index == u32 }
+
+    assert { type-of color == u32 }
+  }
+
+  # Construct ESC[<color>m.
+  str-set buf buf-index tc-esc
+  buf-index = { buf-index + 1 }
+  str-set buf buf-index { str-char "[" }
+  buf-index = { buf-index + 1 }
+  buf-index = { print-num-to-buffer buf buf-index color }
+  str-set buf buf-index { str-char "m" }
+  return { buf-index + 1 }
+}
+
+freeze "tc-print-color"
+
+fn "tc-print-color-reset" immutable-args buf buf-index do {
+  if enable-assert do {
+    assert { type-of buf == s }
+    assert { kind-of buf == var-kind }
+    assert { type-of buf-index == u32 }
+  }
+
+  str-set buf buf-index tc-esc
+  buf-index = { buf-index + 1 }
+  str-set buf buf-index "[0m"
+  buf-index = { buf-index + 3 }
+  return buf-index
+}
+
+freeze "tc-print-color-reset"
+
+if enable-assert do {
+  leave # Comment/remove to test
+
+  local-str-new "buf" 128
+  local "buf-ref" { var-ref "buf" }
+  local "count" 0
+
+  count = tc-print-colorized buf-ref 0 true { tc-pack-codes tc-fg-red; id "Red text" }
+  println { str-take buf count }
+
+  count = tc-print-colorized buf-ref 0 true { tc-pack-codes tc-fg-green; id "Green text" }
+  println { str-take buf count }
+
+  count = tc-print-colorized buf-ref 0 true { tc-pack-codes tc-fg-yellow; id "Yellow text" }
+  println { str-take buf count }
+
+  count = tc-print-colorized buf-ref 0 true { tc-pack-codes tc-reset; id "Default color" }
+  println { str-take buf count }
+
+  count = tc-print-colorized buf-ref 0 true {
+    tc-pack-codes tc-bg-red tc-fg-white tc-bold
+    id "Red bg, white bold fg text"
+  }
+  println { str-take buf count }
+
+  # Confirm no storage allocations.
+  assert { id { gc } == 0 }
+  exit 0
+}

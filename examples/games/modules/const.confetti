@@ -1,0 +1,11 @@
+# License SPDX: MIT
+
+fn "const" args name value do {
+  var name value
+  freeze name
+}
+
+fn "local-const" args name value do {
+  local name value
+  freeze name
+}

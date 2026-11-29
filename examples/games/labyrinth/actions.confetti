@@ -1,0 +1,11 @@
+# License SPDX: MIT
+
+var "action" 0
+
+# Action constants
+enum-const "action-noop"
+enum-const "action-go-up"
+enum-const "action-go-down"
+enum-const "action-go-right"
+enum-const "action-go-left"
+enum-const "action-quit-game"

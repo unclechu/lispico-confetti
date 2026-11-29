@@ -1,0 +1,154 @@
+# License SPDX: MIT
+
+# Maximum number of SGR codes stored in one u32.
+const "tc-max-codes" 4
+
+const "tc-8bits-total" 256
+
+# Unused 8-bit slot marker.
+# SGR code 0 is valid (reset), so use 255 instead.
+const "tc-code-unused" { tc-8bits-total - 1 }
+
+# Four unused slots (0xFFFFFFFF, u32 maximum).
+var "tc-codes-empty" 0
+repeat tc-max-codes {
+  tc-codes-empty = {
+    id { tc-codes-empty * tc-8bits-total }
+    + tc-code-unused
+  }
+}
+freeze "tc-codes-empty"
+if enable-assert do {
+  assert { tc-codes-empty == u32-max }
+  assert { tc-codes-empty == 4_294_967_295 }
+}
+
+# Pack 0–4 SGR codes into one u32.
+# The first code occupies the least significant 8 bits.
+# No storage allocations.
+fn "tc-pack-codes" immutable-var-args do {
+  if enable-assert {
+    assert { argc <= tc-max-codes }
+  }
+
+  local "packed" 0
+  local "i" tc-max-codes
+
+  # Process the slots from highest to lowest.
+  # Each step shifts the accumulated value by one byte (8 bits).
+  repeat tc-max-codes do {
+    i = { i - 1 }
+
+    # Use 255 for slots without an argument.
+    local "code" tc-code-unused
+
+    # If argument is provided then store to `code`.
+    if i < argc do {
+      if enable-assert {
+        assert { type-of { get-arg i } == u32 }
+      }
+
+      code = { get-arg i }
+
+      if enable-assert {
+        assert { code < tc-code-unused }
+      }
+    }
+
+    # packed = packed * 256 + code
+    # Multiplication by 256 shifts existing bytes 8 bits left.
+    packed = { id { packed * tc-8bits-total } + code }
+  }
+
+  return packed
+}
+
+freeze "tc-pack-codes"
+
+# Decode a packed u32 into the first 4 elements of a named u32 array.
+# Returns the number of active SGR codes in the range [0, 4].
+# Unused slots (up to `tc-max-codes`, if the buffer is bigger the rest is
+# untouched) will be set to `tc-code-unused` (255).
+# No storage allocations.
+fn "tc-unpack-codes" immutable-args packed buffer-name do {
+  if enable-assert do {
+    assert { type-of packed == u32 }
+    assert { type-of buffer-name == s }
+    assert { arr-type buffer-name == u32 }
+    assert { arr-size buffer-name >= tc-max-codes }
+  }
+
+  local "remaining" packed
+  local "count" 0
+  local "i" 0
+
+  repeat tc-max-codes do {
+    # Extract the lowest 8 bits.
+    # Since 256 = 2^8, modulo 256 isolates one byte.
+    local "code" { mod remaining tc-8bits-total }
+
+    # Write into the existing destination array.
+    arr-set buffer-name i code
+
+    # Count actual codes, excluding unused slots.
+    if code != tc-code-unused {
+      count = { count + 1 }
+    }
+
+    # Discard the lowest 8 bits before extracting the next byte.
+    remaining = { div remaining tc-8bits-total }
+
+    i = { i + 1 }
+  }
+
+  return count
+}
+
+freeze "tc-unpack-codes"
+
+# Tests for packing/unpacking.
+if enable-assert do {
+  local-arr-new "unpack-buf" u32 tc-max-codes
+  gc # Make sure storage allocations is 0
+
+  do {
+    local "packed" { tc-pack-codes tc-bold tc-fg-red tc-bg-blue }
+    local "count" { tc-unpack-codes packed { var-ref "unpack-buf" } }
+
+    assert { count == 3 }
+    assert { unpack-buf[0] == tc-bold }
+    assert { unpack-buf[1] == tc-fg-red }
+    assert { unpack-buf[2] == tc-bg-blue }
+    assert { unpack-buf[3] == tc-code-unused }
+  }
+
+  # Check that SGR code 0 is preserved.
+  do {
+    local "packed" { tc-pack-codes tc-reset }
+
+    assert { tc-unpack-codes packed { var-ref "unpack-buf" } == 1 }
+    assert { unpack-buf[0] == tc-reset }
+    assert { unpack-buf[1] == tc-code-unused }
+    assert { unpack-buf[2] == tc-code-unused }
+    assert { unpack-buf[3] == tc-code-unused }
+  }
+
+  # Check the empty representation.
+  do {
+    local "packed" { tc-pack-codes }
+
+    assert { packed == tc-codes-empty }
+    assert { tc-unpack-codes packed { var-ref "unpack-buf" } == 0 }
+    assert { unpack-buf[0] == tc-code-unused }
+    assert { unpack-buf[1] == tc-code-unused }
+    assert { unpack-buf[2] == tc-code-unused }
+    assert { unpack-buf[3] == tc-code-unused }
+  }
+
+  # Confirm no allocations.
+  assert { id { gc } == 0 }
+
+  # Clean-up
+  reset "unpack-buf"
+  gc
+}

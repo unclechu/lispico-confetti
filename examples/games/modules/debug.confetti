@@ -1,0 +1,3 @@
+if { kind-of "enable-assert" == empty-kind } then {
+  var "enable-assert" true
+}

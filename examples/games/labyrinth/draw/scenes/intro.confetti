@@ -1,0 +1,272 @@
+# License SPDX: MIT
+
+fn "ir" immutable-args x { immutable-ref x }
+
+arr-new "scene-intro-logo" s 7
+scene-intro-logo[0] = ir "X      XXX  XXXX  X   X XXXX  XXXXX X   X XXXXX X   X"
+scene-intro-logo[1] = ir "X     X   X X   X X   X X   X   X   X   X   X   X   X"
+scene-intro-logo[2] = ir "X     X   X X   X  X X  X   X   X   XX  X   X   X   X"
+scene-intro-logo[3] = ir "X     XXXXX XXXX    X   XXXX    X   X X X   X   XXXXX"
+scene-intro-logo[4] = ir "X     X   X X   X   X   X  X    X   X  XX   X   X   X"
+scene-intro-logo[5] = ir "X     X   X X   X   X   X   X   X   X   X   X   X   X"
+scene-intro-logo[6] = ir "XXXXX X   X XXXX    X   X   X XXXXX X   X   X   X   X"
+freeze "scene-intro-logo"
+
+const "scene-intro-logo-w" { str-size scene-intro-logo[0] }
+const "scene-intro-logo-h" { arr-size scene-intro-logo }
+
+do {
+  var "scene-intro-logo-pos-x" {
+    id { terminal-size[0] - scene-intro-logo-w } / 2
+  }
+
+  if scene-intro-logo-pos-x > terminal-size[0] {
+    scene-intro-logo-pos-x = 0
+  }
+
+  freeze "scene-intro-logo-pos-x"
+}
+
+do {
+  var "scene-intro-logo-pos-y" {
+    id { terminal-size[1] - scene-intro-logo-h } / 2
+  }
+
+  if scene-intro-logo-pos-y > terminal-size[1] {
+    scene-intro-logo-pos-y = 0
+  }
+
+  freeze "scene-intro-logo-pos-y"
+}
+
+const "scene-intro-logo-pos-x-last" {
+  id { scene-intro-logo-pos-x + scene-intro-logo-w } - 1
+}
+
+const "scene-intro-logo-pos-y-last" {
+  id { scene-intro-logo-pos-y + scene-intro-logo-h } - 1
+}
+
+fn "scene-intro" do {
+  local "row" 0
+  local "col" 0
+
+  local "buf-ref" { var-ref "draw-stdout-buffer" }
+  local "buf-idx" 0
+
+  # For a slice to render.
+  # Each actual print to stderr updates `from-idx = buf-idx` to mark the
+  # preceding slice as already handled.
+  local "from-idx" buf-idx
+
+  local "space" { ir " " }
+  local "space-char" { str-char space }
+
+  local "last-col" { terminal-size[0] - 1 }
+  local "last-row" { terminal-size[1] - 1 }
+
+  # Immutable reference to a string to render.
+  # It should appear on the screen as a single char
+  # but can have multiple bytes to represent some unicode glyphs.
+  local "text" space
+  local "text-ref" { var-ref "text" }
+
+  # Iterate over rows
+  repeat terminal-size[1] do {
+    col = 0
+
+    buf-idx = { tty-move-cursor buf-ref buf-idx 0 row }
+
+    # Iterate over row columns
+    repeat terminal-size[0] do {
+      # Drawing a frame
+      if row == 0 do {
+
+        buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
+        buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+
+        if col == 0 {
+          override text-ref tg-dbox-top-left
+        } else if col == last-col {
+          override text-ref tg-dbox-top-right
+        } else {
+          override text-ref tg-dbox-horizontal
+        }
+
+      # Drawing a frame
+      } else if row == last-row do {
+
+        buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
+        buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+
+        if col == 0 {
+          override text-ref tg-dbox-bottom-left
+        } else if col == last-col {
+          override text-ref tg-dbox-bottom-right
+        } else {
+          override text-ref tg-dbox-horizontal
+        }
+
+      # All rows in between first and last one
+      } else {
+
+        if { id { col == 0 } || { col == last-col } } do {
+
+          override text-ref tg-dbox-vertical
+
+          buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
+          buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+
+        } else if {
+          id { row >= scene-intro-logo-pos-y }
+          && { row <= scene-intro-logo-pos-y-last }
+          && { col >= scene-intro-logo-pos-x }
+          && { col <= scene-intro-logo-pos-x-last }
+        } do {
+
+          # Logo rendering
+
+          local "logo-line" {
+            ir { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
+          }
+
+          local "logo-char" {
+            $logo-line[] { col - scene-intro-logo-pos-x }
+          }
+
+          if logo-char == space-char do {
+
+            override text-ref space
+
+            buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
+            buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+
+          } else do {
+
+            override text-ref tg-medium-shade
+
+            buf-idx = tc-print-color buf-ref buf-idx {
+              tc-all-non-default-fg[] {
+                prng-below { arr-size tc-all-non-default-fg }
+              }
+            }
+
+            buf-idx = tc-print-color buf-ref buf-idx tc-bg-white
+
+          }
+
+        } else do {
+
+          override text-ref space
+
+          buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
+          buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+
+        }
+      }
+
+      # Print char
+      str-set buf-ref buf-idx text
+      buf-idx = { buf-idx + { str-size text } }
+
+      buf-idx = tc-print-color-reset buf-ref buf-idx
+
+      col = { col + 1 }
+    }
+
+    # Per-row printing
+    print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
+    from-idx = buf-idx
+    flush-stdout
+
+    row = { row + 1 }
+  }
+
+  # Reset color at the end.
+  buf-idx = tc-print-color-reset buf-ref buf-idx
+
+  # Print what is not rendered yet (if nothing then entire screen at once).
+  print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
+  from-idx = buf-idx
+  flush-stdout
+}
+
+freeze "scene-intro"
+
+fn "scene-intro-update" do {
+  local "row" 0
+  local "col" 0
+
+  local "buf-ref" { var-ref "draw-stdout-buffer" }
+  local "buf-idx" 0
+  local "from-idx" buf-idx
+
+  local "space" { ir " " }
+  local "space-char" { str-char space }
+
+  local "text" space
+  local "text-ref" { var-ref "text" }
+
+  row = scene-intro-logo-pos-y
+  if row == 0 { row = { row + 1 } }
+
+  repeat scene-intro-logo-h do {
+    if { row > { terminal-size[1] - 2 } } then { break }
+
+    col = scene-intro-logo-pos-x
+    if col == 0 { col = { col + 1 } }
+
+    buf-idx = { tty-move-cursor buf-ref buf-idx col row }
+
+    repeat scene-intro-logo-w do {
+      if { col > { terminal-size[0] - 2 } } then { break }
+
+      local "logo-line" {
+        ir { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
+      }
+
+      local "logo-char" {
+        $logo-line[] { col - scene-intro-logo-pos-x }
+      }
+
+      if logo-char == space-char do {
+
+        buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
+        buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+
+        str-set buf-ref buf-idx space-char
+        buf-idx = { buf-idx + 1 }
+
+      } else do {
+
+        override text-ref tg-medium-shade
+
+        buf-idx = tc-print-color buf-ref buf-idx {
+          tc-all-non-default-fg[] {
+            prng-below { arr-size tc-all-non-default-fg }
+          }
+        }
+
+        buf-idx = tc-print-color buf-ref buf-idx tc-bg-white
+
+        str-set buf-ref buf-idx tg-medium-shade
+        buf-idx = { buf-idx + { str-size tg-medium-shade } }
+
+      }
+
+      col = { col + 1 }
+    }
+
+    row = { row + 1 }
+  }
+
+  # Reset color at the end.
+  buf-idx = tc-print-color-reset buf-ref buf-idx
+
+  # Print what is not rendered yet (if nothing then entire screen at once).
+  print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
+  from-idx = buf-idx
+  flush-stdout
+}
+
+freeze "scene-intro-update"

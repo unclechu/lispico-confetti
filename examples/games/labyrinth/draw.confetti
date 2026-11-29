@@ -1,0 +1,13 @@
+# License SPDX: MIT
+
+arr-new "terminal-size" u32 2
+tty-size "terminal-size"
+freeze "terminal-size"
+
+var "terminal-matrix-size" { terminal-size[0] * terminal-size[1] }
+freeze "terminal-matrix-size"
+
+include "draw/buffers.confetti"
+
+# Scenes
+include "draw/scenes/intro.confetti"

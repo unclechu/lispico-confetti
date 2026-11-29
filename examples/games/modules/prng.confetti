@@ -1,0 +1,199 @@
+# Seeded pseudo-random numbers generator implementation.
+#
+# License SPDX: MIT
+#
+# Park–Miller (MINSTD, multiplier 48271) PRNG implementation.
+#
+# Formula: X[n+1] = (48271 * X[n]) mod 2147483647
+
+var "prng-park-miller-multiplier" 48_271
+freeze "prng-park-miller-multiplier"
+
+var "prng-park-miller-modulus" 2_147_483_647
+freeze "prng-park-miller-modulus"
+
+var "prng-park-miller-integer-quotient" {
+  div prng-park-miller-modulus prng-park-miller-multiplier
+}
+freeze "prng-park-miller-integer-quotient"
+
+var "prng-park-miller-integer-remainder" {
+  mod prng-park-miller-modulus prng-park-miller-multiplier
+}
+freeze "prng-park-miller-integer-remainder"
+
+# Maximum valid `prng-state`.
+# Minimum state is 1, it cannot be 0 because:
+# (0 * prng-park-miller-multiplier) mod prng-park-miller-modulus = 0
+# thus every subsequent generation would also be 0.
+var "prng-park-miller-modulus-1" { prng-park-miller-modulus - 1 }
+freeze "prng-park-miller-modulus-1"
+
+if enable-assert do {
+  assert { prng-park-miller-integer-remainder == 3_399 }
+  assert { prng-park-miller-integer-quotient == 44_488 }
+  assert { prng-park-miller-modulus-1 == 2_147_483_646 }
+}
+
+# PRNG state. Must always be in the range [1, prng-park-miller-modulus-1].
+var "prng-state" 1
+
+# Initialize the PRNG with a reproducible u32 seed.
+fn "prng-seed" args seed do {
+  # +1 so that it is never 0 (invalid state).
+  prng-state = { mod seed prng-park-miller-modulus-1 + 1 }
+}
+
+# Generate the next pseudo-random number.
+# Returns u32 in the range [1, prng-park-miller-modulus-1].
+fn "prng-next" do {
+  # Schrage’s method computes:
+  #
+  #   (prng-park-miller-multiplier * prng-state) mod prng-park-miller-modulus
+  #
+  # without multiplying two potentially large integers directly.
+  #
+  # Let:
+  #   M = modulus
+  #   A = multiplier
+  #   Q = M div A (integer quotient)
+  #   R = M mod A (integer remainder)
+  #
+  # By the definition of integer division:
+  #
+  #   M = A * Q + R
+  #   A * Q = M - R
+  #
+  # Split the current state into its quotient and remainder modulo Q:
+  #
+  #   prng-state = high * Q + low
+  #
+  # Then the original multiplication can be rewritten as:
+  #
+  #   A * prng-state = A * (high * Q + low)
+  #                  = A * low + high * (M - R)
+  #                  = A * low - high * R + high * M
+  #
+  # Since high * M is divisible by M, it disappears modulo M:
+  #
+  #   (A * prng-state) mod M = (A * low - high * R) mod M
+  #
+  # Both products on the right fit into u32, avoiding overflow.
+  local "high" { div prng-state prng-park-miller-integer-quotient }
+  local "low" { mod prng-state prng-park-miller-integer-quotient }
+
+  local "a" { low * prng-park-miller-multiplier }
+  local "b" { high * prng-park-miller-integer-remainder }
+
+  # The difference (a - b) represents the next state modulo M.
+  #
+  # If a > b, the result is already positive and within the valid
+  # state range [1, M - 1].
+  #
+  # Otherwise, add M to obtain the equivalent positive remainder:
+  #
+  #   (a - b) mod M = a + M - b
+  #
+  # Adding M before subtracting b avoids unsigned underflow.
+  # The intermediate value (a + M) also fits into u32.
+  if a > b {
+    prng-state = { a - b }
+  } else {
+    prng-state = { id { a + prng-park-miller-modulus } - b }
+  }
+
+  return prng-state
+}
+
+# Generate a number in the range [0, BOUND).
+# Minimum is 0, maximum is BOUND - 1.
+fn "prng-below" args bound do {
+  if enable-assert do {
+    assert { bound > 0 }
+    assert { bound <= prng-park-miller-modulus-1 }
+  }
+
+  # Rejection sampling avoids modulo bias.
+  #
+  # The PRNG generates values in [1, M - 1].
+  # Subtracting 1 maps them to [0, M - 2], providing exactly
+  # (M - 1) possible values.
+  #
+  # Simply calculating (value mod bound) can introduce modulo bias
+  # when (M - 1) is not divisible by bound.
+  #
+  # For example, with 10 possible values (0..9) and bound = 4:
+  #
+  #   0 mod 4 = 0    4 mod 4 = 0    8 mod 4 = 0
+  #   1 mod 4 = 1    5 mod 4 = 1    9 mod 4 = 1
+  #   2 mod 4 = 2    6 mod 4 = 2
+  #   3 mod 4 = 3    7 mod 4 = 3
+  #
+  # Results 0 and 1 occur three times, while 2 and 3 occur twice.
+  # Therefore, the resulting distribution is not uniform.
+  #
+  # To avoid this, calculate the largest multiple of bound that
+  # does not exceed the number of possible PRNG values:
+  #
+  #   cutoff = (M - 1) - ((M - 1) mod bound)
+  #
+  # The range [0, cutoff - 1] contains an exact multiple of bound
+  # values, so every remainder occurs equally often.
+  local "cutoff" {
+    prng-park-miller-modulus-1 - { mod prng-park-miller-modulus-1 bound }
+  }
+
+  # Generate a value in [0, M - 2].
+  local "value" { id { prng-next } - 1 }
+
+  # Reject values outside the unbiased range and generate again.
+  # The rejected tail contains fewer than bound values.
+  while value >= cutoff do {
+    value = { id { prng-next } - 1 }
+  }
+
+  return { mod value bound }
+}
+
+# Get a random number within inclusive [from, to] range.
+fn "prng-range" args min max do {
+  if enable-assert {
+    assert {
+      min <= max
+      id "Range minimum can’t be bigger than maximum"
+    }
+  }
+
+  local "total" { max - min }
+
+  if enable-assert {
+    assert {
+      total < prng-park-miller-modulus-1
+      id "PRNG can provide at most (modulus - 1) distinct values."
+    }
+  }
+
+  prng-below { total + 1 } + min
+}
+
+# Seed the PRNG using four bytes from /dev/urandom.
+# Each byte contributes its value multiplied by 256^INDEX (2^(8 * INDEX)).
+# So filling 4 of 256 max (8 bits) values into u32 value (32 bits).
+fn "prng-urandom-seed" do {
+  local "bytes-amount" 4
+  local "bytes" { read-file "/dev/urandom" bytes-amount }
+
+  if enable-assert {
+    assert { str-size bytes == bytes-amount }
+  }
+
+  local "seed" 0
+  local "i" 0
+
+  repeat bytes-amount do {
+    seed = { seed + { $bytes[i] * { pow 256 i } } }
+    i = { i + 1 }
+  }
+
+  prng-seed seed
+}

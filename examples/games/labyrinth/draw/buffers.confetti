@@ -1,0 +1,63 @@
+# License SPDX: MIT
+
+# Text buffers.
+# Storing numeric values to support UTF-8 glyphs that won’t fit an str char.
+arr-new "draw-buffer-last" u32 terminal-matrix-size
+arr-new "draw-buffer" u32 terminal-matrix-size
+
+# Terminal colors buffers (encoding up to 4 8-bit colors in a single u32).
+# See `colors-encoding.confetti`.
+arr-new "draw-tc-buffer-last" u32 terminal-matrix-size
+arr-new "draw-tc-buffer" u32 terminal-matrix-size
+
+# Each number is up to 3 digits.
+# Note that when you store coloring as single u32
+# you can only fit 4 (8-bit) colors maximum in a single u32 value.
+const "u32-encoded-colors-max-numbers-amount" 4
+
+# Maximum number of bytes needed to render one cell.
+const "draw-max-cell-bytes" {
+  + {
+    # str-size unicode-utf8-buffer # UTF-8 glyph: 4 bytes
+    id 4 # UTF-8 glyph: 4 bytes
+
+    id 4 # ANSI color reset: ESC[0m
+
+    # ANSI SGR sequence: 18 bytes
+    + {
+      id 3 # Escape sequence + `[` + `m`
+      u32-encoded-colors-max-numbers-amount * 3 # Number up to 3 digits
+      u32-encoded-colors-max-numbers-amount - 1 # Separators (`;`) between numbers
+    }
+  }
+}
+
+# Maximum cursor-positioning sequence length per row.
+# ESC[ROW;1H, with ROW containing up to 4 decimal digits.
+const "draw-max-row-prefix-bytes" {
+  + {
+    id 4 # Escape symbol + `[` + `;` + final `H`
+    id 4 # Maximum amount of row digits
+    id 1 # One digit for 1st column
+  }
+}
+
+if enable-assert {
+  assert {
+    terminal-size[1] <= 9999
+    id "Rows amount must not be more than 4 digits!"
+  }
+}
+
+# Allocate a reusable stdout buffer for the entire screen.
+str-new "draw-stdout-buffer" {
+  # Calculate worst-case scenario maximum size.
+  + {
+    id { terminal-size[0] * terminal-size[1] } * draw-max-cell-bytes
+
+    # Assuming only jumps to the beginning of the rows.
+    terminal-size[1] * draw-max-row-prefix-bytes
+
+    id 4 # Few extra safety bytes
+  }
+}

@@ -1,0 +1,84 @@
+# License SPDX: MIT
+
+# Write a decimal number in the range [0, 999] into `buf`.
+# Returns the index immediately after the last written digit.
+# No storage allocations.
+fn "print-num-to-buffer" immutable-args buf buf-index number do {
+  if enable-assert do {
+    assert { type-of buf == s }
+    assert { kind-of buf == var-kind }
+    assert { type-of buf-index == u32 }
+
+    assert { type-of number == u32 }
+    assert { number <= 999 }
+  }
+
+  # ASCII digits '0'..'9' have byte values 48..57.
+  # Adding 48 converts a numeric digit to its ASCII representation.
+
+  # Hundreds: number / 100.
+  # Only write this digit if it is nonzero.
+  if number >= 100 do {
+    str-set buf buf-index { 48 + { div number 100 } }
+    buf-index = { buf-index + 1 }
+  }
+
+  # Tens: (number / 10) % 10.
+  # Write this digit for any number >= 10, including the zero
+  # in numbers such as 105.
+  if number >= 10 do {
+    str-set buf buf-index { 48 + { mod { div number 10; id 10 } } }
+    buf-index = { buf-index + 1 }
+  }
+
+  # Ones: number % 10.
+  # Always write at least one digit, including for number 0.
+  str-set buf buf-index { 48 + { mod number 10 } }
+  return { buf-index + 1 }
+}
+
+freeze "print-num-to-buffer"
+
+# Asserts for the `print-num-to-buffer` behavior.
+if enable-assert do {
+  # Make sure GC returns 0 before the `print-num-to-buffer` call.
+  gc
+
+  local "index" 0
+  local-str-new "tmp-buf" 16
+  local "buf-ref" { var-ref "tmp-buf" }
+
+  assert {
+    do {
+      $tmp-buf[0] = "A"
+      index = { print-num-to-buffer buf-ref 1 2 }
+      $tmp-buf[index] = { str-char "B" }
+      str-take tmp-buf { index + 1 } == "A2B"
+    }
+  }
+
+  assert {
+    do {
+      $tmp-buf[0] = "A"
+      index = { print-num-to-buffer buf-ref 1 23 }
+      $tmp-buf[index] = { str-char "B" }
+      str-take tmp-buf { index + 1 } == "A23B"
+    }
+  }
+
+  assert {
+    do {
+      $tmp-buf[0] = "A"
+      index = { print-num-to-buffer buf-ref 1 234 }
+      $tmp-buf[index] = { str-char "B" }
+      str-take tmp-buf { index + 1 } == "A234B"
+    }
+  }
+
+  # Confirm no storage allocations.
+  assert { id { gc } == 0 }
+
+  # Clean-up
+  reset "tmp-buf"
+  gc
+}

@@ -1,0 +1,59 @@
+# Reusable buffer for encoding one Unicode code point.
+# UTF-8 requires at most 4 bytes per code point.
+str-new "unicode-utf8-buffer" 4
+
+# Get a Unicode code point encoded as UTF-8.
+# Supports the complete Unicode range [0, 1_114_111],
+# excluding surrogate code points [55_296, 57_343].
+# No storage allocations.
+#
+# Returns an immutable string view (can mutate on next `unicode-glyph` call!).
+fn "get-unicode-glyph-str" immutable-args codepoint do {
+  if enable-assert do {
+    assert { type-of codepoint == u32 }
+    assert { codepoint <= 1_114_111 }
+
+    # Unicode surrogate code points are invalid UTF-8 scalar values.
+    if codepoint >= 55_296 do {
+      assert { codepoint > 57_343 }
+    }
+  }
+
+  local "length" 0
+
+  if codepoint < 128 do {
+    # U+0000..U+007F: 1 byte.
+    # 0xxxxxxx
+    $unicode-utf8-buffer[0] = codepoint
+    length = 1
+
+  } else if codepoint < 2_048 do {
+    # U+0080..U+07FF: 2 bytes.
+    # 110xxxxx 10xxxxxx
+    $unicode-utf8-buffer[0] = { 192 + { div codepoint 64 } }
+    $unicode-utf8-buffer[1] = { 128 + { mod codepoint 64 } }
+    length = 2
+
+  } else if codepoint < 65_536 do {
+    # U+0800..U+FFFF: 3 bytes.
+    # 1110xxxx 10xxxxxx 10xxxxxx
+    $unicode-utf8-buffer[0] = { 224 + { div codepoint 4_096 } }
+    $unicode-utf8-buffer[1] = { 128 + { mod { div codepoint 64; id 64 } } }
+    $unicode-utf8-buffer[2] = { 128 + { mod codepoint 64 } }
+    length = 3
+
+  } else do {
+    # U+10000..U+10FFFF: 4 bytes.
+    # 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
+    $unicode-utf8-buffer[0] = { 240 + { div codepoint 262_144 } }
+    $unicode-utf8-buffer[1] = { 128 + { mod { div codepoint 4_096; id 64 } } }
+    $unicode-utf8-buffer[2] = { 128 + { mod { div codepoint 64; id 64 } } }
+    $unicode-utf8-buffer[3] = { 128 + { mod codepoint 64 } }
+    length = 4
+  }
+
+  # Only the encoded bytes, without copying the buffer.
+  str-take unicode-utf8-buffer length
+}
+
+freeze "get-unicode-glyph-str"

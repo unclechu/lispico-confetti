@@ -1,0 +1,40 @@
+# License SPDX: MIT
+
+local "key" 0
+
+if { tty-read-byte "key" key-timeout } do {
+
+  # Escape
+  if key == k-escape { action = action-quit-game }
+
+  # Read arrow keys
+  else if key == k-arrow-seq-1 {
+    if {
+       id { tty-read-byte "key" key-timeout }
+       && { key == k-arrow-seq-2 }
+       && { tty-read-byte "key" key-timeout }
+    } then {
+
+      if key == k-arrow-left { action = action-go-left }
+      else if key == k-arrow-right { action = action-go-right }
+      else if key == k-arrow-up { action = action-go-up }
+      else if key == k-arrow-down { action = action-go-down }
+      else { goto next }
+
+    } else {
+      goto next
+    }
+  }
+
+  # Read HJKL
+  else if key == k-h { action = action-go-left }
+  else if key == k-j { action = action-go-down }
+  else if key == k-k { action = action-go-up }
+  else if key == k-l { action = action-go-right }
+
+  # Read SAD-W
+  else if key == k-w { action = action-go-up }
+  else if key == k-a { action = action-go-left }
+  else if key == k-s { action = action-go-down }
+  else if key == k-d { action = action-go-right }
+}

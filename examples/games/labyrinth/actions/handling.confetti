@@ -1,0 +1,26 @@
+# License SPDX: MIT
+
+if action == action-go-left { println "Left" }
+else if action == action-go-down { println "Down" }
+else if action == action-go-up { println "Up" }
+else if action == action-go-right { println "Right" }
+else if action == action-quit-game do {
+
+  local "buf-ref" { var-ref "draw-stdout-buffer" }
+  local "buf-idx" 0
+
+  buf-idx = tty-move-cursor buf-ref buf-idx {
+    terminal-size[0] - 1
+    terminal-size[1] - 1
+  }
+
+  println { str-slice draw-stdout-buffer 0 buf-idx }
+  flush-stdout
+
+  println "Quitting the game…"
+  flush-stdout
+
+  is-running = false
+} else {
+  scene-intro-update
+}

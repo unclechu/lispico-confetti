@@ -1,0 +1,23 @@
+# License SPDX: MIT
+
+const "k-escape" 113
+
+# HJKL key codes
+const "k-h" 104
+const "k-j" 106
+const "k-k" 107
+const "k-l" 108
+
+# WASD key codes
+const "k-w" 119
+const "k-a" 97
+const "k-s" 115
+const "k-d" 100
+
+# Arrow key codes
+const "k-arrow-seq-1" 27
+const "k-arrow-seq-2" 91
+const "k-arrow-up" 65
+const "k-arrow-down" 66
+const "k-arrow-right" 67
+const "k-arrow-left" 68

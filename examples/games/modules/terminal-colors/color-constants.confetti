@@ -1,0 +1,89 @@
+# License SPDX: MIT
+
+# Text formatting.
+const "tc-reset" 0
+const "tc-bold" 1
+const "tc-dim" 2
+const "tc-normal-intensity" 22
+
+# Default colors.
+const "tc-fg-default" 39
+const "tc-bg-default" 49
+
+# Foreground colors.
+const "tc-fg-black" 30
+const "tc-fg-red" 31
+const "tc-fg-green" 32
+const "tc-fg-yellow" 33
+const "tc-fg-blue" 34
+const "tc-fg-magenta" 35
+const "tc-fg-cyan" 36
+const "tc-fg-white" 37
+
+# Bright foreground colors.
+const "tc-fg-bright-black" 90
+const "tc-fg-bright-red" 91
+const "tc-fg-bright-green" 92
+const "tc-fg-bright-yellow" 93
+const "tc-fg-bright-blue" 94
+const "tc-fg-bright-magenta" 95
+const "tc-fg-bright-cyan" 96
+const "tc-fg-bright-white" 97
+
+# Background colors.
+const "tc-bg-black" 40
+const "tc-bg-red" 41
+const "tc-bg-green" 42
+const "tc-bg-yellow" 43
+const "tc-bg-blue" 44
+const "tc-bg-magenta" 45
+const "tc-bg-cyan" 46
+const "tc-bg-white" 47
+
+# Bright background colors.
+const "tc-bg-bright-black" 100
+const "tc-bg-bright-red" 101
+const "tc-bg-bright-green" 102
+const "tc-bg-bright-yellow" 103
+const "tc-bg-bright-blue" 104
+const "tc-bg-bright-magenta" 105
+const "tc-bg-bright-cyan" 106
+const "tc-bg-bright-white" 107
+
+arr-new "tc-all-non-default-fg" u32 16
+tc-all-non-default-fg[0] = tc-fg-black
+tc-all-non-default-fg[1] = tc-fg-red
+tc-all-non-default-fg[2] = tc-fg-green
+tc-all-non-default-fg[3] = tc-fg-yellow
+tc-all-non-default-fg[4] = tc-fg-blue
+tc-all-non-default-fg[5] = tc-fg-magenta
+tc-all-non-default-fg[6] = tc-fg-cyan
+tc-all-non-default-fg[7] = tc-fg-white
+tc-all-non-default-fg[8] = tc-fg-bright-black
+tc-all-non-default-fg[9] = tc-fg-bright-red
+tc-all-non-default-fg[10] = tc-fg-bright-green
+tc-all-non-default-fg[11] = tc-fg-bright-yellow
+tc-all-non-default-fg[12] = tc-fg-bright-blue
+tc-all-non-default-fg[13] = tc-fg-bright-magenta
+tc-all-non-default-fg[14] = tc-fg-bright-cyan
+tc-all-non-default-fg[15] = tc-fg-bright-white
+freeze "tc-all-non-default-fg"
+
+arr-new "tc-all-non-default-bg" u32 16
+tc-all-non-default-bg[0] = tc-bg-black
+tc-all-non-default-bg[1] = tc-bg-red
+tc-all-non-default-bg[2] = tc-bg-green
+tc-all-non-default-bg[3] = tc-bg-yellow
+tc-all-non-default-bg[4] = tc-bg-blue
+tc-all-non-default-bg[5] = tc-bg-magenta
+tc-all-non-default-bg[6] = tc-bg-cyan
+tc-all-non-default-bg[7] = tc-bg-white
+tc-all-non-default-bg[8] = tc-bg-bright-black
+tc-all-non-default-bg[9] = tc-bg-bright-red
+tc-all-non-default-bg[10] = tc-bg-bright-green
+tc-all-non-default-bg[11] = tc-bg-bright-yellow
+tc-all-non-default-bg[12] = tc-bg-bright-blue
+tc-all-non-default-bg[13] = tc-bg-bright-magenta
+tc-all-non-default-bg[14] = tc-bg-bright-cyan
+tc-all-non-default-bg[15] = tc-bg-bright-white
+freeze "tc-all-non-default-bg"
