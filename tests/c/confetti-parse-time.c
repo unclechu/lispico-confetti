@@ -208,6 +208,42 @@ int main(void) {
   check_program(&interpreter, defined, &debug, 42, 0);
   check_program(&interpreter, defined, NULL, 42, 0);
   assert(debug.next == NULL && strcmp(debug.name, "DEBUG") == 0);
+
+  // Explicit do blocks are single runtime expressions, with their own scope.
+  // Plain conditional blocks continue to splice their children directly.
+  check_program(&interpreter,
+    "when-defined \"DEBUG\" do {local \"value\" 40; value + 2}\n",
+    &debug, 42, 0);
+  check_program(&interpreter,
+    "when-not-defined \"DEBUG\" do {local \"value\" 40; value + 2}\n",
+    NULL, 42, 0);
+  check_program(&interpreter,
+    "var \"value\" 42\n"
+    "when-defined \"DEBUG\" do {local \"value\" 1; assert {value == 1}}\n"
+    "id value\n", &debug, 42, 0);
+  check_program(&interpreter,
+    "+ 10 {when-defined \"DEBUG\" do {id 99; id 32}}\n", &debug, 42, 0);
+  check_program(&interpreter,
+    "+ 10 {when-defined \"DEBUG\" {id 12; id 20}}\n", &debug, 42, 0);
+  check_program(&interpreter,
+    "when-defined \"DEBUG\" do {}\n"
+    "when-not-defined \"MISSING\" do {}\n"
+    "id 42\n", &debug, 42, 0);
+  check_program(&interpreter,
+    "when-defined \"MISSING\" do {define \"LEAK\"; operator {foo}; assert false}\n"
+    "when-not-defined \"DEBUG\" do {define \"LEAK\"; operator {foo}; assert false}\n"
+    "when-not-defined \"LEAK\" 42\n", &debug, 42, 0);
+  check_program(&interpreter,
+    "when-defined \"DEBUG\" do {define \"INNER\"; when-defined \"INNER\" 42}\n",
+    &debug, 42, 0);
+  check_program(&interpreter,
+    "macro \"choice-do\" args {when-defined \"LATER\" do {id 99; id 42}}\n"
+    "define \"LATER\"\nexpand-macro \"choice-do\"\n", NULL, 42, 0);
+  check_failure(&interpreter,
+    "define \"DEBUG\"\nwhen-defined \"DEBUG\" do {operator {foo}}\n",
+    "exactly one bare operator");
+  check_failure(&interpreter,
+    "when-not-defined \"DEBUG\" do {operator {foo}}\n", "exactly one bare operator");
   check_program(&interpreter,
     "when-defined \"BAR\" 100\nwhen-not-defined \"BAR\" 42\n", NULL, 42, 0);
   check_program(&interpreter,

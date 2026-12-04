@@ -204,6 +204,12 @@ when-not-defined "DEBUG" {
 }
 ```
 
+A plain conditional block splices its expressions into the surrounding
+sequence without adding a scope. An explicit trailing `do { … }` works as
+in ordinary calls: it emits one scoped sequence expression when selected.
+For example, `when-defined "DEBUG" do {id 1; id 2}` is equivalent to Lispico’s
+`(when-defined "DEBUG" (do 1 2))`. The same applies to `when-not-defined`.
+
 Use `-DDEBUG` (or `--define DEBUG`) to seed a presence-only compile-time
 flag, or declare it directly in the source:
 

@@ -2097,11 +2097,26 @@ static bool translate_compile_time_condition(
   branch.error = &error;
   branch.diagnostic = &diagnostic;
   size_t failure_offset = offset;
-  for (long i = 2; i < count; ++i) {
+  // Match ordinary calls: a trailing `do { … }` is one sequence expression,
+  // e.g. `when-defined "DEBUG" do {id 1; id 2}` lowers to
+  // `(when-defined "DEBUG" (do 1 2))`, not `(when-defined "DEBUG" do 1 2)`.
+  bool explicit_do = (
+    count > 2 &&
+    has_directive_block(translator, directive) &&
+    is_bare_argument(translator, conf_get_argument(directive, count - 1), "do")
+  );
+  for (long i = 2; i < count - (explicit_do ? 1 : 0); ++i) {
     uint32_t child = EXPR_NONE;
     failure_offset = argument_offset(conf_get_argument(directive, i));
     if (!translate_argument(&branch, conf_get_argument(directive, i), &child)) goto defer_error;
     append_child(translator, *index, &previous, child);
+  }
+  if (explicit_do) {
+    uint32_t child = EXPR_NONE;
+    failure_offset = argument_offset(conf_get_argument(directive, count - 1));
+    if (!translate_sequence_block(&branch, directive, &child)) goto defer_error;
+    append_child(translator, *index, &previous, child);
+    return true;
   }
   long children = conf_get_directive_count(directive);
   for (long i = 0; i < children;) {
