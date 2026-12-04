@@ -1,0 +1,15 @@
+# Parse-time instructions are collected for the host, not evaluated.
+# The parser also honors include-once when this file is included elsewhere.
+instruction "include-once"
+instruction "symbols-capacity" 4096
+instruction "print-result"
+instruction "custom-host-setting" "unicode" 123 -4 1.5
+
+# An instruction can contribute zero arguments inside an ordinary list.
+assert { id { + 10 { instruction "inside-list" "ok"; id 20 } } == 30 }
+do {
+  instruction "inside-do"
+  assert true
+}
+
+100 + 23

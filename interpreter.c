@@ -29,7 +29,7 @@ typedef struct {
   const CliOptions *cli;
 } SettingsState;
 
-// Preserve Lispico's normal host-provided native functions and arguments.
+// Preserve Lispico’s normal host-provided native functions and arguments.
 static void eval_settings_cb(EvalSettingsInterface *interface) {
   SettingsState *state = (SettingsState *)interface->state;
   Interpreter *interpreter = interface->interpreter;
@@ -99,6 +99,144 @@ static void eval_settings_cb(EvalSettingsInterface *interface) {
     interface->report_failure(interface, fail_msg);
 }
 
+// The parser collects host instructions without interpreting their names.
+// This desktop host recognizes exactly one symbol-table capacity declaration.
+static bool resolve_symbol_capacity(
+  const ProgramMetadata *metadata,
+  uint32_t *capacity,
+  const ProgramInstruction **invalid_instruction,
+  const char **reason
+) {
+  bool found = false;
+  *capacity = SYMBOL_CAPACITY;
+  *invalid_instruction = NULL;
+  *reason = NULL;
+
+  const ProgramInstruction *instruction = metadata->instructions;
+  while (instruction != NULL) {
+    if (strcmp(instruction->name, "symbols-capacity") == 0) {
+      *invalid_instruction = instruction;
+
+      if (found) {
+        *reason = "instruction is declared more than once";
+        return false;
+      }
+      found = true;
+
+      if (instruction->argc != 1) {
+        *reason = "expected exactly one u32 argument";
+        return false;
+      }
+      if (instruction->args == NULL || instruction->args->value.type != TYPE_U32) {
+        *reason = "capacity must be a u32 literal";
+        return false;
+      }
+
+      uint32_t requested = instruction->args->value.as.u32;
+      if (requested == 0 || (requested & (requested - 1u)) != 0) {
+        *reason = "capacity must be a positive power of two";
+        return false;
+      }
+      #if SIZE_MAX <= UINT32_MAX
+        if (requested > (SIZE_MAX / sizeof(Symbol))) {
+          *reason = "capacity exceeds the host allocation size limit";
+          return false;
+        }
+      #endif
+
+      *capacity = requested;
+    }
+    instruction = instruction->next;
+  }
+  return true;
+}
+
+// The desktop host treats this instruction as a zero-argument toggle.
+// As with symbol capacity, duplicate declarations are rejected rather than
+// silently picking one from an include or a selected compile-time branch.
+static bool resolve_print_result(
+  const ProgramMetadata *metadata,
+  bool *print_result,
+  const ProgramInstruction **invalid_instruction,
+  const char **reason
+) {
+  *print_result = false;
+  *invalid_instruction = NULL;
+  *reason = NULL;
+
+  const ProgramInstruction *instruction = metadata->instructions;
+  while (instruction != NULL) {
+    if (strcmp(instruction->name, "print-result") == 0) {
+      *invalid_instruction = instruction;
+
+      if (*print_result) {
+        *reason = "instruction is declared more than once";
+        return false;
+      }
+      if (instruction->argc != 0) {
+        *reason = "expected no arguments";
+        return false;
+      }
+
+      *print_result = true;
+    }
+    instruction = instruction->next;
+  }
+  return true;
+}
+
+static void print_program_instruction_failure(
+  const char *instruction_name,
+  const char *reason,
+  const ProgramInstruction *instruction,
+  const SourceRegistry *registry,
+  const CliOptions *cli,
+  SourceHighlightMode source_highlight,
+  const char *source_highlight_sh
+) {
+  const ExpressionSourceLocation *location =
+    (instruction != NULL && instruction->has_source_location)
+      ? &instruction->source_location
+      : NULL;
+  const SourceFile *file =
+    location != NULL ? get_source_file(registry, location->source_id) : NULL;
+
+  if (file == NULL) {
+    fprintf(
+      stderr,
+      "[FAIL] Invalid instruction \"%s\": %s\n",
+      instruction_name,
+      reason
+    );
+    return;
+  }
+
+  fprintf(
+    stderr,
+    "[FAIL] Invalid instruction \"%s\": %s:%" PRIu32 ":%" PRIu32 ": %s\n",
+    instruction_name,
+    file->path,
+    location->line,
+    location->column,
+    reason
+  );
+  print_source_highlight(
+    stderr,
+    file->source,
+    file->length,
+    location,
+    cli->source_context_before,
+    "confetti",
+    source_highlight,
+    source_highlight_sh
+  );
+  print_source_include_trace(
+    stderr,
+    registry,
+    location->source_id
+  );
+}
+
 int main(int argc, char **argv) {
   CliOptions cli = {0};
   char parse_error[ERR_MSG_SIZE] = {'\0'};
@@ -124,8 +262,8 @@ int main(int argc, char **argv) {
       return 1;
   }
 
-  // CLI settings override the environment. Without source mapping, the
-  // highlighter configuration has no effect and need not be resolved.
+  // The command-line setting overrides the environment. With source mapping
+  // disabled, highlighting settings have no effect and need not be resolved.
   SourceHighlightMode source_highlight = SOURCE_HIGHLIGHT_NONE;
   const char *source_highlight_sh = NULL;
   if (cli.with_source_map) {
@@ -140,6 +278,7 @@ int main(int argc, char **argv) {
     }
 
     source_highlight_sh = cli.source_highlight_sh;
+
     if (source_highlight_sh == NULL)
       source_highlight_sh = getenv("LISPICO_SOURCE_HIGHLIGHT_SH");
 
@@ -153,37 +292,38 @@ int main(int argc, char **argv) {
     }
   }
 
-  // Match Lispico's host-owned, fixed-capacity interpreter storage.
-  static Expression expressions[EXPR_CAPACITY] = {0};
-  static ExpressionSourceLocation expression_source_locations[EXPR_CAPACITY] = {0};
-  static ExpressionAllocation expression_allocations[EXPR_ALLOCATION_CAPACITY] = {0};
-  static Symbol symbols[SYMBOL_CAPACITY] = {0};
-  static EvalRuntimeAllocation runtime_allocations[EVAL_RUNTIME_ALLOCATION_CAPACITY] = {0};
-  static uint32_t deferred_expressions[EVAL_DEFER_CAPACITY] = {0};
+  // Parser and evaluator tables remain host-provided. The symbol table is
+  // allocated after parsing, using the optional program instruction.
+  static Expression expression_storage[EXPR_CAPACITY] = {0};
+  static ExpressionSourceLocation expression_source_location_storage[EXPR_CAPACITY] = {0};
+  static ExpressionAllocation expression_allocation_storage[EXPR_ALLOCATION_CAPACITY] = {0};
+  static EvalRuntimeAllocation runtime_allocation_storage[EVAL_RUNTIME_ALLOCATION_CAPACITY] = {0};
+  static uint32_t deferred_expression_storage[EVAL_DEFER_CAPACITY] = {0};
 
   InterpreterStorage storage = {
-    .expressions = expressions,
+    .expressions = expression_storage,
     .expression_capacity = EXPR_CAPACITY,
 
     .expression_source_locations =
-      cli.with_source_map ? expression_source_locations : NULL,
+      cli.with_source_map ? expression_source_location_storage : NULL,
     .expression_source_location_capacity =
       cli.with_source_map ? EXPR_CAPACITY : 0,
 
-    .expression_allocations = expression_allocations,
+    .expression_allocations = expression_allocation_storage,
     .expression_allocation_capacity = EXPR_ALLOCATION_CAPACITY,
 
-    .symbols = symbols,
-    .symbol_capacity = SYMBOL_CAPACITY,
+    .symbols = NULL,
+    .symbol_capacity = 0,
 
-    .runtime_allocations = runtime_allocations,
+    .runtime_allocations = runtime_allocation_storage,
     .runtime_allocation_capacity = EVAL_RUNTIME_ALLOCATION_CAPACITY,
 
-    .deferred_expression_indices = deferred_expressions,
+    .deferred_expression_indices = deferred_expression_storage,
     .deferred_expression_capacity = EVAL_DEFER_CAPACITY,
   };
 
   Interpreter interpreter = {0};
+
   if (!configure_interpreter_storage(&interpreter, &storage)) {
     fprintf(stderr, "[FAIL] Unable to configure interpreter storage\n");
     clean_cli_args(&cli);
@@ -192,84 +332,78 @@ int main(int argc, char **argv) {
 
   int exit_code = 0;
   SourceRegistry source_registry = { .dynamic = true };
+  ProgramMetadata program_metadata = {0};
+  Symbol *symbol_storage = NULL;
 
-  Array argv_array = {
+  Array argv_as_Array = {
     .element_type = TYPE_STRING,
-    .length = (uint32_t)argc,
-    .data = argc > 0 ? malloc(sizeof(String) * (size_t)argc) : NULL,
+    .length = argc,
+    .data = argc > 0 ? (malloc(sizeof(String) * (size_t)argc)) : NULL,
     .base = NULL,
-    .immutable_ref = true,
   };
-  argv_array.base = argv_array.data;
-  Array args_array = {
+  argv_as_Array.base = argv_as_Array.data;
+  Array args_as_Array = {
     .element_type = TYPE_STRING,
     .length = (uint32_t)(argc - cli.raw_args_start),
     .data = NULL,
     .base = NULL,
-    .immutable_ref = true,
   };
 
-  if (argc > 0 && argv_array.data == NULL) goto malloc_fail;
+  if (argc > 0 && argv_as_Array.data == NULL) goto malloc_fail;
   for (int i = 0; i < argc; ++i) {
     String arg = {
       .data = argv[i],
-      .base = argv[i],
       .length = strlen(argv[i]),
+      .base = argv[i],
       .immutable_ref = true,
       .nul_terminated = true,
     };
-    ((String *)argv_array.data)[i] = arg;
+    ((String*) argv_as_Array.data)[i] = arg;
   }
 
-  if (args_array.length > 0) {
-    args_array.data = malloc(sizeof(String) * args_array.length);
-    args_array.base = args_array.data;
-    if (args_array.data == NULL) goto malloc_fail;
-    for (uint32_t i = 0; i < args_array.length; ++i) {
+  if (args_as_Array.length > 0) {
+    args_as_Array.data = malloc(sizeof(String) * args_as_Array.length);
+    args_as_Array.base = args_as_Array.data;
+    if (args_as_Array.data == NULL) goto malloc_fail;
+    for (uint32_t i = 0; i < args_as_Array.length; ++i) {
       const char *arg = argv[cli.raw_args_start + (int)i];
-      ((String *)args_array.data)[i] = (String) {
+      ((String*) args_as_Array.data)[i] = (String) {
         .data = arg,
-        .base = arg,
         .length = strlen(arg),
+        .base = arg,
         .immutable_ref = true,
         .nul_terminated = true,
       };
     }
   }
 
+  argv_as_Array.immutable_ref = true;
+  args_as_Array.immutable_ref = true;
+
   SettingsState state = {
     .argc = argc,
-    .argv = argv_array,
-    .args = args_array,
+    .argv = argv_as_Array,
+    .args = args_as_Array,
     .cli = &cli,
   };
 
-  static char source[SOURCE_CAPACITY] = {0};
-  size_t source_length = 0;
+  static char source[SOURCE_CAPACITY];
+  size_t source_size = 0;
 
-  if (!read_file_contents(cli.source_file, &source, &source_length)) {
+  if (!read_file_contents(cli.source_file, &source, &source_size)) {
     exit_code = 1;
     goto done;
   }
 
-  // Unlike Lispico’s length-based parser, Confetti requires a terminating
-  // NUL byte. Reserve it explicitly within the source buffer.
-  if (source_length >= SOURCE_CAPACITY) {
-    fprintf(stderr, "[FAIL] Confetti source is too large\n");
-    exit_code = 1;
-    goto done;
-  }
-  source[source_length] = '\0';
-
-  // The entry file is source ID 0. Included source buffers are owned by the
-  // registry only when mapping is enabled; expansion itself needs no map.
+  // The main input is source 0. Includes will register further source buffers
+  // here, but this registry is independent of the optional expression map.
   if (cli.with_source_map) {
     uint32_t source_id = 0;
     if (!register_source_file(
       &source_registry,
       cli.source_file,
       source,
-      source_length,
+      source_size,
       &source_id
     )) {
       fprintf(stderr, "[FAIL] Unable to register main source file\n");
@@ -278,36 +412,42 @@ int main(int argc, char **argv) {
     }
   }
 
-  ParseDiagnostic diagnostic = {0};
-  if (!parse_confetti_source_with_includes_diagnostic(
+  ParseDiagnostic parse_diagnostic = {0};
+  if (!parse_confetti_source_with_includes_diagnostic_metadata_definitions(
     &interpreter,
     source,
-    source_length,
+    source_size,
     cli.source_file,
     cli.with_source_map ? &source_registry : NULL,
+    cli.compile_time_definitions,
+    &program_metadata,
     &parse_error,
-    &diagnostic
+    &parse_diagnostic
   )) {
-    if (diagnostic.has_location) {
+    if (parse_diagnostic.has_location) {
       fprintf(
         stderr,
         "[FAIL] Parsing failed: %s:%" PRIu32 ":%" PRIu32 ": %s\n",
-        diagnostic.path,
-        diagnostic.location.line,
-        diagnostic.location.column,
+        parse_diagnostic.path,
+        parse_diagnostic.location.line,
+        parse_diagnostic.location.column,
         parse_error
       );
+
+      // Parsing diagnostics use the same renderer as evaluation failures.
+      // Without a source map, parsing and tracing still work without retaining
+      // any of the included file buffers.
       if (cli.with_source_map) {
-        const SourceFile *file = get_source_file(
+        const SourceFile *source_file = get_source_file(
           &source_registry,
-          diagnostic.location.source_id
+          parse_diagnostic.location.source_id
         );
-        if (file != NULL) {
+        if (source_file != NULL) {
           print_source_highlight(
             stderr,
-            file->source,
-            file->length,
-            &diagnostic.location,
+            source_file->source,
+            source_file->length,
+            &parse_diagnostic.location,
             cli.source_context_before,
             "confetti",
             source_highlight,
@@ -315,9 +455,12 @@ int main(int argc, char **argv) {
           );
         }
       }
-      fputs(diagnostic.include_trace, stderr);
-      if (diagnostic.include_trace_truncated)
+      fputs(parse_diagnostic.include_trace, stderr);
+      if (parse_diagnostic.include_trace_truncated)
         fputs("Additional include sites omitted (trace too long)\n", stderr);
+      fputs(parse_diagnostic.macro_trace, stderr);
+      if (parse_diagnostic.macro_trace_truncated)
+        fputs("Additional macro expansion sites omitted (trace too long)\n", stderr);
     } else {
       fprintf(stderr, "[FAIL] Parsing failed: %s\n", parse_error);
     }
@@ -325,94 +468,174 @@ int main(int argc, char **argv) {
     goto done;
   }
 
-  EvalOutcome outcome = evaluate(&interpreter, eval_settings_cb, &state);
+  // Resolve host instructions only after all includes and compile-time
+  // conditions have been parsed. The parser does not allocate symbol storage.
+  uint32_t symbol_capacity = SYMBOL_CAPACITY;
+  const ProgramInstruction *invalid_instruction = NULL;
+  const char *capacity_error = NULL;
+  if (!resolve_symbol_capacity(
+    &program_metadata,
+    &symbol_capacity,
+    &invalid_instruction,
+    &capacity_error
+  )) {
+    print_program_instruction_failure(
+      "symbols-capacity",
+      capacity_error,
+      invalid_instruction,
+      &source_registry,
+      &cli,
+      source_highlight,
+      source_highlight_sh
+    );
+    exit_code = 1;
+    goto done;
+  }
 
-  switch (outcome.kind) {
+  bool source_print_result = false;
+  const ProgramInstruction *invalid_print_instruction = NULL;
+  const char *print_error = NULL;
+  if (!resolve_print_result(
+    &program_metadata,
+    &source_print_result,
+    &invalid_print_instruction,
+    &print_error
+  )) {
+    print_program_instruction_failure(
+      "print-result",
+      print_error,
+      invalid_print_instruction,
+      &source_registry,
+      &cli,
+      source_highlight,
+      source_highlight_sh
+    );
+    exit_code = 1;
+    goto done;
+  }
+
+  // An explicit CLI setting wins over the instruction; otherwise the source
+  // instruction supplies the default.
+  bool print_result =
+    cli.print_result_explicit
+      ? cli.print_result
+      : source_print_result;
+
+  symbol_storage = malloc((size_t)symbol_capacity * sizeof(*symbol_storage));
+  if (symbol_storage == NULL) {
+    fprintf(
+      stderr,
+      "[FAIL] Unable to allocate %" PRIu32 " symbol-table entries (OOM?)\n",
+      symbol_capacity
+    );
+    exit_code = 1;
+    goto done;
+  }
+  if (!configure_interpreter_symbol_storage(
+    &interpreter,
+    symbol_storage,
+    symbol_capacity
+  )) {
+    fprintf(stderr, "[FAIL] Unable to attach symbol-table storage\n");
+    exit_code = 1;
+    goto done;
+  }
+
+  EvalOutcome eval_outcome = evaluate(&interpreter, eval_settings_cb, (void*) &state);
+
+  switch (eval_outcome.kind) {
     case EVAL_OK:
     case EVAL_EXIT:
-      if (outcome.kind == EVAL_EXIT) exit_code = outcome.as.exit_code;
-      if (!cli.print_result) goto done;
-      const char *shown_symbol_kind = show_SymbolKind(outcome.result.kind);
+      if (eval_outcome.kind == EVAL_EXIT) exit_code = eval_outcome.as.exit_code;
+      if (!print_result) goto done;
+      const char *shown_symbol_kind = show_SymbolKind(eval_outcome.result.kind);
 
-      switch (outcome.result.kind) {
+      switch (eval_outcome.result.kind) {
         case SYM_EMPTY:
           printf("%s\n", shown_symbol_kind);
           goto done;
 
-        case SYM_VARIABLE: {
-          char *shown = show_Value(outcome.result.as.value);
-          if (shown == NULL) {
-            fprintf(stderr, "[FAIL] Unable to format result\n");
+        case SYM_VARIABLE:
+          char *shown_value = show_Value(eval_outcome.result.as.value);
+          if (shown_value == NULL) {
+            fprintf(stderr, "[FAIL] show_Value failed (OOM?)\n");
             exit_code = 1;
             goto done;
           }
-          printf("%s(%s)\n", shown_symbol_kind, shown);
-          free(shown);
+          printf("%s(%s)\n", shown_symbol_kind, shown_value);
+          free(shown_value);
           goto done;
-        }
 
-        case SYM_ARRAY: {
-          char *shown = show_Array(outcome.result.as.array);
-          if (shown == NULL) {
-            fprintf(stderr, "[FAIL] Unable to format result\n");
+        case SYM_ARRAY:
+          char *shown_array = show_Array(eval_outcome.result.as.array);
+          if (shown_array == NULL) {
+            fprintf(stderr, "[FAIL] show_Array failed (OOM?)\n");
             exit_code = 1;
             goto done;
           }
-          printf("%s(%s)\n", shown_symbol_kind, shown);
-          free(shown);
+          printf("%s(%s)\n", shown_symbol_kind, shown_array);
+          free(shown_array);
           goto done;
-        }
 
         default:
-          fprintf(stderr, "[FAIL] Unexpected result kind: %d\n", outcome.result.kind);
+          fprintf(stderr, "[FAIL] Unexpected result kind: %d\n", eval_outcome.result.kind);
           exit_code = 1;
           goto done;
       }
 
     case EVAL_FAIL:
-      if (outcome.failure_expression_index != EXPR_NONE) {
+      if (eval_outcome.failure_expression_index != EXPR_NONE) {
         const ExpressionSourceLocation *location =
-          get_expression_source_location(&interpreter, outcome.failure_expression_index);
-        const SourceFile *file =
+          get_expression_source_location(&interpreter, eval_outcome.failure_expression_index);
+        const SourceFile *source_file =
           location != NULL
             ? get_source_file(&source_registry, location->source_id)
             : NULL;
-        if (file != NULL) {
+        if (source_file != NULL) {
           fprintf(
             stderr,
             "[FAIL] Evaluation failed: %s:%" PRIu32 ":%" PRIu32 ": %s\n",
-            file->path,
+            source_file->path,
             location->line,
             location->column,
-            outcome.as.fail_msg
+            eval_outcome.as.fail_msg
           );
           print_source_highlight(
             stderr,
-            file->source,
-            file->length,
+            source_file->source,
+            source_file->length,
             location,
             cli.source_context_before,
             "confetti",
             source_highlight,
             source_highlight_sh
           );
-          print_source_include_trace(stderr, &source_registry, location->source_id);
+          print_source_include_trace(
+            stderr,
+            &source_registry,
+            location->source_id
+          );
+          print_macro_expansion_trace(
+            stderr,
+            &source_registry,
+            eval_outcome.failure_expression_index
+          );
         } else {
           fprintf(
             stderr,
             "[FAIL] Evaluation failed: Expression Index %" PRIu32 ": %s\n",
-            outcome.failure_expression_index,
-            outcome.as.fail_msg
+            eval_outcome.failure_expression_index,
+            eval_outcome.as.fail_msg
           );
         }
       } else {
-        fprintf(stderr, "[FAIL] Evaluation failed: %s\n", outcome.as.fail_msg);
+        fprintf(stderr, "[FAIL] Evaluation failed: %s\n", eval_outcome.as.fail_msg);
       }
       exit_code = 1;
       goto done;
 
     default:
-      fprintf(stderr, "[FAIL] Unexpected evaluation outcome: %d\n", outcome.kind);
+      fprintf(stderr, "[FAIL] Unexpected EvalOutcome kind: %d\n", eval_outcome.kind);
       exit_code = 1;
       goto done;
   }
@@ -423,12 +646,14 @@ int main(int argc, char **argv) {
     goto done;
 
   done:
+    free_program_metadata(&program_metadata);
     clean_evaluation(&interpreter);
     clean_symbols(&interpreter);
     clean_expressions(&interpreter);
+    free(symbol_storage);
     clean_source_registry(&source_registry);
-    free(argv_array.data);
-    free(args_array.data);
+    free(argv_as_Array.data);
+    free(args_as_Array.data);
     clean_cli_args(&cli);
     return exit_code;
 }

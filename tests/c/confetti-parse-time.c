@@ -1,0 +1,314 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "../../lispico/src/evaluate.h"
+#include "../../lispico/src/expression.h"
+#include "../../lispico/src/source-registry.h"
+#include "../../lispico/src/storage.h"
+#include "../../src/confetti-translate.h"
+
+static void check_value(Interpreter *interpreter, uint32_t expected) {
+  EvalOutcome result = evaluate(interpreter, NULL, NULL);
+  if (result.kind != EVAL_OK) fprintf(stderr, "Evaluation failed: %s\n", result.as.fail_msg);
+  assert(result.kind == EVAL_OK);
+  assert(result.result.kind == SYM_VARIABLE);
+  assert(result.result.as.value.type == TYPE_U32);
+  assert(result.result.as.value.as.u32 == expected);
+  clean_evaluation(interpreter);
+  clean_symbols(interpreter);
+}
+
+static void check_program(
+  Interpreter *interpreter,
+  const char *source,
+  const ParseTimeDefinition *definitions,
+  uint32_t expected,
+  size_t instruction_count
+) {
+  char error[ERR_MSG_SIZE] = {0};
+  ProgramMetadata metadata = {0};
+  bool success = parse_confetti_source_with_definitions(
+    interpreter, source, strlen(source), definitions, &metadata, &error
+  );
+  if (!success) fprintf(stderr, "Parse failed: %s\nSource:\n%s\n", error, source);
+  assert(success);
+  assert(metadata.instructions_count == instruction_count);
+  check_value(interpreter, expected);
+  free_program_metadata(&metadata);
+  clean_expressions(interpreter);
+}
+
+static void check_failure(
+  Interpreter *interpreter,
+  const char *source,
+  const char *expected
+) {
+  SourceRegistry registry = { .dynamic = true };
+  uint32_t id = UINT32_MAX;
+  assert(register_source_file(&registry, "failure.confetti", source, strlen(source), &id));
+  ProgramMetadata metadata = {0};
+  ParseDiagnostic diagnostic = {0};
+  char error[ERR_MSG_SIZE] = {0};
+  assert(!parse_confetti_source_with_includes_diagnostic_metadata(
+    interpreter, source, strlen(source), NULL, &registry, &metadata, &error, &diagnostic
+  ));
+  if (strstr(error, expected) == NULL)
+    fprintf(stderr, "Expected: %s\nActual: %s\nSource:\n%s\n", expected, error, source);
+  assert(strstr(error, expected) != NULL);
+  assert(diagnostic.has_location);
+  assert(metadata.instructions_count == 0);
+  assert(metadata.instructions == NULL);
+  assert(interpreter->expression_count == 0);
+  assert(interpreter->expression_allocation_count == 0);
+  free_program_metadata(&metadata);
+  clean_source_registry(&registry);
+}
+
+static void write_file(const char *path, const char *source) {
+  FILE *file = fopen(path, "wb");
+  assert(file != NULL);
+  assert(fwrite(source, 1, strlen(source), file) == strlen(source));
+  assert(fclose(file) == 0);
+}
+
+int main(void) {
+  static Expression expressions[1024];
+  static ExpressionSourceLocation locations[1024];
+  static ExpressionAllocation allocations[1024];
+  static Symbol symbols[512];
+  static EvalRuntimeAllocation runtime[512];
+  static uint32_t deferred[64];
+  InterpreterStorage storage = {
+    .expressions = expressions,
+    .expression_capacity = 1024,
+    .expression_source_locations = locations,
+    .expression_source_location_capacity = 1024,
+    .expression_allocations = allocations,
+    .expression_allocation_capacity = 1024,
+    .symbols = symbols,
+    .symbol_capacity = 512,
+    .runtime_allocations = runtime,
+    .runtime_allocation_capacity = 512,
+    .deferred_expression_indices = deferred,
+    .deferred_expression_capacity = 64,
+  };
+  Interpreter interpreter = {0};
+  assert(configure_interpreter_storage(&interpreter, &storage));
+
+  // Inline args work like fn, but the body contributes sibling expressions.
+  const char *basic =
+    "macro \"foo\" args a b {\n"
+    "  1 + a\n"
+    "  3 + b\n"
+    "}\n"
+    "+ 10 {expand-macro \"foo\" 20 30}\n";
+  check_program(&interpreter, basic, NULL, 64, 0);
+  // Single-expression block works when the expansion produces one node.
+  check_program(&interpreter,
+    "macro \"twice\" args \"x\" {x + x}\n"
+    "id {expand-macro \"twice\" {2 + 3}}\n", NULL, 10, 0);
+  check_program(&interpreter,
+    "macro \"zero\" args {}\n"
+    "+ 10 {expand-macro \"zero\"; id 20}\n", NULL, 30, 0);
+  check_program(&interpreter,
+    "macro \"outer\" args x {expand-macro \"inner\" x}\n"
+    "macro \"inner\" args x {x + 2}\n"
+    "expand-macro \"outer\" 40\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"operator\" args f x {f x 1}\n"
+    "expand-macro \"operator\" + 41\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"one\" args x {x + 1}\n"
+    "expand-macro \"one\" {expand-macro \"one\" 40}\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"generate\" args n {\n"
+    "  macro \"inner\" args x {x + n}\n"
+    "  expand-macro \"inner\" 12\n"
+    "}\n"
+    "expand-macro \"generate\" 30\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"make\" args x {macro \"inner\" args x {x + 2}}\n"
+    "expand-macro \"make\" 999\n"
+    "expand-macro \"inner\" 40\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"identity\" args x x\n"
+    "expand-macro \"identity\" 42\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"explicit\" {args \"x\"; id x}\n"
+    "expand-macro \"explicit\" 42\n", NULL, 42, 0); // Explicit braced declaration.
+  check_program(&interpreter,
+    "macro \"scoped\" args x do {local \"value\" x; id value}\n"
+    "expand-macro \"scoped\" 42\n", NULL, 42, 0);
+
+  ParseTimeDefinition debug = { .name = "DEBUG" };
+  const char *conditional =
+    "when-defined \"DEBUG\" {macro \"choice\" args {id 41}}\n"
+    "when-not-defined \"DEBUG\" {macro \"choice\" args {id 42}}\n"
+    "expand-macro \"choice\"\n";
+  check_program(&interpreter, conditional, &debug, 41, 0);
+  check_program(&interpreter, conditional, NULL, 42, 0);
+  check_program(&interpreter,
+    "when-defined \"MISSING\" {\n"
+    "  include \"does-not-exist.confetti\"\n"
+    "  expand-macro \"unknown\"\n"
+    "  id 1 + 2 * 3\n"
+    "  instruction \"ignored\"\n"
+    "}\n"
+    "when-not-defined \"MISSING\" 42\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"choice\" args {\n"
+    "  when-defined \"DEBUG\" {id 41}\n"
+    "  when-not-defined \"DEBUG\" {id 42}\n"
+    "}\n"
+    "expand-macro \"choice\"\n", &debug, 41, 0);
+  check_program(&interpreter,
+    "macro \"value\" args n {instruction \"custom\" n; id n}\n"
+    "expand-macro \"value\" 123\n", NULL, 123, 1);
+
+  char error[ERR_MSG_SIZE] = {0};
+  ProgramMetadata metadata = {0};
+  const char *instructions =
+    "instruction \"symbols-capacity\" 4096\n"
+    "instruction \"custom\" \"hello\" -7 1.5\n"
+    "macro \"metadata\" args n {instruction \"generated\" n}\n"
+    "expand-macro \"metadata\" 42\n"
+    "id 9\n";
+  assert(parse_confetti_source_with_metadata(
+    &interpreter, instructions, strlen(instructions), &metadata, &error
+  ));
+  assert(metadata.instructions_count == 3);
+  assert(interpreter.expression_count == 1); // No parse-time wrappers or templates.
+  assert(interpreter.storage.expressions[0].kind == EXPR_U32);
+  assert(interpreter.storage.expressions[0].data == 9);
+  const ProgramInstruction *instruction = metadata.instructions;
+  assert(strcmp(instruction->name, "symbols-capacity") == 0);
+  assert(instruction->args->value.as.u32 == 4096);
+  instruction = instruction->next;
+  assert(strcmp(instruction->name, "custom") == 0);
+  assert(instruction->argc == 3);
+  assert(strcmp(instruction->args->value.as.string.data, "hello") == 0);
+  assert(instruction->args->next->value.as.i32 == -7);
+  assert(instruction->args->next->next->value.as.f32 == 1.5f);
+  instruction = instruction->next;
+  assert(strcmp(instruction->name, "generated") == 0);
+  assert(instruction->args->value.as.u32 == 42);
+  // Reparse must clear metadata, not retain old instructions.
+  assert(parse_confetti_source_with_metadata(&interpreter, "id 7\n", 5, &metadata, &error));
+  assert(metadata.instructions_count == 0);
+  free_program_metadata(&metadata);
+
+  check_failure(&interpreter, "expand-macro \"unknown\" 1\n", "not defined before expansion");
+  check_failure(&interpreter, "macro \"x\" args {}; macro \"x\" args {}\n", "already defined");
+  check_failure(&interpreter, "macro \"x\" args a a {id a}\n", "Duplicate macro parameter");
+  check_failure(&interpreter, "macro \"x\" {id 1}\n", "requires an (args");
+  check_failure(&interpreter, "macro x args {};\n", "literal string");
+  check_failure(&interpreter, "macro \"x\" args a {id a}; expand-macro \"x\"\n", "argument count mismatch");
+  check_failure(&interpreter,
+    "macro \"x\" args {expand-macro \"x\"}; expand-macro \"x\"\n", "Recursive macro expansion");
+  check_failure(&interpreter,
+    "macro \"x\" args {expand-macro \"y\"}\n"
+    "macro \"y\" args {expand-macro \"x\"}\n"
+    "expand-macro \"x\"\n", "Recursive macro expansion");
+  check_failure(&interpreter, "when-defined DEBUG {id 1}\n", "literal string flag");
+  check_failure(&interpreter, "instruction \"custom\" variable\n", "literal strings or numbers");
+  check_failure(&interpreter, "instruction \"include-once\" 1\n", "takes no arguments");
+  check_failure(&interpreter, "id 1\ninstruction \"include-once\"\n", "must precede source expressions");
+  check_failure(&interpreter, "do {instruction \"include-once\"}\n", "must precede source expressions");
+  check_failure(&interpreter,
+    "macro \"two\" args {id 1; id 2}\n"
+    "id {expand-macro \"two\"}\n", "Block contains multiple expressions");
+
+  // Definitions are parse-local. Repeated parsing never preserves a macro.
+  const char *saved = "macro \"saved\" args {}\n";
+  assert(parse_confetti_source(&interpreter, saved, strlen(saved), &error));
+  check_failure(&interpreter, "expand-macro \"saved\"\n", "not defined before expansion");
+
+  // Included definitions and metadata share the parse state. An include-once
+  // file can include itself and is also skipped through a hard-link alias.
+  char directory[] = "/tmp/lispico-confetti-parse-time-XXXXXX";
+  assert(mkdtemp(directory) != NULL);
+  char main_path[256], lib_path[256], alias_path[256], values_path[256];
+  snprintf(main_path, sizeof(main_path), "%s/main.confetti", directory);
+  snprintf(lib_path, sizeof(lib_path), "%s/lib.confetti", directory);
+  snprintf(alias_path, sizeof(alias_path), "%s/alias.confetti", directory);
+  snprintf(values_path, sizeof(values_path), "%s/values.confetti", directory);
+  write_file(lib_path,
+    "instruction \"custom\" 3\n"
+    "when-not-defined \"SKIP\" {instruction \"include-once\"}\n"
+    "include \"lib.confetti\"\n"
+    "macro \"value\" args n {n + 1}\n"
+    "macro \"with-include\" args {include \"values.confetti\"}\n"
+    "macro \"fail\" args {assert false}\n");
+  assert(link(lib_path, alias_path) == 0);
+  write_file(values_path, "id 41\n");
+  const char *source =
+    "include \"lib.confetti\"\n"
+    "include \"alias.confetti\"\n"
+    "expand-macro \"value\" 41\n"
+    "+ 1 {expand-macro \"with-include\"}\n";
+  write_file(main_path, source);
+  SourceRegistry registry = { .dynamic = true };
+  uint32_t id = UINT32_MAX;
+  assert(register_source_file(&registry, main_path, source, strlen(source), &id));
+  ParseDiagnostic diagnostic = {0};
+  assert(parse_confetti_source_with_includes_diagnostic_metadata(
+    &interpreter, source, strlen(source), main_path, &registry, &metadata, &error, &diagnostic
+  ));
+  assert(registry.count == 3); // root, lib, generated include; no skipped occurrences.
+  assert(metadata.instructions_count == 2);
+  check_value(&interpreter, 42);
+  free_program_metadata(&metadata);
+  clean_source_registry(&registry);
+
+  source = "include \"lib.confetti\"\nexpand-macro \"fail\"\n";
+  write_file(main_path, source);
+  registry = (SourceRegistry) { .dynamic = true };
+  assert(register_source_file(&registry, main_path, source, strlen(source), &id));
+  assert(parse_confetti_source_with_includes_diagnostic_metadata(
+    &interpreter, source, strlen(source), main_path, &registry, &metadata, &error, &diagnostic
+  ));
+  EvalOutcome result = evaluate(&interpreter, NULL, NULL);
+  assert(result.kind == EVAL_FAIL);
+  const ExpressionSourceLocation *failure = get_expression_source_location(
+    &interpreter, result.failure_expression_index
+  );
+  assert(failure != NULL);
+  assert(strcmp(get_source_file(&registry, failure->source_id)->path, lib_path) == 0);
+  FILE *trace = tmpfile();
+  assert(trace != NULL);
+  print_macro_expansion_trace(trace, &registry, result.failure_expression_index);
+  rewind(trace);
+  char line[512] = {0};
+  assert(fgets(line, sizeof(line), trace) != NULL);
+  assert(strstr(line, "Expanded from") != NULL);
+  assert(strstr(line, "main.confetti:2:1") != NULL);
+  fclose(trace);
+  clean_evaluation(&interpreter);
+  clean_symbols(&interpreter);
+  free_program_metadata(&metadata);
+  clean_source_registry(&registry);
+
+  // With no map, the included buffer is freed before the expansion uses it.
+  interpreter.storage.expression_source_locations = NULL;
+  interpreter.storage.expression_source_location_capacity = 0;
+  source = "include \"lib.confetti\"\nexpand-macro \"value\" 41\n";
+  write_file(main_path, source);
+  assert(parse_confetti_source_with_includes_diagnostic_metadata(
+    &interpreter, source, strlen(source), main_path, NULL, &metadata, &error, &diagnostic
+  ));
+  check_value(&interpreter, 42);
+  free_program_metadata(&metadata);
+  clean_expressions(&interpreter);
+  assert(unlink(main_path) == 0);
+  assert(unlink(alias_path) == 0);
+  assert(unlink(lib_path) == 0);
+  assert(unlink(values_path) == 0);
+  assert(rmdir(directory) == 0);
+  puts("Confetti parse-time tests passed");
+  return 0;
+}

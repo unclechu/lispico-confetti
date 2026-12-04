@@ -1,0 +1,7 @@
+# The inline args declaration follows the fn syntax.
+macro "foo" args a b {
+  1 + a
+  3 + b
+}
+# Expands to (+ 10 (+ 1 20) (+ 3 30)).
++ 10 {expand-macro "foo" 20 30}

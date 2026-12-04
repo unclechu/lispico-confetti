@@ -141,8 +141,10 @@ syntax, rather than incomplete fragments of a parent directive.
 
 Repeated inclusion reparses the file on each occurrence. Circular inclusions
 are rejected by filesystem identity (device and inode), including symlink and
-hard-link aliases. Included paths are not normalized. There is no automatic
-include-once behavior or namespace isolation. The file extension is not
+hard-link aliases. Included paths are not normalized. A file can opt into
+include-once behavior with `instruction "include-once"` before its source
+expressions; later inclusions of the same file identity are skipped, including
+recursive inclusions. There is no namespace isolation. The file extension is not
 restricted, but **all included files are parsed as Confetti**, not as Lispico
 S-expressions; a future `include-lisp` would be a separate feature.
 
@@ -181,6 +183,82 @@ and optional structured parsing diagnostics. When mapping is enabled, the host
 registers the main source as source ID 0 and keeps the source registry alive
 until after evaluation and error reporting. Include expansion and cycle
 detection do not depend on source mapping.
+
+### Parse-time instructions, conditions and macros
+
+These forms are processed during translation rather than evaluation. They
+share Lispico’s AST macro expansion semantics, instruction metadata, and
+compile-time definition set. Definitions and instructions are visible across
+includes in encounter order; no runtime expressions are emitted for a macro
+or instruction declaration.
+
+```confetti
+instruction "symbols-capacity" 4096
+instruction "print-result"
+
+when-defined "DEBUG" {
+  println "Debug build"
+}
+when-not-defined "DEBUG" {
+  println "Regular build"
+}
+```
+
+Use `-DDEBUG` (or `--define DEBUG`) to define a presence-only compile-time
+flag. Unselected branches are not semantically translated: their includes,
+macro definitions, instructions and expressions do not take effect. The
+Confetti parser still checks the structural syntax of the whole source.
+Instructions take literal arguments and are collected for the host, including
+custom instruction names. The CLI interprets `symbols-capacity` and
+`print-result` (explicit CLI options take precedence); the parser handles
+`include-once`.
+
+`macro` follows the same inline declaration syntax as `fn`: bare formal
+parameter names become strings in the Lispico `(args ...)` declaration.
+Unlike a function, a macro requires a literal name and an `args` declaration,
+and its body may contain zero or more expressions:
+
+```confetti
+macro "foo" args a b {
+  1 + a
+  3 + b
+}
+
++ 10 {expand-macro "foo" 20 30}
+```
+
+The definition is equivalent to
+`(macro "foo" (args "a" "b") (+ 1 a) (+ 3 b))`. The expansion splices two
+expressions into the enclosing call: `(+ 10 (+ 1 20) (+ 3 30))`, which
+returns 64. There is no implicit `do`, runtime call or evaluation of macro
+arguments during parsing. An explicit `do { ... }` in a template introduces
+an ordinary scope expression.
+
+```confetti
+macro "identity" args x x
+macro "answer" args {id 42}
+macro "empty" args {}
+macro "apply" args operator value {operator value 1}
+macro "twice" args x {x + x}
+assert {== 42 {expand-macro "apply" + 41}}
+assert {== 6 {expand-macro "twice" {1 + 2}}}
+```
+
+The ordinary declaration-block syntax, `macro "identity" {args "x"; id x}`,
+is also supported. Expansion substitutes complete syntax trees, including
+function names; nested expansions preserve the caller’s binding context.
+Generated macros, instructions, conditions and includes are processed at
+parse time, and recursive macro expansions are diagnosed. A block requiring
+exactly one expression still requires one after expansion. Macro expansion
+traces retain call and definition locations alongside include traces when
+source mapping is enabled.
+
+The extended parser entry points in `src/confetti-translate.h` accept
+`ProgramMetadata` and `ParseTimeDefinition` values. The full entry point is
+`parse_confetti_source_with_includes_diagnostic_metadata_definitions()`.
+Metadata must be initialized and freed by the caller using Lispico’s
+`free_program_metadata()`; the caller retains ownership of definitions and the
+source registry. Existing parser entry points remain available.
 
 ## Translation rules
 

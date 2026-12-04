@@ -1,0 +1,37 @@
+# Parse-time AST macros splice multiple expressions without an implicit scope.
+macro "parts" args a b {
+  a * 2
+  b * 4
+  a + 5
+}
+assert { id { + 10 { expand-macro "parts" 20 30 } } == 195 }
+
+# Function-name substitution and repeated arguments use complete AST nodes.
+macro "apply" args operator value {
+  operator value 1
+}
+assert { id { expand-macro "apply" + 41 } == 42 }
+macro "twice" args x { x + x }
+assert { id { expand-macro "twice" { 1 + 2 } } == 6 }
+
+# Zero-argument macros require the explicit (args) declaration.
+macro "answer" args 42
+assert { id { expand-macro "answer" } == 42 }
+
+# A nested expansion can use arguments from its enclosing macro safely.
+macro "add" args x { x + 1 }
+macro "add-twice" args x { expand-macro "add" { expand-macro "add" x } }
+assert { id { expand-macro "add-twice" 40 } == 42 }
+
+# Macro definitions in compile-time conditions are selected before expansion.
+when-defined "ALTERNATIVE" { macro "selected" args 123 }
+when-not-defined "ALTERNATIVE" { macro "selected" args 321 }
+assert { id { expand-macro "selected" } == 321 }
+
+# Instructions produced by macros are still collected as program metadata.
+macro "configuration" args value {
+  instruction "example-configuration" value
+}
+expand-macro "configuration" 123
+
+id 42

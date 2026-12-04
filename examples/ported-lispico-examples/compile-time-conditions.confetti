@@ -1,0 +1,23 @@
+# Compile-time conditions splice expressions without introducing a scope.
+# All assertions in excluded branches disappear from the expression tree.
+var "value" 0
+
+when-not-defined "DEBUG" {
+  set "value" 5
+  set "value" { value + 2 }
+}
+
+when-defined "DEBUG" {
+  set "value" 100
+  assert true
+}
+
+# Unselected conditions must not process parse-time operations at all.
+when-defined "NOT_DEFINED" {
+  include "file-that-does-not-exist.confetti"
+  instruction "not-collected"
+  macro "not-defined" args { assert false }
+}
+
+assert { value == 7 }
+id value

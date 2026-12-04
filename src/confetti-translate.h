@@ -3,7 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "../lispico/src/parse.h" // ParseDiagnostic (without linking Lispico’s S-expression parser).
+// ParseDiagnostic (without linking Lispico’s S-expression parser).
+#include "../lispico/src/parse.h"
+
 #include "../lispico/src/source-registry.h"
 #include "../lispico/src/storage.h"
 
@@ -36,6 +38,61 @@ bool parse_confetti_source_with_includes_diagnostic(
   size_t length,
   const char *source_path,
   SourceRegistry *registry,
+  char (*error)[ERR_MSG_SIZE],
+  ParseDiagnostic *diagnostic
+);
+
+// Like `parse_confetti_source()`, but also return parse-time (instruction) declarations.
+// The caller owns `metadata` and releases it with `free_program_metadata()`.
+// It must be zero-initialized before first use. Re-parsing clears its old
+// contents; parsing failure leaves both metadata and expressions empty.
+// Passing NULL discards collected instructions, while still removing them
+// from the parsed expression tree.
+bool parse_confetti_source_with_metadata(
+  Interpreter *interpreter,
+  const char *source,
+  size_t length,
+  ProgramMetadata *metadata,
+  char (*error)[ERR_MSG_SIZE]
+);
+
+// Like `parse_confetti_source_with_includes_diagnostic()`, with optional instruction
+// metadata output. Instructions from included files are collected in encounter
+// order. Source locations are retained only if the expression map is enabled;
+// `source_id` refers to the same `SourceRegistry` used for expression locations.
+bool parse_confetti_source_with_includes_diagnostic_metadata(
+  Interpreter *interpreter,
+  const char *source,
+  size_t length,
+  const char *source_path,
+  SourceRegistry *registry,
+  ProgramMetadata *metadata,
+  char (*error)[ERR_MSG_SIZE],
+  ParseDiagnostic *diagnostic
+);
+
+// Like `parse_confetti_source_with_metadata()`, but resolve compile-time conditions
+// against the host-supplied presence-only definitions. NULL means no flags.
+// Definitions remain owned by the host and are shared across all includes.
+bool parse_confetti_source_with_definitions(
+  Interpreter *interpreter,
+  const char *source,
+  size_t length,
+  const ParseTimeDefinition *definitions,
+  ProgramMetadata *metadata,
+  char (*error)[ERR_MSG_SIZE]
+);
+
+// The full include-aware entry point with compile-time flag definitions.
+// Existing parser APIs preserve their behavior with an empty definition set.
+bool parse_confetti_source_with_includes_diagnostic_metadata_definitions(
+  Interpreter *interpreter,
+  const char *source,
+  size_t length,
+  const char *source_path,
+  SourceRegistry *registry,
+  const ParseTimeDefinition *definitions,
+  ProgramMetadata *metadata,
   char (*error)[ERR_MSG_SIZE],
   ParseDiagnostic *diagnostic
 );
