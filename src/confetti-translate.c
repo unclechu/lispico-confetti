@@ -328,7 +328,7 @@ static size_t directive_offset(const conf_directive *directive) {
 
 static bool new_translation_expression(
   ConfettiTranslator *translator,
-  ExpressionKind kind,
+  uint32_t kind, // Runtime `ExpressionKind` or private `MACRO_NODE_*` syntax kind.
   size_t byte_offset,
   uint32_t *index
 ) {
@@ -1081,7 +1081,7 @@ static bool translate_infix_argument_span(
   );
 }
 
-// Construct a Lispico string literal directly from a bare symbol name.
+// Construct a literal string for a bare formal parameter in an args declaration.
 // This must not go through Lispico’s quoted-string escape decoder.
 static bool new_symbol_string(
   ConfettiTranslator *translator,
@@ -1101,6 +1101,37 @@ static bool new_symbol_string(
     length,
     &translation_expressions(translator)[*index].data
   );
+}
+
+// Preserve the bare target until macro substitution has finished. The child
+// uses ordinary atom translation (so a numeric token is not a symbol name).
+// E.g. `target[i]` becomes (arr-get QUOTED_NAME(target) i) in scratch syntax;
+// only the final emitted expression uses the literal string "target".
+static bool new_quoted_target(
+  ConfettiTranslator *translator,
+  const char *name,
+  size_t length,
+  size_t byte_offset,
+  uint32_t *index
+) {
+  uint32_t child = EXPR_NONE;
+  if (!translate_bare_atom(translator, name, length, byte_offset, &child)) return false;
+  if (translation_expressions(translator)[child].kind != EXPR_NAME) {
+    snprintf(
+      *translator->error,
+      ERR_MSG_SIZE,
+      "Assignment or indexed target expects a bare symbol name"
+    );
+    return false;
+  }
+  if (!new_translation_expression(
+    translator,
+    MACRO_NODE_QUOTED_NAME,
+    byte_offset,
+    index
+  )) return false;
+  translation_expressions(translator)[*index].first_child = child;
+  return true;
 }
 
 // Interpret the right-hand side as one expression. A bare atom is a value,
@@ -1124,7 +1155,8 @@ static bool translate_assignment_rhs(
 }
 
 // Lower foo[n], $foo[n], foo[] {EXPR}, or their assignment forms to
-// (arr-get/arr-set "foo" INDEX [VALUE]) or (str-get/str-set ...).
+// (arr-get/arr-set QUOTED_NAME(foo) INDEX [VALUE]) or (str-get/str-set …).
+// The target becomes a string only after macro substitution.
 static bool translate_indexed_operation(
   ConfettiTranslator *translator,
   const IndexedArgument *target,
@@ -1155,7 +1187,7 @@ static bool translate_indexed_operation(
   append_child(translator, *index, &previous, child);
 
   if (
-    !new_symbol_string(
+    !new_quoted_target(
       translator,
       target->name,
       target->name_length,
@@ -1190,8 +1222,9 @@ static bool translate_indexed_operation(
   return true;
 }
 
-// Lower NAME = VALUE. An indexed left-hand side uses the operation above.
-// The left-hand name is data, not a reference to the variable’s current value.
+// Lower `NAME = VALUE`. An indexed left-hand side uses the operation above.
+// The left-hand name becomes data after macro substitution, not a reference
+// to the variable’s current value.
 static bool translate_scalar_assignment(
   ConfettiTranslator *translator,
   const conf_directive *directive,
@@ -1214,7 +1247,7 @@ static bool translate_scalar_assignment(
   append_child(translator, *index, &previous, child);
 
   if (
-    !new_symbol_string(
+    !new_quoted_target(
       translator,
       name->value,
       strlen(name->value),
@@ -2134,7 +2167,7 @@ static bool translate_compile_time_condition(
     if (diagnostic.has_location) failure_offset = diagnostic.location.byte_offset;
     if (!new_translation_expression(
       translator,
-      (ExpressionKind)MACRO_NODE_SYNTAX_ERROR,
+      MACRO_NODE_SYNTAX_ERROR,
       failure_offset,
       &child
     )) return false;
@@ -2213,7 +2246,7 @@ static bool translate_sequence_item_one(
     long argc = conf_get_argument_count(directive);
     bool has_block = has_directive_block(translator, directive);
 
-    // `fn {name-expression} declaration ... body` is represented by two
+    // `fn {name-expression} declaration … body` is represented by two
     // neighboring directives, unless the first block already contains the
     // complete legacy `(fn NAME [DECLARATION] BODY)` argument sequence.
     if (argc == 1 && has_block && conf_get_directive_count(directive) == 1) {
@@ -2372,7 +2405,7 @@ static bool translate_directive(
   bool has_index = parse_indexed_argument(translator, first, &indexed);
 
   // Assignment has its own translation path: the left-hand name must become
-  // a literal string, and an indexed target selects arr-set or str-set.
+  // a literal string after substitution; indexed targets select arr-set/str-set.
   if (count >= 2 && is_bare_argument(translator, conf_get_argument(directive, 1), "=")) {
     if (has_index) {
       return translate_indexed_operation(translator, &indexed, NULL, directive, 2, index);
@@ -2580,15 +2613,24 @@ static bool emit_confetti_node(
       return parser_fail(parser, "Maximum nesting depth exceeded");
   }
 
+  // Ordinary (non-template) targets need no macro binding lookup. Unwrap the
+  // name and emit it as a string directly, without allocating a runtime node
+  // for the private wrapper or its name child.
+  uint32_t kind = node->kind;
+  if (kind == MACRO_NODE_QUOTED_NAME) {
+    node = &syntax->expressions[node->first_child];
+    kind = EXPR_STRING;
+  }
+
   // Emit an ordinary normalized node directly, without copying it to a
   // MacroNode or reserving runtime slots for its unexpanded arguments.
   parser->has_source_expressions = true;
   uint32_t runtime = EXPR_NONE;
-  if (!new_expression(parser, node->kind, &runtime)) return false;
+  if (!new_expression(parser, kind, &runtime)) return false;
   Interpreter *interpreter = parser->interpreter;
   Expression *expression = &interpreter->storage.expressions[runtime];
   expression->data = node->data;
-  if (node->kind == EXPR_NAME || node->kind == EXPR_STRING) {
+  if (kind == EXPR_NAME || kind == EXPR_STRING) {
     const ExpressionAllocation *text = &syntax->texts[node->data];
     if (!allocate_text(parser, text->data, text->length, &expression->data)) return false;
   }

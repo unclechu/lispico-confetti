@@ -467,6 +467,37 @@ and bounds checks. Quoted names retain their literal meaning: explicit
 To compute an assignment’s right-hand side, use `{ … }` grouping, for example
 `i = {1 + 2}`. Mixed ungrouped operators have no implicit precedence.
 
+Inside a macro, scalar and indexed targets are substituted as **bare name
+expressions** before being converted to string literals. This applies equally
+to reads, writes, numeric indices, name indices and computed-index blocks:
+
+```confetti
+macro "assign" args target value {target = value}
+var "number" 0
+expand-macro "assign" number 42
+
+macro "update" args a s i {
+  a[i] = 42
+  a[] {id i} = 43
+  $s[i] = str-char "A"
+  $s[] {id i} = str-char "B"
+  assert {a[i] == 43}
+  assert {$s[] {id i} == 66}
+}
+arr-new "numbers" u32 4
+str-new "text" 4
+expand-macro "update" numbers text 1
+```
+
+`expand-macro "assign" number 42` emits `(set "number" 42)`. Passing
+`"number"`, a numeric literal or a list instead of the bare name is a
+parse-time error, even if a string contains a valid variable name. Explicit
+calls such as `set "number" 42` still accept string arguments, and explicit
+string literals in macro templates are never substituted. The private
+quotation wrapper does not consume any runtime expression slots. See
+[`examples/macro-assignments.confetti`](examples/macro-assignments.confetti)
+for all supported target/index combinations.
+
 ### Native argument blocks and infix operators
 
 An ordinary block supplies **zero or more arguments** to the enclosing

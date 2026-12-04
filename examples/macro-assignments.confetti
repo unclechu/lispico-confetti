@@ -1,0 +1,63 @@
+# Targets are bare names, not values or string literals. Their implicit
+# conversion to Lispico string arguments happens after macro substitution.
+var "number" 321
+macro "assign" args target value { target = value }
+expand-macro "assign" number 42
+assert { number == 42 }
+
+macro "assign-to-var-name" args target value { set target value }
+expand-macro "assign-to-var-name" "number" 42
+assert { number == 42 }
+
+arr-new "numbers" u32 4
+str-new "text" 4
+var "i" 1
+
+# Both the target and the index may be macro parameters. Numeric, bare-name
+# and block indices all use the same target substitution rules.
+macro "fill" args array-name string-name index value {
+  array-name[0] = value
+  array-name[index] = { value + 1 }
+  array-name[] { id index } = { value + 2 }
+  array-name[] { index + 1 } = { value + 3 }
+  assert { array-name[0] == value }
+  assert { array-name[index] == id { value + 2 } }
+  assert { array-name[] { id index } == id { value + 2 } }
+  assert { array-name[] { index + 1 } == id { value + 3 } }
+
+  $string-name[0] = str-char "A"
+  $string-name[index] = str-char "B"
+  $string-name[] { id index } = 67
+  $string-name[] { index + 1 } = { str-char "C" + 1 }
+  assert { $string-name[0] == 65 }
+  assert { $string-name[index] == 67 }
+  assert { $string-name[] { id index } == 67 }
+  assert { $string-name[] { index + 1 } == 68 }
+}
+expand-macro "fill" numbers text i 42
+assert { numbers[0] == 42 }
+assert { numbers[1] == 44 }
+assert { numbers[2] == 45 }
+assert { $text[0] == 65 }
+assert { $text[1] == 67 }
+assert { $text[2] == 68 }
+
+# Read sugar is also a value, including in arguments and assignment RHSs.
+macro "read-array" args target index { target[index] }
+macro "read-string" args target index { $target[] { id index } }
+assert { expand-macro "read-array" numbers i == 44 }
+assert { expand-macro "read-string" text i == 67 }
+
+# Bindings can be forwarded through another macro or captured by a generated
+# macro. The implicit quotation survives until the final target is known.
+macro "forward" args target value { expand-macro "assign" target value }
+expand-macro "forward" number 99
+assert { number == 99 }
+macro "generate" args target {
+  macro "restore" args value { target = value }
+}
+expand-macro "generate" number
+expand-macro "restore" 42
+assert { number == 42 }
+
+id number

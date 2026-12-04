@@ -194,6 +194,97 @@ int main(void) {
     "macro \"scoped\" args x do {local \"value\" x; id value}\n"
     "expand-macro \"scoped\" 42\n", NULL, 42, 0);
 
+  // Implicit quotation must follow substitution, including forwarded and
+  // captured names. Explicit strings never become parameter references.
+  check_program(&interpreter,
+    "var \"number\" 0; var \"target\" 0\n"
+    "macro \"put\" args target value {set \"target\" 7; target = value}\n"
+    "macro \"forward\" args x {expand-macro \"put\" x 42}\n"
+    "expand-macro \"forward\" number\n"
+    "assert {target == 7}; id number\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "var \"number\" 0\n"
+    "macro \"make\" args target {macro \"put\" args value {target = value}}\n"
+    "expand-macro \"make\" number; expand-macro \"put\" 42; id number\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "var \"number\" 0\n"
+    "macro \"make\" args target {macro \"put\" args target {target = 42}}\n"
+    "expand-macro \"make\" \"ignored\"; expand-macro \"put\" number; id number\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "arr-new \"numbers\" u32 4; str-new \"text\" 4; var \"i\" 1\n"
+    "macro \"fill\" args a s index {\n"
+    "  a[0] = 40; a[index] = 41; a[] {id index} = 42\n"
+    "  $s[0] = 40; $s[index] = 41; $s[] {id index} = 42\n"
+    "  assert {a[0] == 40}; assert {a[index] == 42}; assert {a[] {id index} == 42}\n"
+    "  assert {$s[0] == 40}; assert {$s[index] == 42}; assert {$s[] {id index} == 42}\n"
+    "  assert {a[] {index - 1} == 40}; assert {$s[] {index - 1} == 40}\n"
+    "}\n"
+    "expand-macro \"fill\" numbers text i; id numbers[i]\n", NULL, 42, 0);
+
+  // An index parameter can also be substituted with a number, not just a name.
+  check_program(&interpreter,
+    "arr-new \"numbers\" u32 4; str-new \"text\" 4\n"
+    "macro \"put\" args a s i {a[i] = 42; $s[i] = 42; assert {$s[i] == 42}; id a[i]}\n"
+    "expand-macro \"put\" numbers text 1\n", NULL, 42, 0);
+  // The original positive-mod use case must reach the assignment branch.
+  check_program(&interpreter,
+    "macro \"positive-mod\" args var-name var divisor {\n"
+    "  rebind var-name {mod var {type i32 divisor}}\n"
+    "  if {var < type i32 0} then {var = {var + type i32 divisor}}\n"
+    "  rebind var-name {type u32 var}\n"
+    "}\n"
+    "do {local \"number\" {type i32 -81}; expand-macro \"positive-mod\" \"number\" number 123; id number}\n",
+    NULL, 42, 0);
+
+  // A quoted target is a private syntax wrapper: after expansion the exact
+  // same four runtime nodes are emitted as for `(set \"number\" 42)`.
+  char target_error[ERR_MSG_SIZE] = {0};
+  const char *target_source =
+    "macro \"put\" args target {target = 42}; expand-macro \"put\" number\n";
+  assert(parse_confetti_source(&interpreter, target_source, strlen(target_source), &target_error));
+  assert(interpreter.expression_count == 4);
+  const Expression *target_list = &interpreter.storage.expressions[0];
+  assert(target_list->kind == EXPR_LIST);
+  const Expression *target_head = &interpreter.storage.expressions[target_list->first_child];
+  assert(target_head->kind == EXPR_NAME);
+  const Expression *target_name = &interpreter.storage.expressions[target_head->next];
+  assert(target_name->kind == EXPR_STRING);
+  assert(strcmp(get_expression_allocation(&interpreter, target_name->data)->data, "number") == 0);
+  assert(interpreter.storage.expressions[target_name->next].kind == EXPR_U32);
+  clean_expressions(&interpreter);
+
+  // Every assignment/read spelling requires an EXPR_NAME after substitution.
+  // In particular a string is not a valid name, even if it names a variable.
+  const char *target_forms[] = {
+    "target = 42",
+    "target[0]", "target[index]", "target[] {id index}",
+    "target[0] = 42", "target[index] = 42", "target[] {id index} = 42",
+    "$target[0]", "$target[index]", "$target[] {id index}",
+    "$target[0] = 42", "$target[index] = 42", "$target[] {id index} = 42",
+  };
+  const char *invalid_targets[] = { "\"number\"", "123", "{1 + 2}" };
+  for (size_t form = 0; form < sizeof(target_forms) / sizeof(*target_forms); ++form) {
+    for (size_t value = 0; value < sizeof(invalid_targets) / sizeof(*invalid_targets); ++value) {
+      char source[512];
+      // Supply the invalid target and the valid index as two block arguments.
+      snprintf(source, sizeof(source),
+        "macro \"bad\" args target index {%s}\nexpand-macro \"bad\" {id %s; id 0}\n",
+        target_forms[form], invalid_targets[value]);
+      check_failure(&interpreter, source, "expects a bare symbol name");
+    }
+  }
+  check_failure(&interpreter, "123 = 42\n", "expects a bare symbol name");
+  check_failure(&interpreter, "123[0]\n", "expects a bare symbol name");
+  check_failure(&interpreter, "$123[] {id 0}\n", "expects a bare symbol name");
+  check_failure(&interpreter, "\"target\" = 42\n", "expects a bare symbol name");
+  check_failure(&interpreter,
+    "macro \"put\" args x {x = 42}\n"
+    "macro \"forward\" args x {expand-macro \"put\" x}\n"
+    "expand-macro \"forward\" \"number\"\n", "expects a bare symbol name");
+  check_failure(&interpreter,
+    "macro \"make\" args x {macro \"put\" args {x = 42}}\n"
+    "expand-macro \"make\" \"number\"; expand-macro \"put\"\n", "expects a bare symbol name");
+
   // Source definitions and CLI flags form one parse-local set. Earlier
   // siblings in the same normalized expression can change later conditions.
   ParseTimeDefinition debug = { .name = "DEBUG" };
