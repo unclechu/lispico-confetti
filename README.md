@@ -189,8 +189,8 @@ detection do not depend on source mapping.
 These forms are processed during translation rather than evaluation. They
 share Lispico’s AST macro expansion semantics, instruction metadata, and
 compile-time definition set. Definitions and instructions are visible across
-includes in encounter order; no runtime expressions are emitted for a macro
-or instruction declaration.
+includes in encounter order; no runtime expressions are emitted for a macro,
+flag or instruction declaration.
 
 ```confetti
 instruction "symbols-capacity" 4096
@@ -204,10 +204,30 @@ when-not-defined "DEBUG" {
 }
 ```
 
-Use `-DDEBUG` (or `--define DEBUG`) to define a presence-only compile-time
-flag. Unselected branches are not semantically translated: their includes,
-macro definitions, instructions and expressions do not take effect. The
-Confetti parser still checks the structural syntax of the whole source.
+Use `-DDEBUG` (or `--define DEBUG`) to seed a presence-only compile-time
+flag, or declare it directly in the source:
+
+```confetti
+define "NAME"
+define "NAME" # A duplicate has no effect.
+when-not-defined "ASSERTIONS" { define "ASSERTIONS" }
+when-defined "DEBUG" { define "LOGGING" }
+```
+
+`define "NAME"` is equivalent to Lispico’s `(define "NAME")`. It expects one
+nonempty literal string without embedded NUL bytes, a leading dash or an `=`
+assignment. Source flags and CLI flags form one presence-only set; duplicates
+are harmless. Flags become visible in encounter order, across includes and
+macro expansions, and are discarded at the end of each parse. They consume
+no runtime expressions, symbols or program instruction metadata.
+
+Unselected branches have no parse-time or runtime effects: their flag and
+macro definitions, includes, instructions and expressions do not take effect.
+Confetti still checks the structural syntax of the entire source. Its syntax
+normalizer retains conditional bodies and defers lowering errors in those
+bodies until the corresponding branch is selected. This lets a condition in
+a macro template observe flags defined *after* the macro was declared, and a
+nested condition observe definitions in earlier siblings of the same block.
 Instructions take literal arguments and are collected for the host, including
 custom instruction names. The CLI interprets `symbols-capacity` and
 `print-result` (explicit CLI options take precedence); the parser handles

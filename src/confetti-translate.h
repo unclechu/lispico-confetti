@@ -72,8 +72,9 @@ bool parse_confetti_source_with_includes_diagnostic_metadata(
 );
 
 // Like `parse_confetti_source_with_metadata()`, but resolve compile-time conditions
-// against the host-supplied presence-only definitions. NULL means no flags.
-// Definitions remain owned by the host and are shared across all includes.
+// against the host-supplied flags and preceding source `define` operations.
+// NULL means no initial host flags. The host list remains borrowed and unchanged;
+// source-defined flags are parse-local and shared across all includes.
 bool parse_confetti_source_with_definitions(
   Interpreter *interpreter,
   const char *source,
@@ -84,7 +85,7 @@ bool parse_confetti_source_with_definitions(
 );
 
 // The full include-aware entry point with compile-time flag definitions.
-// Existing parser APIs preserve their behavior with an empty definition set.
+// Existing parser APIs begin with an empty host definition set.
 bool parse_confetti_source_with_includes_diagnostic_metadata_definitions(
   Interpreter *interpreter,
   const char *source,

@@ -194,7 +194,66 @@ int main(void) {
     "macro \"scoped\" args x do {local \"value\" x; id value}\n"
     "expand-macro \"scoped\" 42\n", NULL, 42, 0);
 
+  // Source definitions and CLI flags form one parse-local set. Earlier
+  // siblings in the same normalized expression can change later conditions.
   ParseTimeDefinition debug = { .name = "DEBUG" };
+  const char *defined =
+    "define \"DEBUG\"\n"
+    "define \"DEBUG\"\n"
+    "when-not-defined \"LOCAL\" {define \"LOCAL\"}\n"
+    "+ 10 {\n"
+    "  when-defined \"LOCAL\" {define \"BAR\"; when-defined \"BAR\" 32}\n"
+    "  when-not-defined \"DEBUG\" 100\n"
+    "}\n";
+  check_program(&interpreter, defined, &debug, 42, 0);
+  check_program(&interpreter, defined, NULL, 42, 0);
+  assert(debug.next == NULL && strcmp(debug.name, "DEBUG") == 0);
+  check_program(&interpreter,
+    "when-defined \"BAR\" 100\nwhen-not-defined \"BAR\" 42\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "when-defined \"MISSING\" {define \"LEAK\"; define; id 1 + 2 * 3}\n"
+    "when-not-defined \"LEAK\" 42\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "when-defined \"LATER\" 100\ndefine \"LATER\"\nwhen-defined \"LATER\" 42\n",
+    NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"choose\" args {when-defined \"AFTER\" 42; when-not-defined \"AFTER\" 100}\n"
+    "macro \"enable\" args flag {define flag}\n"
+    "expand-macro \"enable\" \"AFTER\"\nexpand-macro \"choose\"\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"delayed\" args {define \"NOT_YET\"}\n"
+    "when-not-defined \"NOT_YET\" 42\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"choose\" args {when-defined \"LATER\" 42; "
+    "when-not-defined \"LATER\" {id 1 + 2 * 3}}\n"
+    "define \"LATER\"\nexpand-macro \"choose\"\n", NULL, 42, 0);
+  check_failure(&interpreter, "define\n", "exactly one literal string");
+  check_failure(&interpreter, "define NAME\n", "exactly one literal string");
+  check_failure(&interpreter, "define 42\n", "exactly one literal string");
+  check_failure(&interpreter, "define \"A\" \"B\"\n", "exactly one literal string");
+  check_failure(&interpreter, "define \"\"\n", "nonempty");
+  check_failure(&interpreter, "define \"A\\\\0B\"\n", "null bytes");
+  check_failure(&interpreter, "define \"-A\"\n", "dash");
+  check_failure(&interpreter, "define \"A=B\"\n", "do not accept values");
+  check_failure(&interpreter, "define \"FAILED\"\ndefine\n", "literal string");
+  check_program(&interpreter, "when-not-defined \"FAILED\" 42\n", NULL, 42, 0);
+  check_failure(&interpreter,
+    "macro \"bad\" args {when-defined \"LATER\" {operator {foo}}}\n"
+    "define \"LATER\"\nexpand-macro \"bad\"\n", "exactly one bare operator");
+  check_failure(&interpreter,
+    "when-not-defined \"OUTER\" {define \"INNER\"; when-defined \"INNER\" {operator {foo}}}\n",
+    "exactly one bare operator");
+
+  interpreter.storage.expression_capacity = 1;
+  check_program(&interpreter,
+    "define \"ONE\"\ndefine \"ONE\"\nwhen-defined \"ONE\" 42\n", NULL, 42, 0);
+  interpreter.storage.expression_capacity = runtime_capacity;
+  const char *only_defines = "define \"ONE\"\ndefine \"ONE\"\n";
+  assert(parse_confetti_source(&interpreter, only_defines, strlen(only_defines), &operator_error));
+  assert(interpreter.expression_count == 0);
+  assert(interpreter.expression_allocation_count == 0);
+  clean_expressions(&interpreter);
+
   const char *conditional =
     "when-defined \"DEBUG\" {macro \"choice\" args {id 41}}\n"
     "when-not-defined \"DEBUG\" {macro \"choice\" args {id 42}}\n"
@@ -308,6 +367,7 @@ int main(void) {
   snprintf(alias_path, sizeof(alias_path), "%s/alias.confetti", directory);
   snprintf(values_path, sizeof(values_path), "%s/values.confetti", directory);
   write_file(lib_path,
+    "when-defined \"ROOT_FLAG\" {define \"CHILD_FLAG\"}\n"
     "instruction \"custom\" 3\n"
     "when-not-defined \"SKIP\" {instruction \"include-once\"}\n"
     "include \"lib.confetti\"\n"
@@ -315,12 +375,15 @@ int main(void) {
     "macro \"with-include\" args {include \"values.confetti\"}\n"
     "macro \"fail\" args {assert false}\n");
   assert(link(lib_path, alias_path) == 0);
-  write_file(values_path, "id 41\n");
+  write_file(values_path, "define \"FROM_EXPANDED_INCLUDE\"\nid 41\n");
   const char *source =
+    "define \"ROOT_FLAG\"\n"
     "include \"lib.confetti\"\n"
     "include \"alias.confetti\"\n"
     "expand-macro \"value\" 41\n"
-    "+ 1 {expand-macro \"with-include\"}\n";
+    "+ 1 {expand-macro \"with-include\"}\n"
+    "when-not-defined \"CHILD_FLAG\" {assert false}\n"
+    "when-not-defined \"FROM_EXPANDED_INCLUDE\" {assert false}\n";
   write_file(main_path, source);
   SourceRegistry registry = { .dynamic = true };
   uint32_t id = UINT32_MAX;

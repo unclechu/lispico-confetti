@@ -347,14 +347,14 @@ static bool new_translation_expression(
   return true;
 }
 
-// Store temporary expression text, preserving explicit lengths and embedded NUL bytes.
-static bool store_text(
+// Store scratch text, including deferred diagnostics that are not language literals.
+static bool store_syntax_text(
   ConfettiTranslator *translator,
   const char *text,
   size_t length,
   uint32_t *allocation_index
 ) {
-  if (length >= EXPR_TEXT_SIZE || length > UINT32_MAX) {
+  if (length >= SIZE_MAX || length > UINT32_MAX) {
     snprintf(*translator->error, ERR_MSG_SIZE, "Expression text is too long");
     return false;
   }
@@ -388,6 +388,20 @@ static bool store_text(
   syntax_fail:
     snprintf(*translator->error, ERR_MSG_SIZE, "Unable to allocate temporary Confetti text");
     return false;
+}
+
+// Store temporary expression text, preserving explicit lengths and embedded NUL bytes.
+static bool store_text(
+  ConfettiTranslator *translator,
+  const char *text,
+  size_t length,
+  uint32_t *allocation_index
+) {
+  if (length >= EXPR_TEXT_SIZE) {
+    snprintf(*translator->error, ERR_MSG_SIZE, "Expression text is too long");
+    return false;
+  }
+  return store_syntax_text(translator, text, length, allocation_index);
 }
 
 // Allocate new EXPR_NAME expression entry.
@@ -2052,57 +2066,72 @@ static bool translate_named_definition(
   return true;
 }
 
-static bool flag_is_defined(const Parser *parser, const char *name) {
-  for (
-    const ParseTimeDefinition *flag = parser->definitions;
-    flag != NULL;
-    flag = flag->next
-  ) {
-    if (flag->name != NULL && strcmp(flag->name, name) == 0) return true;
-  }
-  return false;
-}
-
-// A compile-time condition is the one lazy syntax form: do not lower an
-// excluded literal-flag branch (it may contain invalid Confetti operations).
-// Keep the condition header so the parse-time emitter validates its flag.
+// Keep conditional bodies even if their flags are not currently defined:
+// `(define "X")` earlier in the enclosing expression or in a macro expansion
+// can change the selected branch. Syntax lowering itself has no parse-time
+// effects. Save a semantic lowering error as a private node instead of failing
+// immediately, so excluded bodies do not report lowering errors. The native
+// Confetti parser has already validated the structural syntax of the file.
 static bool translate_compile_time_condition(
   ConfettiTranslator *translator,
   const conf_directive *directive,
   uint32_t *index
 ) {
-  const conf_argument *first = conf_get_argument(directive, 0);
   size_t offset = directive_offset(directive);
   if (!new_translation_expression(translator, EXPR_LIST, offset, index)) return false;
   uint32_t previous = EXPR_NONE;
   long count = conf_get_argument_count(directive);
 
-  for (long i = 0; i < count; ++i) {
+  // The head and flag are always validated, even for an excluded body.
+  for (long i = 0; i < count && i < 2; ++i) {
     uint32_t child = EXPR_NONE;
     if (!translate_argument(translator, conf_get_argument(directive, i), &child)) return false;
     append_child(translator, *index, &previous, child);
-    // Compile-time flags cannot change within a parse. An excluded raw
-    // condition need not lower its body, even when stored inside a template.
-    if (i == 1) {
-      const Expression *expression = &translation_expressions(translator)[child];
-      if (expression->kind == EXPR_STRING) {
-        const ExpressionAllocation *text = &translator->syntax->texts[expression->data];
-        if (
-          text->length != 0 &&
-          strlen(text->data) == text->length &&
-          flag_is_defined(translator->parser, text->data) !=
-            is_bare_argument(translator, first, "when-defined")
-        ) return true;
-      }
-    }
+  }
+
+  // Use local diagnostics while lowering the body; never overwrite the
+  // caller's error state unless allocation of the deferred node itself fails.
+  char error[ERR_MSG_SIZE] = {0};
+  ParseDiagnostic diagnostic = {0};
+  ConfettiTranslator branch = *translator;
+  branch.error = &error;
+  branch.diagnostic = &diagnostic;
+  size_t failure_offset = offset;
+  for (long i = 2; i < count; ++i) {
+    uint32_t child = EXPR_NONE;
+    failure_offset = argument_offset(conf_get_argument(directive, i));
+    if (!translate_argument(&branch, conf_get_argument(directive, i), &child)) goto defer_error;
+    append_child(translator, *index, &previous, child);
   }
   long children = conf_get_directive_count(directive);
   for (long i = 0; i < children;) {
     ConfettiExpressions added = { .first = EXPR_NONE, .last = EXPR_NONE };
-    if (!translate_sequence_item(translator, directive, &i, &added)) return false;
+    failure_offset = directive_offset(conf_get_directive(directive, i));
+    if (!translate_sequence_item(&branch, directive, &i, &added)) goto defer_error;
     append_confetti_children(translator, *index, &previous, added);
   }
   return true;
+
+  defer_error:
+    // No later sibling is needed: a selected branch fails at this point, and
+    // an excluded branch emits nothing. Scratch storage owns partial nodes.
+    uint32_t child = EXPR_NONE;
+    if (diagnostic.has_location) failure_offset = diagnostic.location.byte_offset;
+    if (!new_translation_expression(
+      translator,
+      (ExpressionKind)MACRO_NODE_SYNTAX_ERROR,
+      failure_offset,
+      &child
+    )) return false;
+    const char *message = error[0] != '\0' ? error : "Invalid conditional body";
+    if (!store_syntax_text(
+      translator,
+      message,
+      strlen(message),
+      &translation_expressions(translator)[child].data
+    )) return false;
+    append_child(translator, *index, &previous, child);
+    return true;
 }
 
 static bool translate_sequence_item_one(
@@ -2409,7 +2438,11 @@ static bool copy_confetti_macro_node(
     .location = syntax->sites[index].location,
   };
   *result = node;
-  if (expression->kind == EXPR_NAME || expression->kind == EXPR_STRING) {
+  if (
+    expression->kind == EXPR_NAME ||
+    expression->kind == EXPR_STRING ||
+    expression->kind == MACRO_NODE_SYNTAX_ERROR
+  ) {
     const ExpressionAllocation *text = &syntax->texts[expression->data];
     node->text_length = text->length;
     if (!copy_macro_text(parser, text->data, text->length, &node->text)) return false;
@@ -2456,6 +2489,9 @@ static bool emit_confetti_node(
   parser->column = site.column;
   *result = (ConfettiExpressions) { .first = EXPR_NONE, .last = EXPR_NONE };
 
+  if (node->kind == MACRO_NODE_SYNTAX_ERROR)
+    return parser_fail(parser, syntax->texts[node->data].data);
+
   if (node->kind == EXPR_LIST) {
     const ExpressionAllocation *head = syntax_text(syntax, node->first_child, EXPR_NAME);
     const char *name = head != NULL ? head->data : "";
@@ -2479,6 +2515,12 @@ static bool emit_confetti_node(
       if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);
       free_macro_nodes(raw);
       return success;
+    }
+    if (strcmp(name, "define") == 0) {
+      const ExpressionAllocation *flag = syntax_text(syntax, first, EXPR_STRING);
+      if (flag == NULL || syntax->expressions[first].next != EXPR_NONE)
+        return parser_fail(parser, "(define) expects exactly one literal string flag name");
+      return define_parse_time_flag(parser, flag->data, flag->length);
     }
     if (strcmp(name, "include") == 0 && parser->includes != NULL) {
       parser->has_source_expressions = true;
@@ -2923,6 +2965,7 @@ static bool parse_confetti_source_impl(
   }
   ProgramMetadata collected = {0};
   MacroContext macros = {0};
+  ParseTimeDefinitionContext flags = { .host = definitions };
   IncludeOnceEntry *include_once_entries = NULL;
   Parser parser = {
     .interpreter = interpreter,
@@ -2932,7 +2975,7 @@ static bool parse_confetti_source_impl(
     .includes = with_includes ? &includes : NULL,
     .metadata = &collected,
     .macros = &macros,
-    .definitions = definitions,
+    .definitions = &flags,
     .include_once_entries = &include_once_entries,
     .line = 1,
     .column = 1,
@@ -2959,6 +3002,7 @@ static bool parse_confetti_source_impl(
     include_once_entries = next;
   }
   free_macro_context(&macros);
+  free_source_definitions(&flags);
   if (!success) {
     clean_expressions(interpreter);
     free_program_metadata(&collected);
