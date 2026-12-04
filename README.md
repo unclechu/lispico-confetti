@@ -238,11 +238,29 @@ an ordinary scope expression.
 macro "identity" args x x
 macro "answer" args {id 42}
 macro "empty" args {}
-macro "apply" args operator value {operator value 1}
+macro "apply" args operation value {operation value 1}
 macro "twice" args x {x + x}
-assert {== 42 {expand-macro "apply" + 41}}
-assert {== 6 {expand-macro "twice" {1 + 2}}}
+assert {expand-macro "apply" {operator {+}; id 41} == 42}
+assert {42 == expand-macro "apply" {operator {+}; id 41}}
+assert {expand-macro "twice" {1 + 2} == 6}
+assert {expand-macro "answer" == 42}
+assert {42 == expand-macro "answer"}
 ```
+
+Macro invocations obey the ordinary call and infix rules, including operator
+continuations after blocks. `expand-macro "answer" + 1` is an addition whose
+left operand is a zero-argument invocation, not an invocation with two
+arguments. Macro arity never changes the syntax interpretation.
+
+`operator {+}` is a reserved translation-time helper like `id`. Its block
+must contain exactly one unquoted operator token, with no arguments or nested
+blocks. It produces the bare Lispico name `+`, not `(+)` or `"+"`.
+The supported tokens are `+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, `!=`,
+`&&` and `||`; the last two become `and` and `or`. Use an argument block to
+pass an operator and other arguments without ambiguity. A bare regular
+function name remains an ordinary argument, e.g. `expand-macro "apply" add 41`.
+The helper name `operator` is reserved in call position, so prefer a formal
+parameter such as `operation` when substituting a function or operator name.
 
 The ordinary declaration-block syntax, `macro "identity" {args "x"; id x}`,
 is also supported. Expansion substitutes complete syntax trees, including
@@ -281,6 +299,7 @@ directives and their arguments as Lispico expressions:
 | `id {gc}`                 | `(gc)`               | Pass the result of a nested call through      |
 | `1 + 2`                   | `(+ 1 2)`            | Infix operator directive                      |
 | `+ 1 2`                   | `(+ 1 2)`            | Ordinary prefix operator directive            |
+| `operator {+}`            | `+`                  | Bare operator name (not a call)               |
 | `1 + 2 + 3`               | `(+ 1 2 3)`          | Chain the same arithmetic operator            |
 | `1 && 0 && 1`             | `(and 1 0 1)`        | Short-circuit logical AND                     |
 | `0 \|\| 1 \|\| 0`         | `(or 0 1 0)`         | Short-circuit logical OR                      |

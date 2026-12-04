@@ -100,6 +100,18 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // The reserved helper emits one name atom, not a call or a string.
+  const char *operator_reference = "operator {&&}\n";
+  char operator_error[ERR_MSG_SIZE] = {0};
+  assert(parse_confetti_source(&interpreter, operator_reference,
+    strlen(operator_reference), &operator_error));
+  assert(interpreter.expression_count == 1);
+  const Expression *operator_expression = &interpreter.storage.expressions[0];
+  assert(operator_expression->kind == EXPR_NAME);
+  assert(operator_expression->first_child == EXPR_NONE);
+  assert(strcmp(get_expression_allocation(&interpreter, operator_expression->data)->data, "and") == 0);
+  clean_expressions(&interpreter);
+
   // Inline args work like fn, but the body contributes sibling expressions.
   const char *basic =
     "macro \"foo\" args a b {\n"
@@ -108,6 +120,15 @@ int main(void) {
     "}\n"
     "+ 10 {expand-macro \"foo\" 20 30}\n";
   check_program(&interpreter, basic, NULL, 64, 0);
+  // Even normalizing a large unused template must not consume runtime slots.
+  const uint32_t runtime_capacity = interpreter.storage.expression_capacity;
+  interpreter.storage.expression_capacity = 1;
+  check_program(&interpreter,
+    "macro \"unused\" args a b {a + b; a * b; a - b}\n"
+    "macro \"answer\" args 42\n"
+    "expand-macro \"answer\"\n", NULL, 42, 0);
+  interpreter.storage.expression_capacity = runtime_capacity;
+
   // Single-expression block works when the expansion produces one node.
   check_program(&interpreter,
     "macro \"twice\" args \"x\" {x + x}\n"
@@ -119,9 +140,37 @@ int main(void) {
     "macro \"outer\" args x {expand-macro \"inner\" x}\n"
     "macro \"inner\" args x {x + 2}\n"
     "expand-macro \"outer\" 40\n", NULL, 42, 0);
+  // Macro calls obey the same infix and argument-block rules as runtime calls.
   check_program(&interpreter,
-    "macro \"operator\" args f x {f x 1}\n"
-    "expand-macro \"operator\" + 41\n", NULL, 42, 0);
+    "macro \"apply\" args operation value {operation value 1}\n"
+    "expand-macro \"apply\" {operator {+}; id 41}\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"answer\" args 42\n"
+    "assert {expand-macro \"answer\" == 42}\n"
+    "assert {42 == expand-macro \"answer\"}\n"
+    "assert {id {expand-macro \"answer\" + 1} == 43}\n"
+    "id 42\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"answer\" args operation value {operation 42 value}\n"
+    "assert {expand-macro \"answer\" {operator {+}; id 1} == 43}\n"
+    "assert {43 == expand-macro \"answer\" {operator {+}; id 1}}\n"
+    "assert {expand-macro \"answer\" {operator {-}; id 1} == 41}\n"
+    "id 42\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"apply\" args operation value {operation value 1}\n"
+    "fn \"inc\" args x y {x + y}\n"
+    "assert {expand-macro \"apply\" inc 41 == 42}\n"
+    "assert {42 == expand-macro \"apply\" inc 41}\n"
+    "macro \"logic\" args operation a b {operation a b}\n"
+    "assert {expand-macro \"logic\" {operator {&&}; id true; id true}}\n"
+    "assert {expand-macro \"logic\" {operator {||}; id false; id true}}\n"
+    "id 42\n", NULL, 42, 0);
+  check_program(&interpreter,
+    "macro \"one\" args 1\n"
+    "macro \"nested\" args n {n + expand-macro \"one\"}\n"
+    "var \"v\" 0\n"
+    "v = expand-macro \"nested\" 41\n"
+    "id v\n", NULL, 42, 0);
   check_program(&interpreter,
     "macro \"one\" args x {x + 1}\n"
     "expand-macro \"one\" {expand-macro \"one\" 40}\n", NULL, 42, 0);
@@ -222,6 +271,27 @@ int main(void) {
   check_failure(&interpreter,
     "macro \"two\" args {id 1; id 2}\n"
     "id {expand-macro \"two\"}\n", "Block contains multiple expressions");
+
+  check_failure(&interpreter,
+    "macro \"apply\" args operation value {operation value 1}\n"
+    "41 + expand-macro \"apply\"\n", "argument count mismatch");
+  check_failure(&interpreter,
+    "macro \"apply\" args operation value {operation value 1}\n"
+    "expand-macro \"apply\" + 41\n", "argument count mismatch");
+  check_failure(&interpreter,
+    "macro \"answer\" args 42\n"
+    "expand-macro \"answer\" + 1 == 43\n", "Mixed or unsupported infix operators");
+  check_failure(&interpreter, "operator\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator +\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator {}\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator {foo}\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator {\"+\"}\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator {+ -}\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator {+; -}\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator {+ {}}\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator {1 + 2}\n", "exactly one bare operator");
+  check_failure(&interpreter, "operator value 1\n", "exactly one bare operator");
+  check_failure(&interpreter, "42 == operator {foo}\n", "exactly one bare operator");
 
   // Definitions are parse-local. Repeated parsing never preserves a macro.
   const char *saved = "macro \"saved\" args {}\n";

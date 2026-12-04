@@ -18,12 +18,17 @@
 
 #define SYNTAX_CAPACITY_GROW(capacity) (capacity == 0 ? 32u : capacity * 2u)
 
-// Parse-time forms first lower into a temporary indexed syntax tree. The
-// existing Confetti translation routines can construct either these nodes or
-// ordinary runtime expressions. Temporary syntax never consumes runtime slots.
+// Normalize one logical source expression (including any continuations) before
+// applying parse-time semantics. Ordinary calls and macro calls share exactly
+// the same syntax rules. Only surviving nodes occupy runtime expression slots.
+typedef struct {
+  ExpressionSourceLocation location;
+  bool single; // A grouping block requires one expression after expansion.
+} ConfettiSyntaxSite;
+
 typedef struct {
   Expression *expressions;
-  ExpressionSourceLocation *locations;
+  ConfettiSyntaxSite *sites;
   size_t count;
   size_t capacity;
   ExpressionAllocation *texts;
@@ -42,7 +47,8 @@ typedef struct {
   const char *path;
   uint32_t source_id;
   Parser *parser; // Shared parse-time state for this source occurrence.
-  ConfettiSyntax *syntax; // Non-NULL while collecting unexpanded syntax.
+  ConfettiSyntax *syntax; // Scratch buffers owned by the current source unit.
+  uint32_t syntax_depth; // Bound recursion while lowering nested blocks.
   ParseDiagnostic *diagnostic;
   char (*error)[ERR_MSG_SIZE];
 
@@ -53,21 +59,25 @@ typedef struct {
 } ConfettiTranslator;
 
 static Expression *translation_expressions(ConfettiTranslator *translator) {
-  return (
-    translator->syntax != NULL
-      ? translator->syntax->expressions
-      : translator->interpreter->storage.expressions
-    );
+  return translator->syntax->expressions;
 }
 
-static void clean_confetti_syntax(ConfettiSyntax *syntax) {
+// Retain the scratch arrays across logical source items. Macro definitions
+// have their own copied ASTs, so none of their nodes refer to these buffers.
+static void reset_confetti_syntax(ConfettiSyntax *syntax) {
   for (size_t i = 0; i < syntax->text_count; ++i) {
     wipe_memory(syntax->texts[i].data, syntax->texts[i].size);
     free(syntax->texts[i].data);
   }
+  syntax->text_count = 0;
+  syntax->count = 0;
+}
+
+static void clean_confetti_syntax(ConfettiSyntax *syntax) {
+  reset_confetti_syntax(syntax);
   free(syntax->texts);
   free(syntax->expressions);
-  free(syntax->locations);
+  free(syntax->sites);
   *syntax = (ConfettiSyntax) {0};
 }
 
@@ -81,15 +91,15 @@ static bool reserve_confetti_syntax(ConfettiTranslator *translator) {
     capacity <= syntax->capacity ||
     capacity > EXPR_NONE ||
     capacity > (SIZE_MAX / sizeof(*syntax->expressions)) ||
-    capacity > (SIZE_MAX / sizeof(*syntax->locations))
+    capacity > (SIZE_MAX / sizeof(*syntax->sites))
   ) return false;
 
   Expression *expressions = realloc(syntax->expressions, capacity * sizeof(*expressions));
   if (expressions == NULL) return false;
   syntax->expressions = expressions;
-  ExpressionSourceLocation *locations = realloc(syntax->locations, capacity * sizeof(*locations));
-  if (locations == NULL) return false;
-  syntax->locations = locations;
+  ConfettiSyntaxSite *sites = realloc(syntax->sites, capacity * sizeof(*sites));
+  if (sites == NULL) return false;
+  syntax->sites = sites;
   syntax->capacity = capacity;
   return true;
 }
@@ -150,13 +160,6 @@ static bool parser_fail(Parser *parser, const char *message) {
   }
   snprintf(*parser->error, ERR_MSG_SIZE, "%s", message);
   return false;
-}
-
-static void set_parser_site(ConfettiTranslator *translator, size_t offset) {
-  ExpressionSourceLocation location = confetti_source_location(translator, offset);
-  translator->parser->position = location.byte_offset;
-  translator->parser->line = location.line;
-  translator->parser->column = location.column;
 }
 
 static void append_expressions(
@@ -281,18 +284,14 @@ static bool translate_confetti_unit(
 );
 
 // Confetti’s argument lexeme offsets refer to the original source buffer.
-// Advance through that buffer only when a source-map table was supplied.
+// Keep locations in scratch storage even when runtime source maps are disabled:
+// parse-time errors still need the exact location of a nested invocation.
 static void record_source_location(
   ConfettiTranslator *translator,
   uint32_t index,
   size_t byte_offset
 ) {
-  ExpressionSourceLocation *locations =
-    translator->syntax != NULL
-      ? translator->syntax->locations
-      : translator->interpreter->storage.expression_source_locations;
-
-  if (locations == NULL || byte_offset >= translator->source_length) return;
+  if (byte_offset >= translator->source_length) return;
 
   if (byte_offset < translator->location_scan_offset) {
     translator->location_scan_offset = 0;
@@ -311,7 +310,7 @@ static void record_source_location(
     ++translator->location_scan_offset;
   }
 
-  locations[index] = (ExpressionSourceLocation) {
+  translator->syntax->sites[index].location = (ExpressionSourceLocation) {
     .source_id = translator->source_id,
     .byte_offset = (uint32_t)byte_offset,
     .line = translator->location_scan_line,
@@ -333,45 +332,22 @@ static bool new_translation_expression(
   size_t byte_offset,
   uint32_t *index
 ) {
-  Interpreter *interpreter = translator->interpreter;
-  if (translator->syntax != NULL) {
-    if (!reserve_confetti_syntax(translator)) {
-      snprintf(*translator->error, ERR_MSG_SIZE, "Unable to allocate temporary macro syntax");
-      return false;
-    }
-    *index = (uint32_t)translator->syntax->count++;
-  } else {
-    if (interpreter->expression_count >= interpreter->storage.expression_capacity) {
-      snprintf(*translator->error, ERR_MSG_SIZE, "Expression capacity exceeded");
-      return false;
-    }
-    *index = interpreter->expression_count++;
+  if (!reserve_confetti_syntax(translator)) {
+    snprintf(*translator->error, ERR_MSG_SIZE, "Unable to allocate temporary Confetti syntax");
+    return false;
   }
+  *index = (uint32_t)translator->syntax->count++;
   translation_expressions(translator)[*index] = (Expression) {
     .kind = kind,
     .first_child = EXPR_NONE,
     .next = EXPR_NONE,
   };
-  if (translator->syntax != NULL)
-    translator->syntax->locations[*index] = (ExpressionSourceLocation) {0};
+  translator->syntax->sites[*index] = (ConfettiSyntaxSite) {0};
   record_source_location(translator, *index, byte_offset);
-  // Includes generated by macros retain the active expansion provenance.
-  Parser *parser = translator->parser;
-  if (
-    translator->syntax == NULL &&
-    parser->active_macro != NULL &&
-    parser->active_macro->trace != NULL &&
-    parser->includes != NULL &&
-    parser->includes->registry != NULL &&
-    !set_expression_macro_trace(parser->includes->registry, *index, parser->active_macro->trace)
-  ) {
-    snprintf(*translator->error, ERR_MSG_SIZE, "Unable to record macro expression trace");
-    return false;
-  }
   return true;
 }
 
-// Store immutable expression text. Reuse identical values, including embedded NUL bytes.
+// Store temporary expression text, preserving explicit lengths and embedded NUL bytes.
 static bool store_text(
   ConfettiTranslator *translator,
   const char *text,
@@ -383,71 +359,35 @@ static bool store_text(
     return false;
   }
 
-  if (translator->syntax != NULL) {
-    ConfettiSyntax *syntax = translator->syntax;
-    if (syntax->text_count == syntax->text_capacity) {
-      size_t capacity = SYNTAX_CAPACITY_GROW(syntax->text_capacity);
-      if (
-        capacity <= syntax->text_capacity ||
-        capacity > UINT32_MAX ||
-        capacity > (SIZE_MAX / sizeof(*syntax->texts))
-      ) goto syntax_fail;
-      ExpressionAllocation *texts = realloc(syntax->texts, capacity * sizeof(*texts));
-      if (texts == NULL) goto syntax_fail;
-      syntax->texts = texts;
-      syntax->text_capacity = capacity;
-    }
-    char *copy = malloc(length + 1u); // +1 for `\0`
-    if (copy == NULL) goto syntax_fail;
-    memcpy(copy, text, length);
-    copy[length] = '\0';
-    *allocation_index = (uint32_t)syntax->text_count;
-    syntax->texts[syntax->text_count++] = (ExpressionAllocation) {
-      .data = copy,
-      .size = length + 1u, // +1 for `\0`
-      .element_type = TYPE_STRING,
-      .length = (uint32_t)length,
-    };
-    return true;
-
-    syntax_fail:
-      snprintf(*translator->error, ERR_MSG_SIZE, "Unable to allocate temporary macro text");
-      return false;
-  }
-
-  Interpreter *interpreter = translator->interpreter;
-
-  // Try to find existing allocation first to re-use it.
-  for (uint32_t i = 0; i < interpreter->expression_allocation_count; ++i) {
-    const ExpressionAllocation *allocation = &interpreter->storage.expression_allocations[i];
+  ConfettiSyntax *syntax = translator->syntax;
+  if (syntax->text_count == syntax->text_capacity) {
+    size_t capacity = SYNTAX_CAPACITY_GROW(syntax->text_capacity);
     if (
-      allocation->data != NULL &&
-      allocation->element_type == TYPE_STRING &&
-      allocation->length == length &&
-      allocation->size == (length + 1) &&
-      memcmp(allocation->data, text, length + 1) == 0
-    ) {
-      *allocation_index = i;
-      return true;
-    }
+      capacity <= syntax->text_capacity ||
+      capacity > UINT32_MAX ||
+      capacity > (SIZE_MAX / sizeof(*syntax->texts))
+    ) goto syntax_fail;
+    ExpressionAllocation *texts = realloc(syntax->texts, capacity * sizeof(*texts));
+    if (texts == NULL) goto syntax_fail;
+    syntax->texts = texts;
+    syntax->text_capacity = capacity;
   }
+  char *copy = malloc(length + 1u); // +1 for `\0`
+  if (copy == NULL) goto syntax_fail;
+  memcpy(copy, text, length);
+  copy[length] = '\0';
+  *allocation_index = (uint32_t)syntax->text_count;
+  syntax->texts[syntax->text_count++] = (ExpressionAllocation) {
+    .data = copy,
+    .size = length + 1u, // +1 for `\0`
+    .element_type = TYPE_STRING,
+    .length = (uint32_t)length,
+  };
+  return true;
 
-  // Allocate a new string.
-  if (
-    !allocate_expression_data(
-      interpreter,
-      text,
-      length + 1, // +1 to include `\0`
-      TYPE_STRING,
-      (uint32_t)length,
-      allocation_index
-    )
-  ) {
-    snprintf(*translator->error, ERR_MSG_SIZE, "Unable to allocate expression text");
+  syntax_fail:
+    snprintf(*translator->error, ERR_MSG_SIZE, "Unable to allocate temporary Confetti text");
     return false;
-  } else {
-    return true;
-  }
 }
 
 // Allocate new EXPR_NAME expression entry.
@@ -850,6 +790,7 @@ static bool append_infix_operand(InfixCall *call, uint32_t operand) {
     )) return false;
 
     Expression *expressions = translation_expressions(translator);
+    translator->syntax->sites[inner_index] = translator->syntax->sites[call->expression];
     expressions[inner_index] = expressions[call->expression];
     expressions[inner_index].next = EXPR_NONE;
     expressions[call->expression] = (Expression) {
@@ -928,6 +869,43 @@ static bool has_directive_block(
   return false;
 }
 
+// `operator { + }` quotes the operator as a name atom, not a call or string.
+// A single native directive with a single bare operator token is required.
+static bool translate_operator_reference(
+  ConfettiTranslator *translator,
+  const conf_directive *directive,
+  long first,
+  long end,
+  bool include_block,
+  uint32_t *index
+) {
+  if (end - first == 1 && include_block && conf_get_directive_count(directive) == 1) {
+    const conf_directive *child = conf_get_directive(directive, 0);
+    const conf_argument *name = conf_get_argument(child, 0);
+
+    if (
+      conf_get_argument_count(child) == 1 &&
+      !has_directive_block(translator, child) &&
+      name != NULL &&
+      name->value != NULL &&
+      is_bare_argument(translator, name, name->value) &&
+      is_operator(name->value)
+    )
+      return new_name(
+        translator,
+        lispico_operator_name(name->value),
+        argument_offset(name),
+        index
+      );
+  }
+  snprintf(
+    *translator->error,
+    ERR_MSG_SIZE,
+    "`operator` expects a block containing exactly one bare operator"
+  );
+  return false;
+}
+
 static bool translate_directive(
   ConfettiTranslator *translator,
   const conf_directive *directive,
@@ -975,6 +953,95 @@ static bool append_infix_block_operands(
   return true;
 }
 
+static bool translate_sequence_block(
+  ConfettiTranslator *translator,
+  const conf_directive *directive,
+  uint32_t *index
+);
+
+// Normalize a call regardless of whether it is a complete directive, an
+// infix operand, or an assignment value. Parse-time calls are not special here.
+static bool translate_call_span(
+  ConfettiTranslator *translator,
+  const conf_directive *directive,
+  long first,
+  long end,
+  bool include_block,
+  const char *invalid_name,
+  uint32_t *index
+) {
+  const conf_argument *head = conf_get_argument(directive, first);
+  if (is_bare_argument(translator, head, "operator"))
+    return translate_operator_reference(translator, directive, first, end, include_block, index);
+  if (
+    include_block &&
+    translator->parser->includes != NULL &&
+    is_bare_argument(translator, head, "include")
+  ) {
+    snprintf(
+      *translator->error,
+      ERR_MSG_SIZE,
+      "`include` expects one literal string path and no block"
+    );
+    return false;
+  }
+
+  if (
+    !new_translation_expression(
+      translator,
+      EXPR_LIST,
+      argument_offset(conf_get_argument(directive, first)),
+      index
+    )
+  ) return false;
+  uint32_t previous_child = EXPR_NONE;
+  bool explicit_do = (
+    include_block &&
+    end - first > 1 &&
+    is_bare_argument(translator, conf_get_argument(directive, end - 1), "do")
+  );
+  for (long i = first; i < end - (explicit_do ? 1 : 0); ++i) {
+    uint32_t argument = EXPR_NONE;
+    const conf_argument *item = conf_get_argument(directive, i);
+    if (
+      i == first &&
+      (
+        is_bare_argument(translator, item, "&&") ||
+        is_bare_argument(translator, item, "||")
+      )
+    ) {
+      if (!new_name(
+        translator,
+        lispico_operator_name(item->value),
+        argument_offset(item),
+        &argument
+      )) return false;
+    } else if (!translate_argument(translator, item, &argument)) return false;
+    append_child(translator, *index, &previous_child, argument);
+  }
+
+  if (explicit_do) {
+    uint32_t argument = EXPR_NONE;
+    if (!translate_sequence_block(translator, directive, &argument)) return false;
+    append_child(translator, *index, &previous_child, argument);
+  } else if (include_block) {
+    long block_count = conf_get_directive_count(directive);
+    for (long position = 0; position < block_count;) {
+      ConfettiExpressions arguments = { .first = EXPR_NONE, .last = EXPR_NONE };
+      if (!translate_sequence_item(translator, directive, &position, &arguments))
+        return false;
+      append_confetti_children(translator, *index, &previous_child, arguments);
+    }
+  }
+
+  uint32_t name = translation_expressions(translator)[*index].first_child;
+  if (translation_expressions(translator)[name].kind != EXPR_NAME) {
+    snprintf(*translator->error, ERR_MSG_SIZE, "%s", invalid_name);
+    return false;
+  }
+  return true;
+}
+
 // An operand containing several native arguments or an argument block is a
 // function call. A single argument without a block remains an atom, so
 // `x == foo` references `foo`, while `x == foo 42` evaluates `(foo 42)`.
@@ -989,39 +1056,15 @@ static bool translate_infix_argument_span(
 ) {
   if (end - first == 1 && !include_block)
     return translate_argument(translator, conf_get_argument(directive, first), index);
-
-  if (
-    !new_translation_expression(
-      translator,
-      EXPR_LIST,
-      argument_offset(conf_get_argument(directive, first)),
-      index
-    )
-  ) return false;
-  uint32_t previous_child = EXPR_NONE;
-  for (long i = first; i < end; ++i) {
-    uint32_t argument = EXPR_NONE;
-    if (!translate_argument(translator, conf_get_argument(directive, i), &argument))
-      return false;
-    append_child(translator, *index, &previous_child, argument);
-  }
-
-  if (include_block) {
-    long block_count = conf_get_directive_count(directive);
-    for (long position = 0; position < block_count;) {
-      ConfettiExpressions arguments = { .first = EXPR_NONE, .last = EXPR_NONE };
-      if (!translate_sequence_item(translator, directive, &position, &arguments))
-        return false;
-      append_confetti_children(translator, *index, &previous_child, arguments);
-    }
-  }
-
-  uint32_t name = translation_expressions(translator)[*index].first_child;
-  if (translation_expressions(translator)[name].kind != EXPR_NAME) {
-    snprintf(*translator->error, ERR_MSG_SIZE, "Expected a function name at operand start");
-    return false;
-  }
-  return true;
+  return translate_call_span(
+    translator,
+    directive,
+    first,
+    end,
+    include_block,
+    "Expected a function name at operand start",
+    index
+  );
 }
 
 // Construct a Lispico string literal directly from a bare symbol name.
@@ -1385,6 +1428,7 @@ static bool translate_single_block(
     expressions.first == expressions.last
   ) {
     *index = expressions.first;
+    translator->syntax->sites[*index].single = true;
     return true;
   }
 
@@ -1497,25 +1541,18 @@ static bool translate_call_with_operator_suffix(
   ) return false;
 
   uint32_t function = EXPR_NONE;
-  if (!new_translation_expression(
+
+  if (!translate_call_span(
     translator,
-    EXPR_LIST,
-    directive_offset(directive),
+    directive,
+    0,
+    operator_position,
+    false,
+    "Expected a function name at directive start",
     &function
-  )) return false;
-
-  uint32_t previous = EXPR_NONE;
-  for (long i = 0; i < operator_position; ++i) {
-    uint32_t argument = EXPR_NONE;
-    if (!translate_argument(translator, conf_get_argument(directive, i), &argument)) return false;
-    append_child(translator, function, &previous, argument);
-  }
-
-  uint32_t function_name = translation_expressions(translator)[function].first_child;
-  if (translation_expressions(translator)[function_name].kind != EXPR_NAME) {
-    snprintf(*translator->error, ERR_MSG_SIZE, "Expected a function name at directive start");
+  ))
     return false;
-  }
+
   if (!append_infix_operand(&call, function)) return false;
   if (!append_operator_continuation(translator, directive, &call, operator_position)) return false;
 
@@ -2015,26 +2052,6 @@ static bool translate_named_definition(
   return true;
 }
 
-// These forms use literal arguments and raw syntax rather than the ordinary
-// call/infix disambiguation rules. E.g. `expand-macro "operator" +` passes the
-// name `+`, not an incomplete arithmetic continuation.
-static bool is_parse_time_call(
-  ConfettiTranslator *translator,
-  const conf_argument *first
-) {
-  return (
-    is_bare_argument(translator, first, "macro") ||
-    is_bare_argument(translator, first, "expand-macro") ||
-    is_bare_argument(translator, first, "instruction") ||
-    is_bare_argument(translator, first, "when-defined") ||
-    is_bare_argument(translator, first, "when-not-defined") ||
-    (
-      translator->parser->includes != NULL &&
-      is_bare_argument(translator, first, "include")
-    )
-  );
-}
-
 static bool flag_is_defined(const Parser *parser, const char *name) {
   for (
     const ParseTimeDefinition *flag = parser->definitions;
@@ -2046,9 +2063,10 @@ static bool flag_is_defined(const Parser *parser, const char *name) {
   return false;
 }
 
-// Collect a form such as `expand-macro "foo" 10 { 2 + 3 }` into a raw
-// `(expand-macro "foo" 10 (+ 2 3))` tree. It has no effects until expansion.
-static bool translate_parse_time_call(
+// A compile-time condition is the one lazy syntax form: do not lower an
+// excluded literal-flag branch (it may contain invalid Confetti operations).
+// Keep the condition header so the parse-time emitter validates its flag.
+static bool translate_compile_time_condition(
   ConfettiTranslator *translator,
   const conf_directive *directive,
   uint32_t *index
@@ -2059,28 +2077,13 @@ static bool translate_parse_time_call(
   uint32_t previous = EXPR_NONE;
   long count = conf_get_argument_count(directive);
 
-  bool condition = (
-    is_bare_argument(translator, first, "when-defined") ||
-    is_bare_argument(translator, first, "when-not-defined")
-  );
-
-  bool expand = is_bare_argument(translator, first, "expand-macro");
-  bool block = has_directive_block(translator, directive);
-
-  bool explicit_do = (
-    expand &&
-    block &&
-    count > 2 &&
-    is_bare_argument(translator, conf_get_argument(directive, count - 1), "do")
-  );
-
-  for (long i = 0; i < count - (explicit_do ? 1 : 0); ++i) {
+  for (long i = 0; i < count; ++i) {
     uint32_t child = EXPR_NONE;
     if (!translate_argument(translator, conf_get_argument(directive, i), &child)) return false;
     append_child(translator, *index, &previous, child);
     // Compile-time flags cannot change within a parse. An excluded raw
     // condition need not lower its body, even when stored inside a template.
-    if (condition && i == 1) {
+    if (i == 1) {
       const Expression *expression = &translation_expressions(translator)[child];
       if (expression->kind == EXPR_STRING) {
         const ExpressionAllocation *text = &translator->syntax->texts[expression->data];
@@ -2093,17 +2096,11 @@ static bool translate_parse_time_call(
       }
     }
   }
-  if (explicit_do) {
-    uint32_t child = EXPR_NONE;
-    if (!translate_sequence_block(translator, directive, &child)) return false;
-    append_child(translator, *index, &previous, child);
-  } else {
-    long children = conf_get_directive_count(directive);
-    for (long i = 0; i < children;) {
-      ConfettiExpressions added = { .first = EXPR_NONE, .last = EXPR_NONE };
-      if (!translate_sequence_item(translator, directive, &i, &added)) return false;
-      append_confetti_children(translator, *index, &previous, added);
-    }
+  long children = conf_get_directive_count(directive);
+  for (long i = 0; i < children;) {
+    ConfettiExpressions added = { .first = EXPR_NONE, .last = EXPR_NONE };
+    if (!translate_sequence_item(translator, directive, &i, &added)) return false;
+    append_confetti_children(translator, *index, &previous, added);
   }
   return true;
 }
@@ -2152,15 +2149,20 @@ static bool translate_sequence_item_one(
       return translate_while_do(translator, container, position, index);
   }
 
-  if (translator->syntax != NULL && is_parse_time_call(translator, first)) {
-    bool success;
-    if (is_bare_argument(translator, first, "macro") && conf_get_argument_count(directive) >= 3) {
-      success = translate_named_definition(translator, directive, directive, index, true);
-    } else {
-      success = translate_parse_time_call(translator, directive, index);
-    }
-    if (success) ++*position;
-    return success;
+  if (
+    is_bare_argument(translator, first, "when-defined") ||
+    is_bare_argument(translator, first, "when-not-defined")
+  ) {
+    if (!translate_compile_time_condition(translator, directive, index)) return false;
+    ++*position;
+    return true;
+  }
+
+  // Like fn, macro has declaration shorthand, but expansion is an ordinary call.
+  if (is_bare_argument(translator, first, "macro") && conf_get_argument_count(directive) >= 3) {
+    if (!translate_named_definition(translator, directive, directive, index, true)) return false;
+    ++*position;
+    return true;
   }
 
   if (is_bare_argument(translator, first, "fn")) {
@@ -2230,6 +2232,7 @@ static bool translate_sequence_item_one(
   if (
     (
       is_bare_argument(translator, first, "id") ||
+      is_bare_argument(translator, first, "operator") ||
       (
         has_directive_block(translator, directive) &&
         next_operator != NULL &&
@@ -2314,6 +2317,8 @@ static bool translate_directive(
 
   if (is_bare_argument(translator, first, "id"))
     return translate_id_directive(translator, directive, index);
+  if (is_bare_argument(translator, first, "operator"))
+    return translate_operator_reference(translator, directive, 0, count, has_block, index);
 
   // Standalone `do` consumes all of its subdirectives as a single sequence.
   if (count == 1 && has_block && is_bare_argument(translator, first, "do"))
@@ -2370,70 +2375,16 @@ static bool translate_directive(
     }
   }
 
-  // Ordinary Confetti directives call the named Lispico function. Prefix
-  // operators remain ordinary calls; logical `&&` and `||` use their Lispico
-  // special-form names `and` and `or`.
-  if (!new_translation_expression(
+  // Ordinary directives and macro invocations use the same call builder.
+  return translate_call_span(
     translator,
-    EXPR_LIST,
-    directive_offset(directive),
+    directive,
+    0,
+    count,
+    has_block,
+    "Expected a function name at directive start",
     index
-  )) return false;
-  uint32_t previous = EXPR_NONE;
-  long argument_count = count;
-  bool explicit_do = false;
-  if (has_block && count > 1) {
-    explicit_do = is_bare_argument(translator, conf_get_argument(directive, count - 1), "do");
-    if (explicit_do) argument_count--;
-  }
-
-  for (long i = 0; i < argument_count; ++i) {
-    uint32_t argument = EXPR_NONE;
-    const conf_argument *item = conf_get_argument(directive, i);
-    if (
-      i == 0 &&
-      item != NULL &&
-      item->value != NULL &&
-      (is_bare_argument(translator, item, "&&") || is_bare_argument(translator, item, "||"))
-    ) {
-      if (
-        !new_name(
-          translator,
-          lispico_operator_name(item->value),
-          item->lexeme_offset,
-          &argument
-        )
-      ) return false;
-    } else if (!translate_argument(translator, item, &argument)) {
-      return false;
-    }
-    append_child(translator, *index, &previous, argument);
-  }
-
-  uint32_t function_name = translation_expressions(translator)[*index].first_child;
-  if (translation_expressions(translator)[function_name].kind != EXPR_NAME) {
-    snprintf(*translator->error, ERR_MSG_SIZE, "Expected a function name at directive start");
-    return false;
-  }
-
-  if (has_block) {
-    if (explicit_do) {
-      uint32_t argument = EXPR_NONE;
-      if (!translate_sequence_block(translator, directive, &argument)) return false;
-      append_child(translator, *index, &previous, argument);
-    } else {
-      // An ordinary block supplies zero or more arguments, one expression
-      // per logical subdirective. `do` explicitly groups a sequence into one.
-      long block_count = conf_get_directive_count(directive);
-      for (long position = 0; position < block_count;) {
-        ConfettiExpressions arguments = { .first = EXPR_NONE, .last = EXPR_NONE };
-        if (!translate_sequence_item(translator, directive, &position, &arguments)) return false;
-        append_confetti_children(translator, *index, &previous, arguments);
-      }
-    }
-  }
-
-  return true;
+  );
 }
 
 // Convert the indexed Confetti syntax tree to the shared, owned MacroNode
@@ -2455,7 +2406,7 @@ static bool copy_confetti_macro_node(
   *node = (MacroNode) {
     .kind = expression->kind,
     .data = expression->data,
-    .location = syntax->locations[index],
+    .location = syntax->sites[index].location,
   };
   *result = node;
   if (expression->kind == EXPR_NAME || expression->kind == EXPR_STRING) {
@@ -2475,156 +2426,192 @@ static bool copy_confetti_macro_node(
   return true;
 }
 
-static bool translate_confetti_include(
+// Look up a normalized name/string without interpreting it as a runtime value.
+static const ExpressionAllocation* syntax_text(
+  const ConfettiSyntax *syntax,
+  uint32_t index,
+  ExpressionKind kind
+) {
+  if (index == EXPR_NONE || syntax->expressions[index].kind != kind) return NULL;
+  return &syntax->texts[syntax->expressions[index].data];
+}
+
+static bool emit_confetti_syntax(
   ConfettiTranslator *translator,
-  const conf_directive *directive,
+  uint32_t index,
   ConfettiExpressions *result
 );
 
-// Select a directly written compile-time branch before translating its body.
-// This is deliberately separate from raw macro syntax: an excluded branch
-// must not even validate Lispico-specific operations, much less run includes.
-static bool translate_confetti_condition(
+static bool emit_confetti_node(
   ConfettiTranslator *translator,
-  const conf_directive *directive,
-  bool defined_case,
+  uint32_t index,
   ConfettiExpressions *result
 ) {
   Parser *parser = translator->parser;
-  const conf_argument *name = conf_get_argument(directive, 1);
-  char text[EXPR_TEXT_SIZE] = {0};
-  size_t length = 0;
-  if (
-    name == NULL ||
-    name->value == NULL ||
-    name->is_expression ||
-    name->lexeme_offset >= translator->source_length ||
-    translator->source[name->lexeme_offset] != '"'
-  )
-    return parser_fail(parser, "Compile-time condition expects a literal string flag name");
-  if (!decode_confetti_string(
-    translator,
-    name->value,
-    strlen(name->value),
-    name->lexeme_offset,
-    &text,
-    &length
-  )) {
-    confetti_record_failure(translator, name->lexeme_offset);
-    return false;
-  }
-  if (length == 0 || strlen(text) != length)
-    return parser_fail(parser, "Compile-time flag name must be nonempty and contain no null bytes");
-  if (flag_is_defined(parser, text) != defined_case) return true;
-  if (
-    parser->conditional_depth >= PARSER_MAX_DEPTH ||
-    parser->depth >= (PARSER_MAX_DEPTH - parser->conditional_depth)
-  )
-    return parser_fail(parser, "Maximum nesting depth exceeded");
-  parser->conditional_depth++;
-  bool success = true;
-  long count = conf_get_argument_count(directive);
-  for (long i = 2; i < count; ++i) {
-    uint32_t index = EXPR_NONE;
-    parser->has_source_expressions = true;
-    if (!translate_argument(translator, conf_get_argument(directive, i), &index)) {
-      confetti_record_failure(translator, argument_offset(conf_get_argument(directive, i)));
-      success = false;
-      break;
+  const ConfettiSyntax *syntax = translator->syntax;
+  const Expression *node = &syntax->expressions[index];
+  ExpressionSourceLocation site = syntax->sites[index].location;
+  parser->position = site.byte_offset;
+  parser->line = site.line;
+  parser->column = site.column;
+  *result = (ConfettiExpressions) { .first = EXPR_NONE, .last = EXPR_NONE };
+
+  if (node->kind == EXPR_LIST) {
+    const ExpressionAllocation *head = syntax_text(syntax, node->first_child, EXPR_NAME);
+    const char *name = head != NULL ? head->data : "";
+
+    uint32_t first =
+      node->first_child == EXPR_NONE
+        ? EXPR_NONE
+        : syntax->expressions[node->first_child].next;
+
+    // Detect effects by the normalized list head, never by the native
+    // directive that happened to contain it. For example `42 == expand-macro
+    // "answer"` and `expand-macro "answer" == 42` reach this same branch.
+    if (
+      strcmp(name, "macro") == 0 ||
+      strcmp(name, "instruction") == 0 ||
+      strcmp(name, "expand-macro") == 0
+    ) {
+      if (strcmp(name, "expand-macro") == 0) parser->has_source_expressions = true;
+      MacroNode *raw = NULL;
+      bool success = copy_confetti_macro_node(translator, index, 0, &raw);
+      if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);
+      free_macro_nodes(raw);
+      return success;
     }
-    append_expressions(translator->interpreter, result,
-      (ConfettiExpressions) { .first = index, .last = index });
+    if (strcmp(name, "include") == 0 && parser->includes != NULL) {
+      parser->has_source_expressions = true;
+      const ExpressionAllocation *path = syntax_text(syntax, first, EXPR_STRING);
+      if (path == NULL || syntax->expressions[first].next != EXPR_NONE)
+        return parser_fail(parser, "`include` expects one literal string path");
+      if (path->length == 0 || memchr(path->data, '\0', path->length) != NULL)
+        return parser_fail(parser, "`include` path must be a nonempty string without NUL bytes");
+      return parse_include_file(parser, path->data, site.byte_offset, site.line, site.column, result);
+    }
+    bool defined_case = strcmp(name, "when-defined") == 0;
+    if (defined_case || strcmp(name, "when-not-defined") == 0) {
+      const ExpressionAllocation *flag = syntax_text(syntax, first, EXPR_STRING);
+      if (flag == NULL)
+        return parser_fail(parser, "Compile-time condition expects a literal string flag name");
+      if (flag->length == 0 || strlen(flag->data) != flag->length)
+        return parser_fail(parser, "Compile-time flag name must be nonempty and contain no null bytes");
+      if (flag_is_defined(parser, flag->data) != defined_case) return true;
+      if (
+        parser->conditional_depth >= PARSER_MAX_DEPTH ||
+        parser->depth >= (PARSER_MAX_DEPTH - parser->conditional_depth)
+      )
+        return parser_fail(parser, "Maximum nesting depth exceeded");
+      parser->conditional_depth++;
+      bool success = true;
+      for (
+        uint32_t child = syntax->expressions[first].next;
+        child != EXPR_NONE;
+        child = syntax->expressions[child].next
+      ) {
+        ConfettiExpressions added;
+        if (!emit_confetti_syntax(translator, child, &added)) {
+          success = false;
+          break;
+        }
+        append_expressions(parser->interpreter, result, added);
+      }
+      parser->conditional_depth--;
+      return success;
+    }
+    if (parser->depth >= PARSER_MAX_DEPTH)
+      return parser_fail(parser, "Maximum nesting depth exceeded");
   }
-  long children = conf_get_directive_count(directive);
-  for (long i = 0; success && i < children;) {
-    ConfettiExpressions added = { .first = EXPR_NONE, .last = EXPR_NONE };
-    success = translate_sequence_item(translator, directive, &i, &added);
-    if (success) append_expressions(translator->interpreter, result, added);
+
+  // Emit an ordinary normalized node directly, without copying it to a
+  // MacroNode or reserving runtime slots for its unexpanded arguments.
+  parser->has_source_expressions = true;
+  uint32_t runtime = EXPR_NONE;
+  if (!new_expression(parser, node->kind, &runtime)) return false;
+  Interpreter *interpreter = parser->interpreter;
+  Expression *expression = &interpreter->storage.expressions[runtime];
+  expression->data = node->data;
+  if (node->kind == EXPR_NAME || node->kind == EXPR_STRING) {
+    const ExpressionAllocation *text = &syntax->texts[node->data];
+    if (!allocate_text(parser, text->data, text->length, &expression->data)) return false;
   }
-  parser->conditional_depth--;
-  return success;
+  if (interpreter->storage.expression_source_locations != NULL) {
+    interpreter->storage.expression_source_locations[runtime] = site;
+    if (
+      parser->active_macro != NULL &&
+      parser->active_macro->trace != NULL &&
+      parser->includes != NULL &&
+      parser->includes->registry != NULL &&
+      !set_expression_macro_trace(parser->includes->registry, runtime, parser->active_macro->trace)
+    )
+      return parser_fail(parser, "Unable to record macro expression trace");
+  }
+  *result = (ConfettiExpressions) { .first = runtime, .last = runtime };
+  if (node->kind == EXPR_LIST) {
+    parser->depth++;
+    ConfettiExpressions children = { .first = EXPR_NONE, .last = EXPR_NONE };
+    for (
+      uint32_t child = node->first_child;
+      child != EXPR_NONE;
+      child = syntax->expressions[child].next
+    ) {
+      ConfettiExpressions added;
+      if (!emit_confetti_syntax(translator, child, &added)) {
+        parser->depth--;
+        return false;
+      }
+      append_expressions(interpreter, &children, added);
+    }
+    parser->depth--;
+    expression->first_child = children.first;
+  }
+  return true;
 }
 
-// Normalize a directly written macro definition, invocation or instruction
-// in temporary storage, then use the exact same expansion engine as Lispico.
-static bool translate_confetti_parse_time_form(
+static bool emit_confetti_syntax(
   ConfettiTranslator *translator,
-  const conf_directive *container,
-  long *position,
+  uint32_t index,
   ConfettiExpressions *result
 ) {
-  ConfettiSyntax syntax = {0};
-  ConfettiTranslator raw = *translator;
-  raw.syntax = &syntax;
-  uint32_t index = EXPR_NONE;
-  MacroNode *node = NULL;
-  bool success = translate_sequence_item_one(&raw, container, position, &index);
-  if (success) success = copy_confetti_macro_node(&raw, index, 0, &node);
-  clean_confetti_syntax(&syntax);
-  if (success) {
-    Parser *parser = translator->parser;
-    const char *head = node->first_child->text;
-    if (strcmp(head, "macro") == 0) {
-      success = emit_macro_definition(parser, node, NULL);
-    } else if (strcmp(head, "instruction") == 0) {
-      success = emit_macro_instruction(parser, node, NULL);
-    } else {
-      parser->has_source_expressions = true;
-      success = emit_macro_node(parser, node, NULL, parser->active_macro, result);
-    }
+  if (!emit_confetti_node(translator, index, result)) return false;
+  if (
+    translator->syntax->sites[index].single &&
+    (result->first == EXPR_NONE || result->first != result->last)
+  ) {
+    ExpressionSourceLocation site = translator->syntax->sites[index].location;
+    confetti_record_failure(translator, site.byte_offset);
+    snprintf(
+      *translator->error,
+      ERR_MSG_SIZE,
+      "Block contains multiple expressions or is empty after expansion;"
+      " use `do { … }` for a single sequence"
+    );
+    return false;
   }
-  free_macro_nodes(node);
-  return success;
+  return true;
 }
 
-// Ordinary sequence members emit runtime expressions. Parse-time operations
-// can contribute zero or multiple siblings. While collecting a macro, defer
-// all of these operations and keep their syntax instead.
+// Lower a complete logical sequence item into scratch indices. Neither this
+// function nor its recursive calls can perform parse-time effects.
 static bool translate_sequence_item(
   ConfettiTranslator *translator,
   const conf_directive *container,
   long *position,
   ConfettiExpressions *result
 ) {
-  *result = (ConfettiExpressions) { .first = EXPR_NONE, .last = EXPR_NONE };
-  const conf_directive *directive = conf_get_directive(container, *position);
-  const conf_argument *first = conf_get_argument(directive, 0);
-  size_t offset = directive_offset(directive);
-  Parser *parser = translator->parser;
-  bool success;
-
-  if (translator->syntax == NULL) {
-    set_parser_site(translator, offset);
-    if (is_bare_argument(translator, first, "include") && parser->includes != NULL) {
-      ++*position;
-      parser->has_source_expressions = true;
-      return translate_confetti_include(translator, directive, result);
-    }
-    bool defined_case = is_bare_argument(translator, first, "when-defined");
-    if (defined_case || is_bare_argument(translator, first, "when-not-defined")) {
-      ++*position;
-      return translate_confetti_condition(translator, directive, defined_case, result);
-    }
-    if (is_parse_time_call(translator, first)) {
-      success = translate_confetti_parse_time_form(translator, container, position, result);
-      if (!success) confetti_record_failure(translator, offset);
-      return success;
-    }
-    parser->has_source_expressions = true;
-    if (parser->depth >= PARSER_MAX_DEPTH)
-      return parser_fail(parser, "Maximum nesting depth exceeded");
-    parser->depth++;
-  }
-
-  uint32_t expression = EXPR_NONE;
-  success = translate_sequence_item_one(translator, container, position, &expression);
-  if (translator->syntax == NULL) parser->depth--;
-  if (!success) {
+  size_t offset = directive_offset(conf_get_directive(container, *position));
+  if (translator->syntax_depth >= PARSER_MAX_DEPTH) {
     confetti_record_failure(translator, offset);
+    snprintf(*translator->error, ERR_MSG_SIZE, "Maximum nesting depth exceeded");
     return false;
   }
-  *result = (ConfettiExpressions) { .first = expression, .last = expression };
-  return true;
+  uint32_t expression = EXPR_NONE;
+  translator->syntax_depth++;
+  bool success = translate_sequence_item_one(translator, container, position, &expression);
+  translator->syntax_depth--;
+  if (success) *result = (ConfettiExpressions) { .first = expression, .last = expression };
+  else confetti_record_failure(translator, offset);
+  return success;
 }
 
 // Preserve the containing file’s path spelling. Resolve relative include names
@@ -2667,69 +2654,6 @@ static void append_confetti_include_trace(
     diagnostic->include_trace[used] = '\0';
     diagnostic->include_trace_truncated = true;
   }
-}
-
-static bool translate_confetti_include(
-  ConfettiTranslator *translator,
-  const conf_directive *directive,
-  ConfettiExpressions *result
-) {
-  size_t offset = directive_offset(directive);
-  ExpressionSourceLocation site = confetti_source_location(translator, offset);
-  const conf_argument *name = conf_get_argument(directive, 1);
-  if (
-    conf_get_argument_count(directive) != 2 ||
-    has_directive_block(translator, directive) ||
-    name == NULL || name->value == NULL || name->is_expression ||
-    name->lexeme_offset >= translator->source_length ||
-    translator->source[name->lexeme_offset] != '"' ||
-    name->value[0] == '\0'
-  ) {
-    snprintf(
-      *translator->error,
-      ERR_MSG_SIZE,
-      "`include` expects one literal string path and no block"
-    );
-    confetti_record_failure(translator, offset);
-    return false;
-  }
-
-  // Use the same literal-string escape rules as normal Confetti strings.
-  // A filesystem path cannot contain embedded NUL bytes.
-  char decoded[EXPR_TEXT_SIZE] = {'\0'};
-  size_t decoded_length = 0;
-  if (!decode_confetti_string(
-    translator,
-    name->value,
-    strlen(name->value),
-    name->lexeme_offset,
-    &decoded,
-    &decoded_length
-  )) {
-    wipe_memory(decoded, sizeof(decoded));
-    confetti_record_failure(translator, name->lexeme_offset);
-    return false;
-  }
-  if (decoded_length == 0 || memchr(decoded, '\0', decoded_length) != NULL) {
-    snprintf(
-      *translator->error,
-      ERR_MSG_SIZE,
-      "`include` path must be a nonempty string without NUL bytes"
-    );
-    wipe_memory(decoded, sizeof(decoded));
-    confetti_record_failure(translator, name->lexeme_offset);
-    return false;
-  }
-  bool success = parse_include_file(
-    translator->parser,
-    decoded,
-    site.byte_offset,
-    site.line,
-    site.column,
-    result
-  );
-  wipe_memory(decoded, sizeof(decoded));
-  return success;
 }
 
 static bool parse_include_file(
@@ -2931,16 +2855,26 @@ static bool translate_confetti_unit(
 
   const conf_directive *root = conf_get_root(unit);
   long count = conf_get_directive_count(root);
+  ConfettiSyntax syntax = {0};
+  translator->syntax = &syntax;
+  bool success = true;
   for (long i = 0; i < count;) {
-    ConfettiExpressions member = { .first = EXPR_NONE, .last = EXPR_NONE };
-    if (!translate_sequence_item(translator, root, &i, &member)) {
-      conf_free(unit);
-      return false;
+    ConfettiExpressions normalized = { .first = EXPR_NONE, .last = EXPR_NONE };
+    ConfettiExpressions emitted = { .first = EXPR_NONE, .last = EXPR_NONE };
+    if (
+      !translate_sequence_item(translator, root, &i, &normalized) ||
+      !emit_confetti_syntax(translator, normalized.first, &emitted)
+    ) {
+      success = false;
+      break;
     }
-    append_expressions(translator->interpreter, result, member);
+    append_expressions(translator->interpreter, result, emitted);
+    reset_confetti_syntax(&syntax);
   }
+  clean_confetti_syntax(&syntax);
+  translator->syntax = NULL;
   conf_free(unit);
-  return true;
+  return success;
 }
 
 static bool parse_confetti_source_impl(
