@@ -1,0 +1,79 @@
+# (rebind) replaces the nearest visible variable or array without preserving
+# its original type or storage. Unlike (override), it respects local scopes.
+var "value" 100
+do {
+  local "value" 10
+  assert { rebind "value" 20 == 20 }
+  assert { value == 20 }
+  do {
+    rebind "value" 30
+    assert { value == 30 }
+    local "value" 40
+    assert { rebind "value" 50 == 50 }
+    assert { value == 50 }
+  }
+  assert { value == 30 }
+}
+assert { value == 100 }
+
+# An immutable string view can be rebound without modifying its bytes.
+do {
+  local "glyph" { immutable-ref " " }
+  assert { is-immutable-ref glyph }
+  rebind "glyph" { immutable-ref "╔" }
+  assert { glyph == "╔" }
+  assert { is-immutable-ref glyph }
+  rebind "glyph" { immutable-ref "◆" }
+  assert { glyph == "◆" }
+  assert { is-immutable-ref glyph }
+}
+
+# Mutable source strings and arrays are independently copied, just like
+# (override). Rebinding may also change the symbol kind and value type.
+var "source" "hello"
+do {
+  local "value" 0
+  rebind "value" source
+  str-set "source" 0 72
+  assert { value == "hello" }
+  assert { source == "Hello" }
+  rebind "value" { arr 1 2 3 }
+  assert { arr-size "value" == 3 }
+  rebind "value" 42
+  assert { value == 42 }
+}
+
+var "numbers" { arr 1 2 3 }
+do {
+  local "items" { arr 0 }
+  rebind "items" numbers
+  arr-set "numbers" 0 99
+  assert { arr-get items 0 == 1 }
+  rebind "items" items
+  assert { arr-get items 2 == 3 }
+}
+
+# A function’s local scopes are visible to (rebind), but caller locals are
+# not automatically inherited. Global fallback remains available.
+fn "change-global" args n do {
+  rebind "value" n
+}
+fn "change-local" args n do {
+  local "item" { immutable-ref "original" }
+  rebind "item" { immutable-ref "replacement" }
+  assert { item == "replacement" }
+  assert { is-immutable-ref item }
+  rebind "value" n
+}
+change-global 200
+assert { value == 200 }
+change-local 300
+assert { value == 300 }
+
+# (override) still uses stored names without scoped resolution.
+do {
+  local "value" 1
+  override "value" 400
+  assert { value == 1 }
+}
+assert { value == 400 }
