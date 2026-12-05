@@ -282,12 +282,12 @@ arguments. Macro arity never changes the syntax interpretation.
 must contain exactly one unquoted operator token, with no arguments or nested
 blocks. It produces the bare Lispico name `+`, not `(+)` or `"+"`.
 The supported tokens are `+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, `!=`,
-`%`, `&&` and `||`; `%` becomes `mod`, while the last two become `and`
-and `or`. Use an argument block to pass an operator and other arguments without
-ambiguity. A bare regular function name remains an ordinary argument, e.g.
-`expand-macro "apply" add 41`. The helper name `operator` is reserved in call
-position, so prefer a formal parameter such as `operation` when substituting a
-function or operator name.
+`%`, `**`, `&&` and `||`; `%` becomes `mod`, `**` becomes `pow`, and the last
+two become `and` and `or`. Use an argument block to pass an operator and other
+arguments without ambiguity. A bare regular function name remains an ordinary
+argument, e.g. `expand-macro "apply" add 41`. The helper name `operator` is
+reserved in call position, so prefer a formal parameter such as `operation`
+when substituting a function or operator name.
 
 The ordinary declaration-block syntax, `macro "identity" {args "x"; id x}`,
 is also supported. Expansion substitutes complete syntax trees, including
@@ -334,6 +334,8 @@ directives and their arguments as Lispico expressions:
 | `1 + 2 + 3`               | `(+ 1 2 3)`            | Chain the same arithmetic operator            |
 | `100 % 30 % 8`            | `(mod (mod 100 30) 8)` | Binary, left-associative modulo               |
 | `% 10 3`                  | `(mod 10 3)`           | Prefix modulo call                            |
+| `2 ** 3 ** 2`             | `(pow (pow 2 3) 2)`    | Binary, left-associative exponentiation       |
+| `** 2 3`                  | `(pow 2 3)`            | Prefix exponentiation call                    |
 | `1 && 0 && 1`             | `(and 1 0 1)`          | Short-circuit logical AND                     |
 | `0 \|\| 1 \|\| 0`         | `(or 0 1 0)`           | Short-circuit logical OR                      |
 | `do { … }`                | `(do …)`               | Explicit sequence                             |
@@ -623,14 +625,18 @@ var "number" {1 + {2 * 3}}
 ```
 
 Arithmetic `+`, `-`, `*`, and `/` and logical `&&` and `||` can be chained
-as variadic Lispico calls. `%` is also chainable, but each operation lowers to
-a **binary** `(mod)` call, nested left-to-right: `a % b % c` becomes
-`(mod (mod a b) c)`. Prefix `% a b` becomes `(mod a b)`, and `operator {%}`
-produces the function name `mod`. Comparisons `<`, `<=`, `>`, `>=`, `==`, and
-`!=` accept two operands only. Other long chains are split into left-associated
-Lispico calls when they exceed Lispico’s native argument capacity. Modulo
-uses Lispico’s existing strict operand types and remainder semantics (including
-`f32` support through `fmodf`); it does not introduce C-style numeric coercions.
+as variadic Lispico calls. `%` and `**` are also chainable, but each operation
+lowers to a **binary** Lispico call, nested left-to-right: `a % b % c` becomes
+`(mod (mod a b) c)`, while `a ** b ** c` becomes `(pow (pow a b) c)`.
+Unlike exponentiation in some other languages, `**` is **left-associative**
+here, just like `%`. Use `a ** {b ** c}` for right grouping. Prefix `% a b`
+becomes `(mod a b)`, prefix `** a b` becomes `(pow a b)`, and `operator {%}`
+and `operator {**}` produce the function names `mod` and `pow` respectively.
+Comparisons `<`, `<=`, `>`, `>=`, `==`, and `!=` accept two operands only.
+Other long chains are split into left-associated Lispico calls when they
+exceed Lispico’s native argument capacity. Modulo and exponentiation use
+Lispico’s existing strict operand types and range checks; neither introduces
+C-style numeric coercions.
 
 ### Logical operators and short-circuiting
 

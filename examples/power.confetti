@@ -1,0 +1,32 @@
+# `**` becomes the binary Lispico `(pow)` function.
+assert {8 == {2 ** 3}}
+
+# Power chains are left-associative, just like `%` chains.
+# (pow (pow 2 3) 2) = 64, rather than (pow 2 (pow 3 2)) = 512.
+var "chain" {2 ** 3 ** 2}
+assert {chain == 64}
+
+# An explicit block changes grouping.
+var "grouped" {2 ** {3 ** 2}}
+assert {grouped == 512}
+
+# A prefix `**` call uses `pow` too.
+var "prefix" {** 2 4}
+assert {prefix == 16}
+
+# A named call can supply the base.
+var "length-power" {str-size "abc" ** 2}
+assert {length-power == 9}
+
+# Signed and floating-point values preserve Lispico’s strict typing.
+var "signed" {-2 ** {type i32 3}}
+assert {signed == -8}
+var "floating" {1.5 ** 2.0}
+assert {floating == 2.25}
+
+# `operator {**}` produces the name `pow` for macro substitution.
+macro "apply" args op x y {op x y}
+var "macro-result" {expand-macro "apply" {operator {**}; 2; 3}}
+assert {macro-result == 8}
+
+id chain

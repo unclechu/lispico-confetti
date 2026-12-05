@@ -713,7 +713,7 @@ static bool is_operator(const char *name) {
   return (
     strcmp(name, "+") == 0 || strcmp(name, "-") == 0 ||
     strcmp(name, "*") == 0 || strcmp(name, "/") == 0 ||
-    strcmp(name, "%") == 0 ||
+    strcmp(name, "%") == 0 || strcmp(name, "**") == 0 ||
     strcmp(name, "<") == 0 || strcmp(name, "<=") == 0 ||
     strcmp(name, ">") == 0 || strcmp(name, ">=") == 0 ||
     strcmp(name, "==") == 0 || strcmp(name, "!=") == 0 ||
@@ -721,21 +721,27 @@ static bool is_operator(const char *name) {
   );
 }
 
-// Detect operators that allow repeated infix use. `%` is special:
-// unlike `+` and `&&`, its binary calls are nested left-to-right.
+// Detect operators that allow repeated infix use. `%` and `**` are binary:
+// unlike `+` and `&&`, their calls are nested left-to-right.
 static bool is_chainable_operator(const char *name) {
   return (
     strcmp(name, "+") == 0 || strcmp(name, "-") == 0 ||
     strcmp(name, "*") == 0 || strcmp(name, "/") == 0 ||
-    strcmp(name, "%") == 0 ||
+    strcmp(name, "%") == 0 || strcmp(name, "**") == 0 ||
     strcmp(name, "&&") == 0 || strcmp(name, "||") == 0
   );
+}
+
+// These operators require two operands per call, even when chained.
+static bool is_binary_chained_operator(const char *name) {
+  return strcmp(name, "%") == 0 || strcmp(name, "**") == 0;
 }
 
 // Translate Confetti operator spellings into Lispico function names.
 // Keep the original spelling when checking homogeneous infix chains.
 static const char *lispico_operator_name(const char *name) {
   if (strcmp(name, "%") == 0) return "mod";
+  if (strcmp(name, "**") == 0) return "pow";
   if (strcmp(name, "&&") == 0) return "and";
   if (strcmp(name, "||") == 0) return "or";
   return name;
@@ -791,12 +797,12 @@ static bool append_infix_operand(InfixCall *call, uint32_t operand) {
     return false;
   }
 
-  // `%` is binary and left-associative: each subsequent operand wraps the
-  // completed `(mod a b)` in a new `(mod (mod a b) c)`. Other chainable
-  // operators wrap only when they reach Lispico’s argument capacity.
+  // `%` and `**` are binary and left-associative: each new operand wraps
+  // the previous call, e.g. `(pow (pow a b) c)`. Other chainable operators
+  // wrap only when they reach Lispico’s argument capacity.
   // Reuse the original index: evaluation begins at expression index 0.
   if (
-    (strcmp(call->operator_name, "%") == 0 && call->operands == 2) ||
+    (is_binary_chained_operator(call->operator_name) && call->operands == 2) ||
     call->operands == EVAL_ARG_CAPACITY
   ) {
     uint32_t inner_index = EXPR_NONE;
@@ -816,7 +822,7 @@ static bool append_infix_operand(InfixCall *call, uint32_t operand) {
       .first_child = EXPR_NONE,
       .next = EXPR_NONE,
     };
-    if (strcmp(call->operator_name, "%") == 0)
+    if (is_binary_chained_operator(call->operator_name))
       record_source_location(translator, call->expression, call->source_offset);
 
     call->previous_child = EXPR_NONE;
@@ -1028,7 +1034,8 @@ static bool translate_call_span(
       (
         is_bare_argument(translator, item, "&&") ||
         is_bare_argument(translator, item, "||") ||
-        is_bare_argument(translator, item, "%")
+        is_bare_argument(translator, item, "%") ||
+        is_bare_argument(translator, item, "**")
       )
     ) {
       if (!new_name(
@@ -1288,7 +1295,7 @@ static bool append_operator_continuation(
   for (long i = first_argument; i < argument_count;) {
     const conf_argument *operator_arg = conf_get_argument(directive, i);
     if (!check_infix_operator(translator, operator_arg, call->operator_name)) return false;
-    if (strcmp(call->operator_name, "%") == 0)
+    if (is_binary_chained_operator(call->operator_name))
       call->source_offset = argument_offset(operator_arg);
     ++i;
 
@@ -1669,7 +1676,7 @@ static bool translate_condition_arguments(
     if (i != first) {
       const conf_argument *next_operator = conf_get_argument(directive, i - 1);
       if (!check_infix_operator(translator, next_operator, call.operator_name)) return false;
-      if (strcmp(call.operator_name, "%") == 0)
+      if (is_binary_chained_operator(call.operator_name))
         call.source_offset = argument_offset(next_operator);
     }
 
