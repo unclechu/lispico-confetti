@@ -85,6 +85,8 @@ int main(void) {
   check_translation(&interpreter, "while 1 < 2 do {id 123}\n", true, true);
   check_translation(&interpreter, "while {1 < 2} do {id 123}\n", true, true);
   check_translation(&interpreter, "while true do {id 123}\n", false, true);
+  check_translation(&interpreter, "while true then {id 123}\n", false, false);
+  check_translation(&interpreter, "while {1 < 2} then {id 123}\n", true, false);
   check_translation(&interpreter, "while false do {}\n", false, true);
 
   // Ordinary two-argument calls and argument blocks do not acquire a `do`.
@@ -92,10 +94,9 @@ int main(void) {
   check_translation(&interpreter, "while {1 < 2; id 123}\n", true, false);
 
   check_invalid(&interpreter, "while do {id 123}\n", "requires a condition");
-  check_invalid(&interpreter, "while true then {id 123}\n", "not `then { … }`");
   check_invalid(&interpreter, "while 1 < 2 == 3 do {id 123}\n", "Mixed or unsupported");
   check_invalid(&interpreter, "while {id true; id false} do {id 123}\n", "multiple expressions");
-  check_invalid(&interpreter, "while {id true} do\n", "expects `do { … }`");
+  check_invalid(&interpreter, "while {id true} do\n", "requires a { … } block");
 
   // Full evaluation checks scope depths, repeated condition evaluation,
   // function-local loops, and `(return)` from a nested explicit `do`.

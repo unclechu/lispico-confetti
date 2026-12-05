@@ -1122,14 +1122,81 @@ To read the value of the variable `enabled`, use `if enabled` rather than
 equivalent to Lispico `(enabled)`. Inside a condition block, use
 `{id enabled}` if a variable reference must be explicitly grouped.
 
-See `examples/conditionals.confetti` and `examples/conditionals-root.confetti`
-for executable examples of both condition forms, sequences, and chains.
+An explicit `do` can also precede the **condition**. The first block then
+contains an actual Lispico `(do …)` expression whose final result is the
+condition, while the subsequent `then` block remains a single expression:
+
+```confetti
+if do {
+  mod foo 2
+  id {last-val} && bar
+} then {
+  println "yes"
+} else do {
+  println "no"
+  321
+}
+```
+
+The same syntax works with `else if do { … } then { … }`. `if do { … } do
+{ … }` is also valid when both the condition and body explicitly need
+sequence scopes. The `then` branch never introduces a `do` scope implicitly.
+
+See `examples/conditionals.confetti`, `examples/conditionals-root.confetti`,
+and `examples/control-value-blocks.confetti` for executable examples.
+
+### Blocked values and `then` bodies
+
+`while`, `repeat`, and `with-context` accept a blocked value followed by an
+explicit body separator. The first block is the condition, repeat count,
+or context value; the second supplies the body.
+
+```confetti
+while {i < 10} then {i += 1}
+repeat {2 + 1} then {i += 1}
+with-context {i * 2} then {println {get-context}}
+```
+
+An explicit `do` before the *value* allows several statements to produce one
+condition/count/context value. The last expression supplies that value:
+
+```confetti
+while do {
+  println "Checking"
+  i < 10
+} then {i += 1}
+
+repeat do {
+  println "Count is evaluated once"
+  id 3
+} do {
+  println "Repeating"
+  i += 1
+}
+
+with-context do {
+  foo + 1
+  id {last-val} * 2
+} then {get-context}
+```
+
+`then { … }` requires **exactly one expression** and does not add a `(do)`.
+`do { … }` is always an explicit `(do …)` sequence scope, even when it
+contains one expression. Both `then do { … }` and `do { … }` are accepted
+as sequence bodies. For a blocked value, the body separator is a neighboring
+Confetti directive because each native directive has at most one trailing
+block. `repeat do { … }` **without a following body separator** preserves
+its original meaning: one-argument indefinite `(repeat (do …))`.
+
+Normal function-call argument blocks remain unaffected; this only applies
+when an explicit control separator is present. `with-context` still evaluates
+its value once and supports nested shadowing through `(get-context)`.
 
 ### While loops
 
 `while` is a Lispico evaluator special form. Confetti accepts the same
-inline single-value and homogeneous infix conditions as `if`, but an
-explicit sequence body uses **`do`**, never `then`:
+inline single-value and homogeneous infix conditions as `if`. Use `then`
+for a single-expression body or `do` for an explicit sequence body:
 
 ```confetti
 var "counter" 0
@@ -1147,11 +1214,13 @@ This translates into:
 ```
 
 A condition requiring a Confetti block can be followed by a separate
-`do { … }` directive, just like the blocked-condition form of `if`:
+`then { … }` or `do { … }` directive, just like the blocked-condition
+form of `if`:
 
 ```confetti
-while {counter < 10} do {
-  counter = {counter + 1}
+while {counter < 10} then {counter += 1}
+while do {counter < 20} do {
+  counter += 1
 }
 ```
 
@@ -1176,7 +1245,8 @@ The condition is evaluated before each iteration, and the body is evaluated
 only when it is true. Lispico’s `(break)`, `(break N)`, and `(return)` work
 within loop bodies according to their normal control-flow semantics.
 
-See `examples/while.confetti` for all these forms and a loop inside a function.
+See `examples/while.confetti` and `examples/control-value-blocks.confetti`
+for these forms and a loop inside a function.
 
 ## Development environment
 

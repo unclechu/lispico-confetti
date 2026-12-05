@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/fail/with-context-then-empty.confetti:1:1: Empty expression block; use `do {}`
+1 | with-context do {id 5} then {}
+  | ↑

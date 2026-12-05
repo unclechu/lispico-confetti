@@ -1,0 +1,112 @@
+# Blocked conditions and counts do not introduce a sequence scope unless
+# explicitly preceded by `do`. A `then` body is one expression.
+var "i" 0
+while {i < 3} then {i += 1}
+assert {i == 3}
+
+# An explicit `do` is permitted in the condition and may have side effects.
+var "while-checks" 0
+while do {
+  while-checks += 1
+  while-checks < 3
+} then {i += 1}
+assert {while-checks == 3}
+assert {i == 5}
+
+var "while-body" 0
+while do {while-body < 2} do {
+  while-body += 1
+  assert {while-body <= 2}
+}
+assert {while-body == 2}
+
+# In contrast to `while`, `repeat` evaluates its count just once.
+var "repeat-checks" 0
+var "repeat-body" 0
+repeat do {
+  repeat-checks += 1
+  id 3
+} then {repeat-body += 1}
+assert {repeat-checks == 1}
+assert {repeat-body == 3}
+
+repeat {2 + 1} then {repeat-body += 1}
+assert {repeat-body == 6}
+repeat do {id 2} do {
+  repeat-body += 1
+  assert {repeat-body <= 8}
+}
+assert {repeat-body == 8}
+
+# The value of an explicit context sequence is the sequence’s last result.
+var "context-result" 0
+with-context do {
+  3 + 1
+  id {last-val} * 2
+} then {context-result = {get-context}}
+assert {context-result == 8}
+
+# Nested `with-context` shadows and restores its parent.
+var "context-sum" 0
+with-context {10 + 1} do {
+  context-sum += {get-context}
+  with-context 20 then {context-sum += {get-context}}
+  context-sum += {get-context}
+}
+assert {context-sum == 42}
+with-context do {1; id 42} do {
+  assert {id {get-context} == 42}
+  with-context {9 * 2} then {assert {id {get-context} == 18}}
+  assert {id {get-context} == 42}
+}
+
+# An explicit condition `do` works with both if branches and else-if chains.
+var "if-count" 0
+var "foo" 3
+var "bar" true
+if do {
+  mod foo 2
+  id {last-val} && bar
+} do {
+  if-count += 1
+  assert {if-count == 1}
+} else do {fail "Wrong branch"}
+
+if do {id false} then {fail "Wrong branch"} else {
+  if-count += 1
+}
+assert {if-count == 2}
+if false then {fail "Wrong branch"} else if do {
+  id true
+} then {
+  if-count += 1
+} else {fail "Wrong branch"}
+assert {if-count == 3}
+
+# An explicit `do` does increase depth, while a `then` block does not.
+var "base-depth" {depth}
+with-context 123 then {assert {id {depth} == base-depth}}
+with-context 123 do {assert {id {depth} == {base-depth + 1}}}
+
+id empty
+
+# Both functions and macros can contain the new explicit block forms.
+fn "read-context" {get-context}
+with-context do {id 17} then {assert {id {read-context} == 17}}
+
+macro "add-to" args target delta {
+  with-context do {id delta; id {last-val} + 1} then {
+    target += {get-context}
+  }
+}
+var "macro-target" 10
+expand-macro "add-to" macro-target 4
+assert {macro-target == 15}
+
+# Legacy indefinite repeat remains a one-argument call.
+var "indefinite" 0
+repeat do {
+  indefinite += 1
+  if indefinite == 2 then {break}
+}
+assert {indefinite == 2}

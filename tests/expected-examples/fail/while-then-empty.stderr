@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/fail/while-then-empty.confetti:1:1: Empty expression block; use `do {}`
+1 | while do {id false} then {}
+  | ↑

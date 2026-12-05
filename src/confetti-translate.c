@@ -1921,6 +1921,88 @@ static bool translate_conditional_branch(
   else return translate_single_block(translator, directive, index);
 }
 
+// An explicit `do` preceding a blocked value belongs to the value,
+// not to the subsequent body. Confetti splits the two blocks into sibling
+// directives, so their separator is read from the following directive.
+static bool is_blocked_control_value(
+  ConfettiTranslator *translator,
+  const conf_directive *directive,
+  long value_start
+) {
+  long argc = conf_get_argument_count(directive);
+  return (
+    has_directive_block(translator, directive) && (
+      argc == value_start || (
+        argc == value_start + 1 &&
+        is_bare_argument(translator, conf_get_argument(directive, value_start), "do")
+      )
+    )
+  );
+}
+
+static bool translate_blocked_control_pair(
+  ConfettiTranslator *translator,
+  const conf_directive *container,
+  long *position,
+  long value_start,
+  const char *form_name,
+  uint32_t *value,
+  uint32_t *body
+) {
+  const conf_directive *directive = conf_get_directive(container, *position);
+  long argc = conf_get_argument_count(directive);
+  if (
+    argc == value_start + 1 &&
+    is_bare_argument(translator, conf_get_argument(directive, value_start), "do")
+  ) {
+    if (!translate_sequence_block(translator, directive, value)) return false;
+  } else {
+    if (!translate_single_block(translator, directive, value)) return false;
+  }
+
+  ++*position;
+  if (*position >= conf_get_directive_count(container)) {
+    if (strcmp(form_name, "if") == 0) {
+      snprintf(
+        *translator->error,
+        ERR_MSG_SIZE,
+        "A blocked `if` condition must be followed by `then { … }` or `do { … }`"
+      );
+    } else {
+      snprintf(
+        *translator->error,
+        ERR_MSG_SIZE,
+        "Blocked `%s` value must be followed by `then { … }` or `do { … }`",
+        form_name
+      );
+    }
+    return false;
+  }
+
+  const conf_directive *next = conf_get_directive(container, *position);
+  const conf_argument *first = conf_get_argument(next, 0);
+  long next_argc = conf_get_argument_count(next);
+  bool is_then = is_bare_argument(translator, first, "then");
+  bool is_do = is_bare_argument(translator, first, "do");
+  bool then_do = (
+    next_argc == 2 &&
+    is_then &&
+    is_bare_argument(translator, conf_get_argument(next, 1), "do")
+  );
+  if ((!is_then && !is_do) || (next_argc != 1 && !then_do)) {
+    snprintf(
+      *translator->error,
+      ERR_MSG_SIZE,
+      "Expected `then { … }`, `do { … }`, or `then do { … }` after blocked `%s` value",
+      form_name
+    );
+    return false;
+  }
+  if (!translate_conditional_branch(translator, next, is_do || then_do, body)) return false;
+  ++*position;
+  return true;
+}
+
 // Confetti gives each directive only one trailing block. Thus
 // `if condition then {branch}` is one directive, but
 // `if {condition} then {branch}` is an `if` node followed by `then`.
@@ -1936,42 +2018,16 @@ static bool translate_if_clause(
   long argc = conf_get_argument_count(clause);
   bool has_block = has_directive_block(translator, clause);
 
-  if (argc == condition_start && has_block) {
-    // The first block is the condition; the next sibling supplies the branch.
-    if (!translate_single_block(translator, clause, condition)) return false;
-    ++*position;
-    if (*position >= conf_get_directive_count(container)) {
-      snprintf(
-        *translator->error,
-        ERR_MSG_SIZE,
-        "A blocked `if` condition must be followed by `then { … }` or `do { … }`"
-      );
-      return false;
-    }
-
-    const conf_directive *next = conf_get_directive(container, *position);
-    const conf_argument *first = conf_get_argument(next, 0);
-    long next_argc = conf_get_argument_count(next);
-    bool is_then = is_bare_argument(translator, first, "then");
-    bool is_do = is_bare_argument(translator, first, "do");
-    bool sequence = is_do;
-    if (
-      (!is_then && !is_do) ||
-      !(next_argc == 1 || (
-        is_then && next_argc == 2 &&
-        is_bare_argument(translator, conf_get_argument(next, 1), "do")
-      ))
-    ) {
-      snprintf(
-        *translator->error, ERR_MSG_SIZE,
-        "Expected `then { … }`, `do { … }`, or `then do { … }` after blocked condition"
-      );
-      return false;
-    }
-    if (next_argc == 2) sequence = true;
-    if (!translate_conditional_branch(translator, next, sequence, branch)) return false;
-    ++*position;
-    return true;
+  if (is_blocked_control_value(translator, clause, condition_start)) {
+    return translate_blocked_control_pair(
+      translator,
+      container,
+      position,
+      condition_start,
+      "if",
+      condition,
+      branch
+    );
   }
 
   if (!has_block) {
@@ -2082,67 +2138,82 @@ static bool translate_if_chain(
   return true;
 }
 
-// Translate the `do` form of `while` without changing ordinary function-call
-// argument blocks. A blocked condition and its `do` body are two neighboring
-// Confetti directives, just like a blocked `if` condition and its branch.
-// An explicit `do { … }` always becomes a real Lispico `(do …)` scope,
-// including when it contains only one expression or is empty.
-static bool translate_while_do(
+// A control value can be an ordinary atom/infix expression, one grouping
+// block, or an explicit sequence `do { … }`. For a blocked value, `then` and
+// `do` are separate Confetti directives. No scope is added for `then`.
+static bool translate_control_form(
   ConfettiTranslator *translator,
   const conf_directive *container,
   long *position,
+  const char *form_name,
   uint32_t *index
 ) {
   const conf_directive *clause = conf_get_directive(container, *position);
   long argc = conf_get_argument_count(clause);
-  bool blocked_condition = argc == 1;
+  bool blocked = is_blocked_control_value(translator, clause, 1);
+  bool has_block = has_directive_block(translator, clause);
 
-  // Reserve the enclosing `(while …)` before translating its arguments so
-  // its source location and expression index remain attached to `while`.
   if (!new_translation_expression(
     translator,
     EXPR_LIST,
     directive_offset(clause),
     index
   )) return false;
-
   uint32_t previous = EXPR_NONE;
   uint32_t name = EXPR_NONE;
-  if (!new_name(translator, "while", directive_offset(clause), &name)) return false;
+  if (!new_name(translator, form_name, directive_offset(clause), &name)) return false;
   append_child(translator, *index, &previous, name);
 
-  uint32_t condition = EXPR_NONE;
+  uint32_t value = EXPR_NONE;
   uint32_t body = EXPR_NONE;
-  if (blocked_condition) {
-    if (!translate_single_block(translator, clause, &condition)) return false;
-    ++*position;
-
-    const conf_directive *next = conf_get_directive(container, *position);
-    if (
-      conf_get_argument_count(next) != 1 ||
-      !is_bare_argument(translator, conf_get_argument(next, 0), "do") ||
-      !has_directive_block(translator, next)
-    ) {
-      snprintf(*translator->error, ERR_MSG_SIZE, "Blocked `while` expects `do { … }`");
-      return false;
-    }
-    if (!translate_sequence_block(translator, next, &body)) return false;
+  if (blocked) {
+    if (!translate_blocked_control_pair(
+      translator,
+      container,
+      position,
+      1,
+      form_name,
+      &value,
+      &body
+    )) return false;
   } else {
-    // The final bare `do` introduces the body block; only the preceding
-    // arguments belong to the condition. No `then` keyword is accepted.
-    if (argc == 2) {
-      snprintf(*translator->error, ERR_MSG_SIZE, "`while` requires a condition before `do`");
+    if (!has_block || argc < 2) {
+      snprintf(*translator->error, ERR_MSG_SIZE, "`%s` requires a body block", form_name);
       return false;
     }
-    if (
-      !translate_condition_arguments(translator, clause, 1, argc - 1, "while", &condition)
-    ) return false;
-    if (!translate_sequence_block(translator, clause, &body)) return false;
+
+    const conf_argument *separator = conf_get_argument(clause, argc - 1);
+    bool is_do = is_bare_argument(translator, separator, "do");
+    bool is_then = is_bare_argument(translator, separator, "then");
+    bool then_do = (
+      is_do &&
+      argc >= 3 &&
+      is_bare_argument(translator, conf_get_argument(clause, argc - 2), "then")
+    );
+    long value_end = argc - 1 - (then_do ? 1 : 0);
+    if ((!is_do && !is_then) || value_end <= 1) {
+      snprintf(
+        *translator->error,
+        ERR_MSG_SIZE,
+        "`%s` requires a value before `then` or `do`",
+        form_name
+      );
+      return false;
+    }
+    if (!translate_condition_arguments(
+      translator,
+      clause,
+      1,
+      value_end,
+      form_name,
+      &value
+    )) return false;
+    if (!translate_conditional_branch(translator, clause, is_do, &body)) return false;
+    ++*position;
   }
 
-  append_child(translator, *index, &previous, condition);
+  append_child(translator, *index, &previous, value);
   append_child(translator, *index, &previous, body);
-  ++*position;
   return true;
 }
 
@@ -2409,33 +2480,47 @@ static bool translate_sequence_item_one(
   const conf_directive *next =
     *position + 1 < count ? conf_get_directive(container, *position + 1) : NULL;
 
-  if (is_bare_argument(translator, first, "while")) {
+  // Recognize explicit control separators without changing ordinary
+  // two-argument calls or native argument blocks. A blocked value may use
+  // either `{ … }` or `do { … }` and is followed by a sibling body block.
+  const char *form_name = NULL;
+  if (is_bare_argument(translator, first, "while")) form_name = "while";
+  else if (is_bare_argument(translator, first, "repeat")) form_name = "repeat";
+  else if (is_bare_argument(translator, first, "with-context")) form_name = "with-context";
+
+  if (form_name != NULL) {
     long argc = conf_get_argument_count(directive);
     bool has_block = has_directive_block(translator, directive);
-    if (
+    bool blocked = is_blocked_control_value(translator, directive, 1);
+    bool separated_body = (
+      !blocked &&
       has_block &&
-      argc > 1 &&
-      is_bare_argument(translator, conf_get_argument(directive, argc - 1), "then")
+      argc >= 2 && (
+        is_bare_argument(translator, conf_get_argument(directive, argc - 1), "then") ||
+        is_bare_argument(translator, conf_get_argument(directive, argc - 1), "do")
+      )
+    );
+    if (blocked && next != NULL) {
+      const conf_argument *separator = conf_get_argument(next, 0);
+      separated_body = (
+        is_bare_argument(translator, separator, "then") ||
+        is_bare_argument(translator, separator, "do")
+      );
+    }
+    if (separated_body)
+      return translate_control_form(translator, container, position, form_name, index);
+
+    // Unlike `(repeat (do …))`, `(while (do …))` without a body has
+    // never been valid. Keep reporting the missing condition at parse time.
+    if (
+      strcmp(form_name, "while") == 0 &&
+      blocked &&
+      argc == 2 &&
+      is_bare_argument(translator, conf_get_argument(directive, 1), "do")
     ) {
-      snprintf(*translator->error, ERR_MSG_SIZE, "`while` uses `do { … }`, not `then { … }`");
+      snprintf(*translator->error, ERR_MSG_SIZE, "`while` requires a condition before `do`");
       return false;
     }
-    bool inline_do = (
-      has_block &&
-      argc > 1 &&
-      is_bare_argument(translator, conf_get_argument(directive, argc - 1), "do")
-    );
-    bool next_do = (
-      argc == 1 &&
-      has_block &&
-      next != NULL &&
-      is_bare_argument(translator, conf_get_argument(next, 0), "do")
-    );
-
-    // A plain `while CONDITION BODY` call and a regular `{ … }` argument
-    // block keep the existing call translation, without adding a scope.
-    if (inline_do || next_do)
-      return translate_while_do(translator, container, position, index);
   }
 
   if (
