@@ -1,0 +1,2 @@
+# A number cannot name a call, even when it has an argument block.
+123 {5}

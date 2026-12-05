@@ -1,0 +1,2 @@
+# Only a standalone string is a value; a literal cannot name a function.
+"hello" 123

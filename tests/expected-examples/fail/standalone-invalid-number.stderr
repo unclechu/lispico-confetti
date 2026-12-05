@@ -1,0 +1,4 @@
+[FAIL] Parsing failed: examples/fail/standalone-invalid-number.confetti:2:1: invalid numeric exponent at byte 73
+1 | # A malformed number must still fail rather than become a function name.
+2 | 12e+
+  | ↑

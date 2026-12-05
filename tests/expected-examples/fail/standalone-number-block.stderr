@@ -1,0 +1,4 @@
+[FAIL] Parsing failed: examples/fail/standalone-number-block.confetti:2:1: Expected a function name at directive start
+1 | # A number cannot name a call, even when it has an argument block.
+2 | 123 {5}
+  | ↑

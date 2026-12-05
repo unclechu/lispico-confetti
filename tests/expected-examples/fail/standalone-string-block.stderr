@@ -1,0 +1,4 @@
+[FAIL] Parsing failed: examples/fail/standalone-string-block.confetti:2:1: Expected a function name at directive start
+1 | # A quoted literal with a block is not a valid function invocation.
+2 | "hello" {5}
+  | ↑

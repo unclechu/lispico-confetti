@@ -2392,6 +2392,27 @@ static bool translate_directive(
   const conf_argument *first = conf_get_argument(directive, 0);
   bool has_block = has_directive_block(translator, directive);
 
+  // A single quoted string or numeric literal is already an expression.
+  // Lispico only permits a name as the head of a call, so neither literal
+  // could be interpreted as a zero-argument function invocation. Keep bare
+  // names as calls, and preserve explicit `id` for name references.
+  if (count == 1 && !has_block && first != NULL && first->value != NULL) {
+    if (
+      first->lexeme_offset < translator->source_length &&
+      translator->source[first->lexeme_offset] == '"'
+    ) return translate_argument(translator, first, index);
+
+    String atom = {
+      .data = first->value,
+      .base = first->value,
+      .length = strlen(first->value),
+      .nul_terminated = true,
+    };
+
+    if (is_number_start(atom))
+      return translate_argument(translator, first, index);
+  }
+
   if (is_bare_argument(translator, first, "id"))
     return translate_id_directive(translator, directive, index);
   if (is_bare_argument(translator, first, "operator"))

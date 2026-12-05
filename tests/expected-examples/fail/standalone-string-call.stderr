@@ -1,0 +1,4 @@
+[FAIL] Parsing failed: examples/fail/standalone-string-call.confetti:2:1: Expected a function name at directive start
+1 | # Only a standalone string is a value; a literal cannot name a function.
+2 | "hello" 123
+  | ↑

@@ -1,0 +1,2 @@
+# A quoted literal with a block is not a valid function invocation.
+"hello" {5}

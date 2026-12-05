@@ -1,0 +1,2 @@
+# A malformed number must still fail rather than become a function name.
+12e+

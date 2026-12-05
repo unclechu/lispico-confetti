@@ -313,10 +313,14 @@ directives and their arguments as Lispico expressions:
 | ---                       | ---                  | ---                                           |
 | `message`                 | `(message)`          | Call a function without arguments             |
 | `id message`              | `message`            | Use a symbol’s value                          |
-| `id 123`                  | `123`                | Use a literal value                           |
+| `id 123`                  | `123`                | Explicitly pass through a literal             |
+| `123`                     | `123`                | Standalone numeric literal                    |
+| `"hello"`                 | `"hello"`            | Standalone quoted string literal              |
+| `-123.5`                  | `-123.5`             | Standalone signed numeric literal             |
 | `println message`         | `(println message)`  | Call a function with an argument              |
 | `var "x" {gc}`            | `(var "x" (gc))`     | A block supplies a call argument              |
-| `str {id "a"; id "b"}`    | `(str "a" "b")`      | Block subdirectives supply separate arguments |
+| `str {"a"; "b"}`          | `(str "a" "b")`      | Standalone literals supply separate arguments |
+| `str {id "a"; id "b"}`    | `(str "a" "b")`      | Explicit `id` remains supported               |
 | `str "a" {id "b"}`        | `(str "a" "b")`      | Block subdirectives supply separate arguments |
 | `str "a" "b"`             | `(str "a" "b")`      | Plain arguments                               |
 | `str {}`                  | `(str)`              | Empty block supplies no arguments             |
@@ -351,6 +355,58 @@ println "name"
 (println name)
 (println "name")
 ```
+
+### Standalone literal directives
+
+A directive consisting of **exactly one** quoted string or numeric literal,
+without an attached block, translates directly to that Lispico value. This
+works at the root of a source file, inside ordinary argument blocks, inside
+function and macro bodies, and inside an explicit `do` scope. The original
+`id` form remains valid, but is no longer needed just to emit a literal.
+
+```confetti
+fn "add" {
+  args {
+    "left"
+    "right"
+  }
+  left + right
+}
+
+fn "answer" {
+  321
+}
+
+assert {add 20 22 == 42}
+assert {id {answer} == 321}
+
+str {"Hello"; " "; "world"}
+123
+"test"
+123.321
+-123
+-123.321
+```
+
+These forms translate to the corresponding literal expressions, not to
+zero-argument calls. Lispico requires an `EXPR_NAME` as a call head, and a
+numeric or string literal cannot serve as one. Consequently, a quoted-only
+or numeric-only directive cannot be confused with a function call. Ordinary
+bare names retain their existing behavior: `foo` calls `(foo)`, while
+`id foo` references the variable `foo`. An expression like `123 + 2` remains
+an infix call, and `+ 1 2` remains a prefix call, rather than a standalone
+literal. Invalid attempts to call literals, such as `"hello" 123` or
+`123 {5}`, are still rejected.
+
+This also simplifies argument blocks that previously needed an `id` per
+literal, for example:
+
+```confetti
+some-fn-call 123 {2 + 3; 5; "foo"; 6}
+```
+
+The block supplies four distinct arguments, without introducing a `do` scope.
+See `examples/standalone-literals.confetti` for executable examples.
 
 ### Function definitions (`fn`)
 
@@ -524,14 +580,13 @@ assert {empty == ""}
 (assert (== empty ""))
 ```
 
-Literals and variable references inside argument blocks still use `id`, the
+Bare variable references inside argument blocks still use `id`, the
 identity special form. It passes its operand through without an additional
-Lispico call, like an identity function.
-
-For example, `str {id "Hello"}` is supported, but `str {"Hello"}`
-does not implicitly convert its quoted-only subdirective into a value.
-Likewise, `id message` passes the variable’s contents, while
-`message` is a zero-argument function call.
+Lispico call, like an identity function. Quoted strings and numeric literals
+can now stand alone as argument-block subdirectives, so both
+`str {id "Hello"}` and `str {"Hello"}` translate to `(str "Hello")`.
+`id message` passes the variable’s contents, while `message` remains a
+zero-argument function call.
 
 The preferred operator syntax is infix:
 
@@ -710,12 +765,12 @@ within one directive:
 
 ```confetti
 assert {div 7.5 2.0 == 3.0}
-assert {div {id 7.5; id 2.0} == 3.0}
+assert {div {7.5; 2.0} == 3.0}
 ```
 
 Both translate to `(assert (== (div 7.5 2.0) 3.0))`. In the second example,
-the `id` markers are needed because native Confetti subdirectives do not
-interpret `7.5 2.0` as two separate literal arguments.
+the two standalone numeric directives contribute distinct call arguments.
+`id 7.5` and `id 2.0` remain supported, but are no longer necessary here.
 
 The right-hand operand can likewise be a function call with inline arguments,
 including calls that take enough arguments to give the operator directive an

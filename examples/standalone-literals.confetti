@@ -1,0 +1,51 @@
+# Standalone quoted strings and numeric literals lower directly to values,
+# without requiring an `id` wrapper or introducing a function call.
+fn "sum" {
+  args {
+    "left"
+    "right"
+  }
+  left + right
+}
+assert {sum 20 22 == 42}
+
+# A complete function body can be a single literal in a native block.
+fn "answer" {
+  321
+}
+assert {id {answer} == 321}
+fn "negative-answer" {
+  -123
+}
+assert {id {negative-answer} == -123}
+fn "greeting" {
+  "Hello, 🌍"
+}
+assert {id {greeting} == "Hello, 🌍"}
+
+# Every directive inside a function argument block contributes one argument.
+fn "count-arguments" var-args {id argc}
+assert {count-arguments 123 {2 + 3; 5; "foo"; 6} == 5}
+assert {count-arguments {"one"; 2; 3.5; -4; -5.25} == 5}
+
+# Existing `id` behavior remains necessary for variable references.
+var "name" "World"
+assert {name == "World"}
+assert {str {"Hello, "; id name; "!"} == "Hello, World!"}
+assert {+ {1; 2; 3} == 6}
+
+# Standalone literals also work inside explicitly scoped sequences.
+do {
+  321
+  "ignored"
+  123.321
+  -123
+  -123.321
+}
+
+# Test all five requested top-level literal forms.
+123
+"test"
+123.321
+-123
+-123.321

@@ -1,0 +1,2 @@
+# Strings may be the entire program result, including Unicode and escapes.
+"a\\nb ▪"
