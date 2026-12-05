@@ -1,0 +1,32 @@
+# `%` becomes the binary Lispico `(mod)` function.
+assert {1 == {10 % 3}}
+
+# Modulo is left-associative: (mod (mod 100 30) 8) = 2.
+var "chain" {100 % 30 % 8}
+assert {chain == 2}
+
+# Explicit blocks group operands; no implicit operator precedence is added.
+var "nested" {10 % {7 % 4}}
+assert {nested == 1}
+
+# Named calls can provide the first operand.
+var "length-remainder" {str-size "abcdef" % 4}
+assert {length-remainder == 2}
+
+# Signed and floating-point operands preserve Lispico’s existing semantics.
+var "signed" {-7 % -3}
+assert {signed == -1}
+var "floating" {-7.5 % 2.0}
+assert {floating == -1.5}
+
+# A prefix `%` call is translated to `mod` as well.
+var "prefix" {% 100 30}
+assert {prefix == 10}
+
+# An operator name can be supplied to a macro.
+macro "apply" args op x y {op x y}
+var "macro-result" {expand-macro "apply" {operator {%}; id 13; id 5}}
+assert {macro-result == 3}
+
+# The last result is printed by the example test runner.
+id chain

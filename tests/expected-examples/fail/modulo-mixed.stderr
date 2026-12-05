@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/fail/modulo-mixed.confetti:1:12: Mixed or unsupported infix operators; use nested { … } groups
+1 | var "bad" {1 % 2 + 3}
+  |            ↑

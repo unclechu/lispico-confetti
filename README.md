@@ -282,11 +282,12 @@ arguments. Macro arity never changes the syntax interpretation.
 must contain exactly one unquoted operator token, with no arguments or nested
 blocks. It produces the bare Lispico name `+`, not `(+)` or `"+"`.
 The supported tokens are `+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, `!=`,
-`&&` and `||`; the last two become `and` and `or`. Use an argument block to
-pass an operator and other arguments without ambiguity. A bare regular
-function name remains an ordinary argument, e.g. `expand-macro "apply" add 41`.
-The helper name `operator` is reserved in call position, so prefer a formal
-parameter such as `operation` when substituting a function or operator name.
+`%`, `&&` and `||`; `%` becomes `mod`, while the last two become `and`
+and `or`. Use an argument block to pass an operator and other arguments without
+ambiguity. A bare regular function name remains an ordinary argument, e.g.
+`expand-macro "apply" add 41`. The helper name `operator` is reserved in call
+position, so prefer a formal parameter such as `operation` when substituting a
+function or operator name.
 
 The ordinary declaration-block syntax, `macro "identity" {args "x"; id x}`,
 is also supported. Expansion substitutes complete syntax trees, including
@@ -309,36 +310,38 @@ source registry. Existing parser entry points remain available.
 Confetti supplies the complete structural AST. Lispico Confetti interprets
 directives and their arguments as Lispico expressions:
 
-| Confetti                  | Lispico              | Meaning                                       |
-| ---                       | ---                  | ---                                           |
-| `message`                 | `(message)`          | Call a function without arguments             |
-| `id message`              | `message`            | Use a symbol’s value                          |
-| `id 123`                  | `123`                | Explicitly pass through a literal             |
-| `123`                     | `123`                | Standalone numeric literal                    |
-| `"hello"`                 | `"hello"`            | Standalone quoted string literal              |
-| `-123.5`                  | `-123.5`             | Standalone signed numeric literal             |
-| `println message`         | `(println message)`  | Call a function with an argument              |
-| `var "x" {gc}`            | `(var "x" (gc))`     | A block supplies a call argument              |
-| `str {"a"; "b"}`          | `(str "a" "b")`      | Standalone literals supply separate arguments |
-| `str {id "a"; id "b"}`    | `(str "a" "b")`      | Explicit `id` remains supported               |
-| `str "a" {id "b"}`        | `(str "a" "b")`      | Block subdirectives supply separate arguments |
-| `str "a" "b"`             | `(str "a" "b")`      | Plain arguments                               |
-| `str {}`                  | `(str)`              | Empty block supplies no arguments             |
-| `str`                     | `(str)`              | Empty block supplies no arguments             |
-| `str do {id "a"; id "b"}` | `(str (do "a" "b"))` | Explicit sequence is one argument             |
-| `id {gc}`                 | `(gc)`               | Pass the result of a nested call through      |
-| `1 + 2`                   | `(+ 1 2)`            | Infix operator directive                      |
-| `+ 1 2`                   | `(+ 1 2)`            | Ordinary prefix operator directive            |
-| `operator {+}`            | `+`                  | Bare operator name (not a call)               |
-| `1 + 2 + 3`               | `(+ 1 2 3)`          | Chain the same arithmetic operator            |
-| `1 && 0 && 1`             | `(and 1 0 1)`        | Short-circuit logical AND                     |
-| `0 \|\| 1 \|\| 0`         | `(or 0 1 0)`         | Short-circuit logical OR                      |
-| `do { … }`                | `(do …)`             | Explicit sequence                             |
-| `i = 0`                   | `(set "i" 0)`        | Set an existing variable                      |
-| `foo[n]`                  | `(arr-get "foo" n)`  | Read an array element                         |
-| `foo[n] = x`              | `(arr-set "foo" n x)`| Write an array element                        |
-| `$foo[n]`                 | `(str-get "foo" n)`  | Read a string byte                            |
-| `$foo[n] = x`             | `(str-set "foo" n x)`| Write a string byte/range                     |
+| Confetti                  | Lispico                | Meaning                                       |
+| ---                       | ---                    | ---                                           |
+| `message`                 | `(message)`            | Call a function without arguments             |
+| `id message`              | `message`              | Use a symbol’s value                          |
+| `id 123`                  | `123`                  | Explicitly pass through a literal             |
+| `123`                     | `123`                  | Standalone numeric literal                    |
+| `"hello"`                 | `"hello"`              | Standalone quoted string literal              |
+| `-123.5`                  | `-123.5`               | Standalone signed numeric literal             |
+| `println message`         | `(println message)`    | Call a function with an argument              |
+| `var "x" {gc}`            | `(var "x" (gc))`       | A block supplies a call argument              |
+| `str {"a"; "b"}`          | `(str "a" "b")`        | Standalone literals supply separate arguments |
+| `str {id "a"; id "b"}`    | `(str "a" "b")`        | Explicit `id` remains supported               |
+| `str "a" {id "b"}`        | `(str "a" "b")`        | Block subdirectives supply separate arguments |
+| `str "a" "b"`             | `(str "a" "b")`        | Plain arguments                               |
+| `str {}`                  | `(str)`                | Empty block supplies no arguments             |
+| `str`                     | `(str)`                | Empty block supplies no arguments             |
+| `str do {id "a"; id "b"}` | `(str (do "a" "b"))`   | Explicit sequence is one argument             |
+| `id {gc}`                 | `(gc)`                 | Pass the result of a nested call through      |
+| `1 + 2`                   | `(+ 1 2)`              | Infix operator directive                      |
+| `+ 1 2`                   | `(+ 1 2)`              | Ordinary prefix operator directive            |
+| `operator {+}`            | `+`                    | Bare operator name (not a call)               |
+| `1 + 2 + 3`               | `(+ 1 2 3)`            | Chain the same arithmetic operator            |
+| `100 % 30 % 8`            | `(mod (mod 100 30) 8)` | Binary, left-associative modulo               |
+| `% 10 3`                  | `(mod 10 3)`           | Prefix modulo call                            |
+| `1 && 0 && 1`             | `(and 1 0 1)`          | Short-circuit logical AND                     |
+| `0 \|\| 1 \|\| 0`         | `(or 0 1 0)`           | Short-circuit logical OR                      |
+| `do { … }`                | `(do …)`               | Explicit sequence                             |
+| `i = 0`                   | `(set "i" 0)`          | Set an existing variable                      |
+| `foo[n]`                  | `(arr-get "foo" n)`    | Read an array element                         |
+| `foo[n] = x`              | `(arr-set "foo" n x)`  | Write an array element                        |
+| `$foo[n]`                 | `(str-get "foo" n)`    | Read a string byte                            |
+| `$foo[n] = x`             | `(str-set "foo" n x)`  | Write a string byte/range                     |
 
 Quoted arguments represent string literals, while bare names represent
 symbol references. Numeric arguments use Lispico’s existing numeric parser.
@@ -595,6 +598,8 @@ var "answer" {1 + {2 * 3}}
 assert {answer == 7}
 var "difference" {20 - 5 - 3}
 assert {difference == 12}
+var "remainder" {100 % 30 % 8}
+assert {remainder == 2}
 ```
 
 ```lisp
@@ -602,6 +607,8 @@ assert {difference == 12}
 (assert (== answer 7))
 (var "difference" (- 20 5 3))
 (assert (== difference 12))
+(var "remainder" (mod (mod 100 30) 8))
+(assert (== remainder 2))
 ```
 
 There is **no operator precedence**. Each directive may use only one kind of
@@ -615,10 +622,15 @@ var "number" {1 + {2 * 3}}
 # var "number" {1 + 2 * 3}
 ```
 
-Arithmetic `+`, `-`, `*`, and `/` and logical `&&` and `||` can be chained left
-to right. Comparisons `<`, `<=`, `>`, `>=`, `==`, and `!=` accept two operands
-only. A long chain is split into left-associated Lispico calls when it exceeds
-Lispico’s native argument capacity.
+Arithmetic `+`, `-`, `*`, and `/` and logical `&&` and `||` can be chained
+as variadic Lispico calls. `%` is also chainable, but each operation lowers to
+a **binary** `(mod)` call, nested left-to-right: `a % b % c` becomes
+`(mod (mod a b) c)`. Prefix `% a b` becomes `(mod a b)`, and `operator {%}`
+produces the function name `mod`. Comparisons `<`, `<=`, `>`, `>=`, `==`, and
+`!=` accept two operands only. Other long chains are split into left-associated
+Lispico calls when they exceed Lispico’s native argument capacity. Modulo
+uses Lispico’s existing strict operand types and remainder semantics (including
+`f32` support through `fmodf`); it does not introduce C-style numeric coercions.
 
 ### Logical operators and short-circuiting
 
