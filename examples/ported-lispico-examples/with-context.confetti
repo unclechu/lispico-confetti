@@ -1,0 +1,124 @@
+# A context is one expression, not a new `(do)` scope.
+assert {
+  with-context 123 {
+    id { get-context }
+    + with-context 321 { id { get-context } + 10 }
+  } == 454
+}
+assert { with-context 5 { depth } == id { depth } }
+assert { with-context empty { type-of { get-context } } == void }
+
+# The VALUE expression runs exactly once, even if the body reads it repeatedly.
+var "times" 0
+assert {
+  with-context {
+    times += 1
+    id { id { get-context } + id { get-context } } == 2
+  }
+}
+assert { times == 1 }
+
+# The outer context remains available while evaluating the inner VALUE.
+assert {
+  with-context 12 {
+    with-context {
+      id { get-context } + 2
+      get-context
+    }
+  } == 14
+}
+assert {
+  with-context 12 {
+    id { get-context } + with-context 25 { get-context } + { get-context }
+  } == 49
+}
+
+# Contexts cross function boundaries dynamically. A function can also shadow
+# a caller’s context, and restoring the outer context works after returning.
+fn "read-context" { get-context }
+fn "read-nested-context" { with-context 30 { read-context } }
+fn "read-from-arguments" args n { n + { get-context } }
+assert { with-context 12 { read-context } == 12 }
+assert {
+  with-context 12 {
+    id { get-context } + { read-nested-context } + { get-context }
+  } == 54
+}
+assert { with-context 15 { read-from-arguments 5 } == 20 }
+
+# Function return unwinds contexts even when it interrupts a nested expression.
+fn "return-context" { with-context 7 { return { id { get-context } + 1 } } }
+assert { id { return-context } == 8 }
+assert { with-context 5 { id { return-context } + { get-context } } == 13 }
+
+# Parse-time macro expansion leaves a genuine context special form.
+macro "twice-with-context" args value {
+  with-context value { id { get-context } + { get-context } }
+}
+assert { expand-macro "twice-with-context" 21 == 42 }
+macro "read-across-macro" args value {
+  with-context value { read-context }
+}
+assert { expand-macro "read-across-macro" 123 == 123 }
+
+# No backing string copy: the context is an alias of the existing storage.
+var "message" "Hello"
+with-context message do {
+  $message[0] = 74
+  assert { id { get-context } == "Jello" }
+}
+assert { message == "Jello" }
+
+# A temporary string remains reachable while its context is active, even if
+# its last-value slot is overwritten and manual garbage collection runs.
+assert {
+  with-context {
+    str "temporary"
+    do { gc; get-context }
+  } == "temporary"
+}
+assert {
+  with-context {
+    str-slice { str "Hello"; 1; 3 }
+    do { gc; get-context }
+  } == "ell"
+}
+with-context {
+  immutable-ref message
+  assert { is-immutable-ref { get-context } }
+}
+
+# Context can carry an array value without copying its backing elements.
+var "values" { arr 10 20 30 }
+with-context values do {
+  values[1] = 27
+  assert { arr-get { get-context; 1 } == 27 }
+}
+assert { arr-get values 1 == 27 }
+
+# A temporary array of strings requires retaining both its descriptors and
+# each string allocation while GC runs within the body.
+assert {
+  with-context {
+    arr { str "alpha"; str "beta" }
+    do { gc; arr-get { get-context; 1 } }
+  } == "beta"
+}
+
+# Context is still available while a `(defer)` registered within its body runs.
+var "deferred-context" 0
+with-context 99 do {
+  defer { set "deferred-context" { get-context } }
+  1
+}
+assert { deferred-context == 99 }
+
+# `(leave)` unwinds the context and carries the requested result.
+assert {
+  do {
+    with-context 45 { leave 1 { get-context } }
+    0
+  } == 45
+}
+
+454

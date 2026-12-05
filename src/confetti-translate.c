@@ -1221,15 +1221,51 @@ static bool translate_compound_assignment_value(
   return true;
 }
 
-// Lower foo[n], $foo[n], foo[] {EXPR}, or their assignment forms to
-// (arr-get/arr-set QUOTED_NAME(foo) INDEX [VALUE]) or (str-get/str-set …).
-// The target becomes a string only after macro substitution.
-static bool translate_indexed_operation(
+// Translate the index as a single expression. A computed index comes from
+// the native block, while a bracket index is a bare number or name.
+static bool translate_index_value(
+  ConfettiTranslator *translator,
+  const IndexedArgument *target,
+  const conf_directive *index_block,
+  uint32_t *index
+) {
+  if (index_block != NULL)
+    return translate_single_block(translator, index_block, index);
+
+  return translate_bare_atom(
+    translator,
+    target->index_text,
+    target->index_length,
+    target->index_byte_offset,
+    index
+  );
+}
+
+// A reader for the index bound by the compound assignment’s (with-context).
+// This is an ordinary single expression; it does not introduce a sequence.
+static bool translate_context_index(
+  ConfettiTranslator *translator,
+  size_t byte_offset,
+  uint32_t *index
+) {
+  if (!new_translation_expression(translator, EXPR_LIST, byte_offset, index)) return false;
+  uint32_t name = EXPR_NONE;
+  if (!new_name(translator, "get-context", byte_offset, &name)) return false;
+  translation_expressions(translator)[*index].first_child = name;
+  return true;
+}
+
+// Translate indexed reads and writes. A compound write first binds its index
+// via `(with-context INDEX EXPR)`, then the setter and getter both use
+// `(get-context)`. This evaluates even a side-effecting index exactly once,
+// without an implicit `(do)` or an extra symbol-table entry.
+static bool translate_indexed_operation_impl(
   ConfettiTranslator *translator,
   const IndexedArgument *target,
   const conf_directive *index_block,
   const conf_directive *assignment,
   long assignment_value_start,
+  bool use_context,
   uint32_t *index
 ) {
   if (target->block_index != (index_block != NULL)) {
@@ -1243,57 +1279,79 @@ static bool translate_indexed_operation(
     return false;
   }
 
+  const conf_argument *operator_argument =
+    assignment != NULL
+      ? conf_get_argument(assignment, assignment_value_start - 1)
+      : NULL;
+  const char *function =
+    operator_argument != NULL
+      ? compound_assignment_function(operator_argument->value)
+      : NULL;
+
+  if (function != NULL && !use_context) {
+    // Bind INDEX before evaluating the indexed setter. The generated setter
+    // is still one expression, even inside a single-expression Confetti block.
+    if (!new_translation_expression(
+      translator,
+      EXPR_LIST,
+      target->byte_offset,
+      index
+    )) return false;
+    uint32_t previous = EXPR_NONE;
+    uint32_t child = EXPR_NONE;
+    if (!new_name(translator, "with-context", target->byte_offset, &child)) return false;
+    append_child(translator, *index, &previous, child);
+    if (!translate_index_value(translator, target, index_block, &child)) return false;
+    append_child(translator, *index, &previous, child);
+    if (!translate_indexed_operation_impl(
+      translator,
+      target,
+      index_block,
+      assignment,
+      assignment_value_start,
+      true,
+      &child
+    )) return false;
+    append_child(translator, *index, &previous, child);
+    return true;
+  }
+
   if (!new_translation_expression(translator, EXPR_LIST, target->byte_offset, index)) return false;
   uint32_t previous = EXPR_NONE;
   uint32_t child = EXPR_NONE;
   const char *fn_name =
     assignment != NULL
-    ? (target->is_string ? "str-set" : "arr-set")
-    : (target->is_string ? "str-get" : "arr-get");
+      ? (target->is_string ? "str-set" : "arr-set")
+      : (target->is_string ? "str-get" : "arr-get");
   if (!new_name(translator, fn_name, target->byte_offset, &child)) return false;
   append_child(translator, *index, &previous, child);
 
-  if (
-    !new_quoted_target(
-      translator,
-      target->name,
-      target->name_length,
-      target->byte_offset,
-      &child
-    )
-  ) return false;
+  if (!new_quoted_target(
+    translator,
+    target->name,
+    target->name_length,
+    target->byte_offset,
+    &child
+  )) return false;
   append_child(translator, *index, &previous, child);
 
-  if (index_block != NULL) {
-    if (!translate_single_block(translator, index_block, &child)) return false;
+  if (use_context) {
+    if (!translate_context_index(translator, target->index_byte_offset, &child)) return false;
   } else {
-    // The index is inside the same unquoted Confetti argument as its name.
-    if (
-      !translate_bare_atom(
-        translator,
-        target->index_text,
-        target->index_length,
-        target->index_byte_offset,
-        &child
-      )
-    ) return false;
+    if (!translate_index_value(translator, target, index_block, &child)) return false;
   }
   append_child(translator, *index, &previous, child);
 
   if (assignment != NULL) {
-    const conf_argument *operator_argument = conf_get_argument(
-      assignment,
-      assignment_value_start - 1
-    );
-    const char *function = compound_assignment_function(operator_argument->value);
     if (function != NULL) {
       uint32_t old_value = EXPR_NONE;
-      if (!translate_indexed_operation(
+      if (!translate_indexed_operation_impl(
         translator,
         target,
         index_block,
         NULL,
         0,
+        true,
         &old_value
       )) return false;
       if (!translate_compound_assignment_value(
@@ -1316,6 +1374,27 @@ static bool translate_indexed_operation(
     append_child(translator, *index, &previous, child);
   }
   return true;
+}
+
+// Lower `foo[n]`, `$foo[n]`, `foo[] {EXPR}`, or their assignment forms to
+// arr-get/arr-set or str-get/str-set with a macro-substitutable target name.
+static bool translate_indexed_operation(
+  ConfettiTranslator *translator,
+  const IndexedArgument *target,
+  const conf_directive *index_block,
+  const conf_directive *assignment,
+  long assignment_value_start,
+  uint32_t *index
+) {
+  return translate_indexed_operation_impl(
+    translator,
+    target,
+    index_block,
+    assignment,
+    assignment_value_start,
+    false,
+    index
+  );
 }
 
 // Lower `NAME = VALUE`. An indexed left-hand side uses the operation above.

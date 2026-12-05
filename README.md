@@ -524,24 +524,52 @@ $text[0] += 1
 ```
 
 `number += 2` lowers to `(set "number" (+ number 2))`.
-`numbers[1] += 5` lowers to
-`(arr-set "numbers" 1 (+ (arr-get "numbers" 1) 5))`, and `$text[0] += 1`
-uses `str-set`/`str-get` equivalently. The arithmetic operation is always
-binary for `%=` and `**=`, even though the ordinary `+`, `-`, `*`, and `/`
-functions can be variadic. `&&=` and `||=` retain Lispico’s short-circuit
-`(and)` and `(or)` behavior; their right-hand side is not evaluated when it
-is unnecessary.
+`numbers[1] += 5` lowers to:
+
+```lisp
+(with-context 1
+  (arr-set "numbers" (get-context)
+    (+ (arr-get "numbers" (get-context)) 5)))
+```
+
+`$text[0] += 1` uses `str-set`/`str-get` in the same pattern. The arithmetic
+operation is always binary for `%=` and `**=`, even though the ordinary `+`,
+`-`, `*`, and `/` functions can be variadic. `&&=` and `||=` retain Lispico’s
+short-circuit `(and)` and `(or)` behavior; their right-hand side is not
+evaluated when it is unnecessary.
 
 These forms preserve existing strict numeric types, bounds, mutability, and
 assignment rules. In particular, `+=` does **not** concatenate whole strings
 or append arrays: it applies numeric `(+)`. Indexed strings operate on `u32`
 bytes and must remain in the byte range `0..255` after modification.
 
-The indexed compound form is a syntax expansion into an indexed read and an
-indexed write, so **a computed index expression is evaluated twice** (once
-for the write target and again for the read). Use a previously computed index
-variable when evaluating it more than once would have side effects. This is
-different from C/Python compound assignment with effectful indexed targets.
+An indexed compound assignment is translated into a single
+`(with-context INDEX SETTER)` expression. The index is evaluated **exactly
+once** and both the indexed getter and setter obtain that same value via
+`(get-context)`. For example:
+
+```confetti
+var "numbers" {arr 10 20 30}
+numbers[] {next-index} += {1 + 2}
+```
+
+The second line translates to the equivalent of:
+
+```lisp
+(with-context (next-index)
+  (arr-set "numbers" (get-context)
+    (+ (arr-get "numbers" (get-context)) (+ 1 2))))
+```
+
+This works in single-expression argument blocks and within macros; it does
+not introduce an implicit `(do)` scope or a temporary variable. The native
+context is dynamically scoped and restores any enclosing context after the
+update. The same context-based translation is used for bracket indexes such
+as `numbers[i]` and for indexed strings. Ordinary indexed reads and plain
+`=` assignments do not require a context wrapper. See
+[`examples/compound-index-once.confetti`](examples/compound-index-once.confetti)
+for side-effecting indexes, macro substitution, nested contexts, and indexed
+assignments inside single-expression blocks.
 
 An index written inside brackets is one bare numeric literal or variable
 reference. Use **empty brackets and a trailing native Confetti block** for a

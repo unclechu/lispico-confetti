@@ -46,13 +46,33 @@ static void check_assignment_tree(
 
   const Expression *root = &interpreter->storage.expressions[0];
   assert(root->kind == EXPR_LIST);
-  uint32_t setter_name = root->first_child;
+  uint32_t setter_call = 0;
+  if (indexed) {
+    // Every indexed compound assignment is one (with-context INDEX SETTER).
+    uint32_t context_name = root->first_child;
+    assert(strcmp(expression_name(interpreter, context_name), "with-context") == 0);
+    uint32_t context_index = next_child(interpreter, context_name);
+    assert(context_index != EXPR_NONE);
+    assert(interpreter->storage.expressions[context_index].kind == EXPR_U32);
+    setter_call = next_child(interpreter, context_index);
+    assert(setter_call != EXPR_NONE);
+    assert(interpreter->storage.expressions[setter_call].kind == EXPR_LIST);
+    assert(next_child(interpreter, setter_call) == EXPR_NONE);
+  }
+  uint32_t setter_name = interpreter->storage.expressions[setter_call].first_child;
   assert(strcmp(expression_name(interpreter, setter_name), setter) == 0);
   uint32_t target = next_child(interpreter, setter_name);
   assert(interpreter->storage.expressions[target].kind == EXPR_STRING);
 
   uint32_t value = next_child(interpreter, target);
-  if (indexed) value = next_child(interpreter, value);
+  if (indexed) {
+    const Expression *index_call = &interpreter->storage.expressions[value];
+    assert(index_call->kind == EXPR_LIST);
+    uint32_t index_name = index_call->first_child;
+    assert(strcmp(expression_name(interpreter, index_name), "get-context") == 0);
+    assert(next_child(interpreter, index_name) == EXPR_NONE);
+    value = next_child(interpreter, value);
+  }
   const Expression *operation = &interpreter->storage.expressions[value];
   assert(operation->kind == EXPR_LIST);
   assert(
@@ -67,6 +87,14 @@ static void check_assignment_tree(
     assert(read->kind == EXPR_LIST);
     uint32_t read_name = read->first_child;
     assert(strcmp(expression_name(interpreter, read_name), getter) == 0);
+    uint32_t read_target = next_child(interpreter, read_name);
+    assert(interpreter->storage.expressions[read_target].kind == EXPR_STRING);
+    uint32_t read_index = next_child(interpreter, read_target);
+    assert(interpreter->storage.expressions[read_index].kind == EXPR_LIST);
+    uint32_t read_index_name = interpreter->storage.expressions[read_index].first_child;
+    assert(strcmp(expression_name(interpreter, read_index_name), "get-context") == 0);
+    assert(next_child(interpreter, read_index_name) == EXPR_NONE);
+    assert(next_child(interpreter, read_index) == EXPR_NONE);
   } else {
     assert(strcmp(expression_name(interpreter, previous_value), "foo") == 0);
   }
@@ -250,6 +278,63 @@ int main(void) {
     "flag ||= {do {count += 1; id true}}\n"
     "id count\n",
     1
+  );
+
+  // Calling a function for the computed index must happen exactly once.
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "fn \"index\" args do {calls += 1; id 1}\n"
+    "var \"foo\" {arr 10 20 30}\n"
+    "foo[] {index} += 7\n"
+    "assert {calls == 1}\n"
+    "id foo[1]\n",
+    27
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "fn \"index\" args do {calls += 1; id 1}\n"
+    "str-new \"foo\" 3\n"
+    "$foo[1] = 65\n"
+    "$foo[] {index} += 2\n"
+    "assert {calls == 1}\n"
+    "id $foo[1]\n",
+    67
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "fn \"index\" args do {calls += 1; id 1}\n"
+    "var \"foo\" {arr 10 20 30}\n"
+    "macro \"add-indexed\" args target {target[] {index} += 7}\n"
+    "expand-macro \"add-indexed\" foo\n"
+    "assert {calls == 1}\n"
+    "id foo[1]\n",
+    27
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "fn \"index\" args do {calls += 1; id 1}\n"
+    "var \"foo\" {arr 10 20 30}\n"
+    "var \"updated\" {foo[] {index} *= 2}\n"
+    "assert {updated == 40}\n"
+    "assert {calls == 1}\n"
+    "id foo[1]\n",
+    40
+  );
+
+  // The index runs once even if a logical compound assignment skips its RHS.
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "fn \"index\" args do {calls += 1; id 0}\n"
+    "var \"foo\" {arr false true}\n"
+    "foo[] {index} &&= {do {calls += 100; id true}}\n"
+    "assert {calls == 1}\n"
+    "id foo[0]\n",
+    0
   );
 
   check_failure(&interpreter, "foo +=\n", "Assignment is missing a value");

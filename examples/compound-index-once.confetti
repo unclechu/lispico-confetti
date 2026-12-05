@@ -1,0 +1,64 @@
+# Each computed index must run once, even though its value is used for
+# both reading and writing the same array element or string byte.
+var "calls" 0
+fn "next-index" args do {
+  calls += 1
+  id 1
+}
+
+var "numbers" {arr 10 20 30}
+numbers[] {next-index} += 7
+assert {calls == 1}
+assert {numbers[1] == 27}
+
+# An indexed assignment remains one expression, including in an argument
+# block that permits exactly one expression and no implicit (do) scope.
+var "updated" {numbers[] {next-index} *= 2}
+assert {updated == 54}
+assert {calls == 2}
+assert {numbers[1] == 54}
+
+str-new "bytes" 3
+$bytes[1] = 65
+$bytes[] {next-index} += 2
+assert {calls == 3}
+assert {$bytes[1] == 67}
+
+# Macros substitute the target while preserving exactly-once index evaluation.
+macro "increase-number" args target amount {target[] {next-index} += amount}
+macro "increase-byte" args target amount {$target[] {next-index} += amount}
+expand-macro "increase-number" numbers 2
+expand-macro "increase-byte" bytes 1
+assert {calls == 5}
+assert {numbers[1] == 56}
+assert {$bytes[1] == 68}
+
+# The index is dynamically available to functions called from the RHS.
+fn "read-index" args {get-context}
+numbers[] {next-index} += {read-index}
+assert {calls == 6}
+assert {numbers[1] == 57}
+
+# A nested context in the RHS shadows the index, then restores it for the
+# surrounding setter. An outer context is visible while the index runs.
+with-context 999 {numbers[] {next-index} += {with-context 5 {get-context}}}
+assert {calls == 7}
+assert {numbers[1] == 62}
+
+# A nested indexed compound assignment also gets its own index context.
+var "other" {arr 1 2 3}
+numbers[] {next-index} += {other[] {next-index} += 4}
+assert {calls == 9}
+assert {other[1] == 6}
+assert {numbers[1] == 68}
+
+var "side-effect-once" {arr 1 2 3}
+side-effect-once[] {
+  do {
+    println "You should see this message only once"
+    1
+  }
+} += 5
+assert { side-effect-once == arr 1 7 3 }
+
+id numbers[1]

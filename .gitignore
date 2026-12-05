@@ -14,3 +14,6 @@ lispico-confetti-*-tests
 
 # direnv configuration
 .envrc
+
+# Temporary development patches
+*.patch
