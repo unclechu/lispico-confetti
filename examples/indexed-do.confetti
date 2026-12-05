@@ -1,0 +1,80 @@
+# Explicit `do` makes a multi-expression index one expression, including
+# inside an indexed compound assignment. Its side effects occur once.
+var "calls" 0
+var "numbers" {arr 10 20 30}
+numbers[] do {
+  calls += 1
+  1
+} += 7
+assert {calls == 1}
+assert {numbers == arr 10 27 30}
+
+# An indexed read can also use an explicit `do` sequence.
+var "read-value" {numbers[] do {
+  calls += 1
+  1
+}}
+assert {read-value == 27}
+assert {calls == 2}
+
+# Plain indexed assignments accept the same syntax.
+numbers[] do {
+  calls += 1
+  2
+} = {read-value + 3}
+assert {numbers == arr 10 27 30}
+assert {calls == 3}
+
+# A macro can supply a target to an indexed `do` assignment.
+macro "increase" args target amount {
+  target[] do {
+    calls += 1
+    1
+  } += amount
+}
+expand-macro "increase" numbers 2
+assert {numbers[1] == 29}
+assert {calls == 4}
+
+# String-byte indexes work the same way, without copying the string.
+var "text" "ABC"
+$text[] do {
+  calls += 1
+  0
+} += 1
+assert {text == "BBC"}
+assert {calls == 5}
+
+# An index `do` can itself appear in a single-expression block, and an
+# outer context survives the nested context used by compound assignments.
+var "updated" {with-context 999 {
+  numbers[] do {
+    calls += 1
+    1
+  } += {get-context}
+}}
+assert {updated == 30}
+assert {numbers[1] == 30}
+assert {calls == 6}
+
+# Nested computed indexes have separate contexts; both side effects run once.
+numbers[] do {
+  calls += 1
+  1
+} += {numbers[] do {
+  calls += 1
+  0
+} += 2}
+assert {numbers[0] == 12}
+assert {numbers[1] == 42}
+assert {calls == 8}
+
+# Demonstrate the requested multi-statement indexing syntax literally.
+var "side-effect-once" {arr 1 2 3}
+side-effect-once[] do {
+  println "You should see this message only once"
+  1
+} += 5
+assert {side-effect-once == arr 1 7 3}
+
+id numbers[1]

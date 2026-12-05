@@ -106,6 +106,75 @@ static void check_assignment_tree(
   clean_expressions(interpreter);
 }
 
+// An explicit indexed `do` must remain a single expression. For compound
+// writes the index is the `(do …)` child of `(with-context INDEX SETTER)`;
+// for reads and plain writes it is the getter/setter’s index child.
+static void check_index_do_tree(
+  Interpreter *interpreter,
+  const char *source,
+  const char *operation,
+  bool compound
+) {
+  char error[ERR_MSG_SIZE] = {'\0'};
+  bool success = parse_confetti_source(
+    interpreter,
+    source,
+    strlen(source),
+    &error
+  );
+  if (!success) fprintf(stderr, "Parse failed: %s\n", error);
+  assert(success);
+
+  const Expression *root = &interpreter->storage.expressions[0];
+  assert(root->kind == EXPR_LIST);
+  uint32_t call = 0;
+  uint32_t index_expression = EXPR_NONE;
+  if (compound) {
+    uint32_t head = root->first_child;
+    assert(strcmp(expression_name(interpreter, head), "with-context") == 0);
+    index_expression = next_child(interpreter, head);
+    call = next_child(interpreter, index_expression);
+    assert(call != EXPR_NONE);
+    assert(next_child(interpreter, call) == EXPR_NONE);
+  }
+  const Expression *operation_expression = &interpreter->storage.expressions[call];
+  uint32_t head = operation_expression->first_child;
+  assert(strcmp(expression_name(interpreter, head), operation) == 0);
+  uint32_t target = next_child(interpreter, head);
+  assert(target != EXPR_NONE);
+  uint32_t setter_index = next_child(interpreter, target);
+  assert(setter_index != EXPR_NONE);
+  if (!compound) index_expression = setter_index;
+
+  const Expression *sequence = &interpreter->storage.expressions[index_expression];
+  assert(sequence->kind == EXPR_LIST);
+  uint32_t do_name = sequence->first_child;
+  assert(strcmp(expression_name(interpreter, do_name), "do") == 0);
+  uint32_t first_value = next_child(interpreter, do_name);
+  assert(first_value != EXPR_NONE);
+  uint32_t second_value = next_child(interpreter, first_value);
+  assert(second_value != EXPR_NONE);
+  assert(next_child(interpreter, second_value) == EXPR_NONE);
+  if (compound) {
+    assert(next_child(interpreter, index_expression) == call);
+  } else if (strcmp(operation, "arr-set") == 0) {
+    uint32_t rhs = next_child(interpreter, index_expression);
+    assert(rhs != EXPR_NONE);
+    assert(next_child(interpreter, rhs) == EXPR_NONE);
+  } else {
+    assert(next_child(interpreter, index_expression) == EXPR_NONE);
+  }
+
+  if (compound) {
+    assert(interpreter->storage.expressions[setter_index].kind == EXPR_LIST);
+    uint32_t getter_context = interpreter->storage.expressions[setter_index].first_child;
+    assert(strcmp(expression_name(interpreter, getter_context), "get-context") == 0);
+    assert(next_child(interpreter, getter_context) == EXPR_NONE);
+  }
+
+  clean_expressions(interpreter);
+}
+
 static void check_program(
   Interpreter *interpreter,
   const char *source,
@@ -335,6 +404,88 @@ int main(void) {
     "assert {calls == 1}\n"
     "id foo[0]\n",
     0
+  );
+
+  check_index_do_tree(
+    &interpreter,
+    "foo[] do {1; 2} += 3\n",
+    "arr-set",
+    true
+  );
+  check_index_do_tree(
+    &interpreter,
+    "$foo[] do {1; 2} *= 3\n",
+    "str-set",
+    true
+  );
+  check_index_do_tree(
+    &interpreter,
+    "foo[] do {1; 2} = 3\n",
+    "arr-set",
+    false
+  );
+  check_index_do_tree(
+    &interpreter,
+    "foo[] do {1; 2}\n",
+    "arr-get",
+    false
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "var \"foo\" {arr 10 20 30}\n"
+    "foo[] do {calls += 1; 1} += 7\n"
+    "assert {calls == 1}\n"
+    "id foo[1]\n",
+    27
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "var \"foo\" {arr 10 20 30}\n"
+    "var \"value\" {foo[] do {calls += 1; 1} *= 2}\n"
+    "assert {calls == 1}\n"
+    "assert {value == 40}\n"
+    "id foo[1]\n",
+    40
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "var \"foo\" {arr 10 20 30}\n"
+    "macro \"modify\" args target {target[] do {calls += 1; 1} += 5}\n"
+    "expand-macro \"modify\" foo\n"
+    "assert {calls == 1}\n"
+    "id foo[1]\n",
+    25
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "var \"foo\" {arr 10 20 30}\n"
+    "foo[] do {calls += 1; 1} = 9\n"
+    "assert {calls == 1}\n"
+    "id foo[1]\n",
+    9
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "str-new \"foo\" 3\n"
+    "$foo[1] = 65\n"
+    "$foo[] do {calls += 1; 1} += 2\n"
+    "assert {calls == 1}\n"
+    "id $foo[1]\n",
+    67
+  );
+  check_program(
+    &interpreter,
+    "var \"calls\" 0\n"
+    "var \"foo\" {arr 10 20 30}\n"
+    "var \"value\" {foo[] do {calls += 1; 1}}\n"
+    "assert {calls == 1}\n"
+    "id value\n",
+    20
   );
 
   check_failure(&interpreter, "foo +=\n", "Assignment is missing a value");

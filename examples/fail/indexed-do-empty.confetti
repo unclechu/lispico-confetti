@@ -1,0 +1,2 @@
+var "numbers" {arr 10 20 30}
+numbers[] do {} += 5

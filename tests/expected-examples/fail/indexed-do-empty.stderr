@@ -1,0 +1,4 @@
+[FAIL] Evaluation failed: examples/fail/indexed-do-empty.confetti:2:1: (arr-get) expects a u32 index
+1 | var "numbers" {arr 10 20 30}
+2 | numbers[] do {} += 5
+  | ↑

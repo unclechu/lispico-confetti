@@ -1221,6 +1221,19 @@ static bool translate_compound_assignment_value(
   return true;
 }
 
+// An explicit `foo[] do { … }` index is a sequence expression. Without
+// `do`, `foo[] { … }` remains a grouping block with exactly one expression.
+static bool has_index_do_block(
+  const ConfettiTranslator *translator,
+  const conf_directive *directive
+) {
+  return (
+    conf_get_argument_count(directive) == 2 &&
+    is_bare_argument(translator, conf_get_argument(directive, 1), "do") &&
+    has_directive_block(translator, directive)
+  );
+}
+
 // Translate the index as a single expression. A computed index comes from
 // the native block, while a bracket index is a bare number or name.
 static bool translate_index_value(
@@ -1229,8 +1242,11 @@ static bool translate_index_value(
   const conf_directive *index_block,
   uint32_t *index
 ) {
-  if (index_block != NULL)
+  if (index_block != NULL) {
+    if (has_index_do_block(translator, index_block))
+      return translate_sequence_block(translator, index_block, index);
     return translate_single_block(translator, index_block, index);
+  }
 
   return translate_bare_atom(
     translator,
@@ -1376,8 +1392,9 @@ static bool translate_indexed_operation_impl(
   return true;
 }
 
-// Lower `foo[n]`, `$foo[n]`, `foo[] {EXPR}`, or their assignment forms to
-// arr-get/arr-set or str-get/str-set with a macro-substitutable target name.
+// Lower `foo[n]`, `$foo[n]`, `foo[] {EXPR}`, `foo[] do { … }`, or their
+// assignment forms to arr-get/arr-set or str-get/str-set with a
+// macro-substitutable target name.
 static bool translate_indexed_operation(
   ConfettiTranslator *translator,
   const IndexedArgument *target,
@@ -2467,13 +2484,15 @@ static bool translate_sequence_item_one(
   }
 
   // A computed-index assignment is two adjacent native Confetti directives:
-  // `foo[] {i * 2} = 42` or `foo[] {i * 2} = {x + 1}`.
+  // `foo[] {i * 2} = 42` or `foo[] do { … } += 5`.
   // The first directive owns the index block; the second supplies the value.
   IndexedArgument indexed = {0};
+  long indexed_argc = conf_get_argument_count(directive);
   if (
     parse_indexed_argument(translator, first, &indexed) &&
     indexed.block_index &&
     has_directive_block(translator, directive) &&
+    (indexed_argc == 1 || has_index_do_block(translator, directive)) &&
     next != NULL &&
     is_assignment_operator(translator, conf_get_argument(next, 0))
   ) {
@@ -2631,8 +2650,8 @@ static bool translate_directive(
   }
 
   // An indexed argument by itself is an expression, not a function call.
-  // A computed [] index takes exactly one nested Confetti expression.
-  if (count == 1 && has_index) {
+  // A computed [] index uses one grouping expression or an explicit `do`.
+  if (has_index && (count == 1 || has_index_do_block(translator, directive))) {
     return translate_indexed_operation(
       translator,
       &indexed,

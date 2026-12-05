@@ -573,12 +573,15 @@ assignments inside single-expression blocks.
 
 An index written inside brackets is one bare numeric literal or variable
 reference. Use **empty brackets and a trailing native Confetti block** for a
-computed index; the block must contain exactly one logical expression:
+computed index. A plain `{ … }` index block must contain exactly one logical
+expression, while an explicit `do { … }` index block accepts a sequence of
+expressions, with the last result used as the index:
 
 ```confetti
 numbers[] {i * 2}
 numbers[] {i * 2} = 42
 numbers[] {i * 2} = {i + 1}
+numbers[] do {println "Indexing"; id i} += 5
 
 $text[] {i * 2}
 $text[] {i * 2} = str-char "A"
@@ -587,6 +590,12 @@ $text[] {i * 2} = {str-char "A" + 1}
 
 The second line becomes `(arr-set "numbers" (* i 2) 42)`; the last line
 becomes `(str-set "text" (* i 2) (+ (str-char "A") 1))`.
+The explicit `do` in the fourth line introduces a **real Lispico `(do)` scope**,
+not an implicit scope. Its result is the index. Compound assignments bind
+that result using `(with-context)`, so even a multi-statement index is evaluated
+exactly once. This works for arrays and strings, plain and compound assignment,
+reads, and macro-expanded targets, including in single-expression blocks. See
+[`examples/indexed-do.confetti`](examples/indexed-do.confetti).
 Confetti represents `numbers[] {i * 2} = 42` as **two adjacent directives**:
 the first carries the index block, and the second begins with `=` and supplies
 the value. The translator combines them, similarly to its existing operator
@@ -598,6 +607,7 @@ Indexed reads are valid wherever a normal value is accepted:
 assert {numbers[i] == 42}
 assert {numbers[] {i * 2} == 42}
 assert {$text[i] == str-char "A"}
+var "current" {numbers[] do {id i}}
 ```
 
 `$text[i]` returns a `u32` **byte**, not a one-character string, matching
