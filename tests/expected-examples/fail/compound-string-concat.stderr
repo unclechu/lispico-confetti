@@ -1,0 +1,5 @@
+[FAIL] Evaluation failed: examples/fail/compound-string-concat.confetti:3:6: (+) expects numeric values (u32, i32, or f32)
+1 | # `+=` is numeric addition, not string concatenation.
+2 | var "text" "ab"
+3 | text += "cd"
+  |      ↑

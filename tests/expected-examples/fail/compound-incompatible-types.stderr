@@ -1,0 +1,4 @@
+[FAIL] Evaluation failed: examples/fail/compound-incompatible-types.confetti:2:8: (+) expects all arguments to be of the same type
+1 | var "number" 10
+2 | number += -1
+  |        ↑

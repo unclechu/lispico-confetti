@@ -1,0 +1,4 @@
+[FAIL] Parsing failed: examples/fail/compound-mixed-operators.confetti:2:1: Expected a function name at operand start
+1 | var "number" 10
+2 | number += 1 + 2
+  | ↑

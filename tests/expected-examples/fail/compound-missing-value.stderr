@@ -1,0 +1,4 @@
+[FAIL] Parsing failed: examples/fail/compound-missing-value.confetti:2:1: Assignment is missing a value
+1 | var "foo" 10
+2 | foo +=
+  | ↑

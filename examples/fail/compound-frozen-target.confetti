@@ -1,0 +1,3 @@
+var "number" 10
+freeze "number"
+number += 1

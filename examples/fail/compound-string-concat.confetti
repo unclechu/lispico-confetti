@@ -1,0 +1,3 @@
+# `+=` is numeric addition, not string concatenation.
+var "text" "ab"
+text += "cd"

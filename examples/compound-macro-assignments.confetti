@@ -1,0 +1,49 @@
+# Both variable names and indexed targets must remain substitutable AST nodes.
+var "counter" 10
+arr-new "values" u32 5
+str-new "buffer" 5
+var "index" 1
+values[index] = 20
+$buffer[index] = 65
+
+macro "modify" args target array-name string-name i amount {
+  target += amount
+  array-name[i] += amount
+  $string-name[i] += amount
+}
+expand-macro "modify" counter values buffer index 2
+assert {counter == 12}
+assert {values[1] == 22}
+assert {$buffer[1] == 67}
+
+# Computed index blocks are also preserved through macro substitution.
+macro "modify-computed" args array-name string-name i amount {
+  array-name[] {i + 1} += amount
+  $string-name[] {i + 1} += amount
+}
+values[2] = 7
+$buffer[2] = 70
+expand-macro "modify-computed" values buffer index 3
+assert {values[2] == 10}
+assert {$buffer[2] == 73}
+
+# Compound updates can be passed through another macro.
+macro "increase" args target amount {target += amount}
+macro "forward" args target amount {expand-macro "increase" target amount}
+expand-macro "forward" counter 8
+assert {counter == 20}
+
+# Generated macros keep the substituted name as a target, not a string value.
+macro "generate" args target {
+  macro "double-target" args {target *= 2}
+}
+expand-macro "generate" counter
+expand-macro "double-target"
+assert {counter == 40}
+
+# The RHS can be an expression produced by another macro.
+macro "amount" args {1 + 2}
+counter += {expand-macro "amount"}
+assert {counter == 43}
+
+id counter

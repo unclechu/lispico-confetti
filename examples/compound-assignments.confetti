@@ -1,0 +1,80 @@
+# Compound assignments lower to ordinary set calls using the current value.
+var "number" 10
+number += 5
+assert {number == 15}
+number += {1 + 2}
+assert {number == 18}
+number -= 4
+assert {number == 14}
+number *= 3
+assert {number == 42}
+number /= 2
+assert {number == 21}
+number %= 8
+assert {number == 5}
+number **= 3
+assert {number == 125}
+
+# Parenthesization is explicit; there is no implicit operator precedence.
+number += {2 * 3}
+assert {number == 131}
+
+# Signed arithmetic and floating point use Lispico’s existing type rules.
+var "signed" -9
+signed += -3
+assert {signed == -12}
+signed /= -3
+assert {signed == {type i32 4}}
+signed %= -3
+assert {signed == {type i32 1}}
+var "floating" 7.5
+floating /= 2.5
+assert {floating == 3.0}
+floating **= 2.0
+assert {floating == 9.0}
+
+# Logical compound assignments retain (and)/(or) short-circuit behavior.
+var "flag" false
+var "effects" 0
+flag &&= {do {effects += 1; id true}}
+assert {effects == 0}
+assert {flag == false}
+flag ||= {do {effects += 1; id true}}
+assert {flag == true}
+assert {effects == 1}
+flag ||= {do {effects += 1; id false}}
+assert {flag == true}
+assert {effects == 1}
+flag &&= {do {effects += 1; id false}}
+assert {flag == false}
+assert {effects == 2}
+
+# Array elements are read with arr-get, then written with arr-set.
+arr-new "numbers" u32 4
+numbers[1] = 10
+numbers[1] += 5
+numbers[1] *= 3
+numbers[1] %= 7
+assert {numbers[1] == 3}
+var "idx" 1
+numbers[idx] **= 3
+assert {numbers[idx] == 27}
+numbers[] {idx + 1} = 20
+numbers[] {idx + 1} += {1 + 2}
+assert {numbers[2] == 23}
+numbers[] {idx + 1} /= {str-size "ab"}
+assert {numbers[2] == 11}
+
+# Indexed strings store u32 bytes, not entire strings.
+str-new "text" 4
+$text[0] = 65
+$text[0] += 1
+assert {$text[0] == 66}
+$text[idx] = 70
+$text[idx] -= 2
+assert {$text[idx] == 68}
+$text[] {idx + 1} = 3
+$text[] {idx + 1} **= 3
+assert {$text[2] == 27}
+
+id number

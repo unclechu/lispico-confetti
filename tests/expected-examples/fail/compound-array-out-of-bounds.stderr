@@ -1,0 +1,4 @@
+[FAIL] Evaluation failed: examples/fail/compound-array-out-of-bounds.confetti:2:1: (arr-get) array index is out of bounds
+1 | arr-new "numbers" u32 2
+2 | numbers[2] += 1
+  | ↑

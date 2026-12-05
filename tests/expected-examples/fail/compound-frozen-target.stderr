@@ -1,0 +1,5 @@
+[FAIL] Evaluation failed: examples/fail/compound-frozen-target.confetti:3:1: (set) symbol “number” is frozen
+1 | var "number" 10
+2 | freeze "number"
+3 | number += 1
+  | ↑

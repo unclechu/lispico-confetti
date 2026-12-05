@@ -1148,6 +1148,31 @@ static bool new_quoted_target(
   return true;
 }
 
+// Compound assignments use the same Lispico functions as ordinary operators.
+// A plain `=` has no arithmetic operation and is handled separately.
+static const char* compound_assignment_function(const char *operator_name) {
+  if (operator_name == NULL) return NULL;
+  if (strcmp(operator_name, "+=") == 0) return "+";
+  if (strcmp(operator_name, "-=") == 0) return "-";
+  if (strcmp(operator_name, "*=") == 0) return "*";
+  if (strcmp(operator_name, "/=") == 0) return "/";
+  if (strcmp(operator_name, "%=") == 0) return "mod";
+  if (strcmp(operator_name, "**=") == 0) return "pow";
+  if (strcmp(operator_name, "&&=") == 0) return "and";
+  if (strcmp(operator_name, "||=") == 0) return "or";
+  return NULL;
+}
+
+static bool is_assignment_operator(
+  const ConfettiTranslator *translator,
+  const conf_argument *argument
+) {
+  if (is_bare_argument(translator, argument, "=")) return true;
+  if (argument == NULL || argument->value == NULL) return false;
+  if (!is_bare_argument(translator, argument, argument->value)) return false;
+  return compound_assignment_function(argument->value) != NULL;
+}
+
 // Interpret the right-hand side as one expression. A bare atom is a value,
 // several inline arguments form a function call, and a native block supplies
 // one full expression. This also handles `= str-char "A"` and `= {x + 1}`.
@@ -1166,6 +1191,34 @@ static bool translate_assignment_rhs(
     return false;
   }
   return translate_infix_argument_span(translator, directive, first, count, has_block, index);
+}
+
+// A compound assignment computes an updated value from the old value and
+// one right-hand expression, then lets the surrounding (set/arr-set/str-set)
+// store it. The original source operators themselves never reach Lispico.
+static bool translate_compound_assignment_value(
+  ConfettiTranslator *translator,
+  const conf_directive *assignment,
+  long value_start,
+  const char *function,
+  size_t operator_offset,
+  uint32_t previous_value,
+  uint32_t *index
+) {
+  if (!new_translation_expression(
+    translator,
+    EXPR_LIST,
+    operator_offset,
+    index
+  )) return false;
+  uint32_t previous = EXPR_NONE;
+  uint32_t child = EXPR_NONE;
+  if (!new_name(translator, function, operator_offset, &child)) return false;
+  append_child(translator, *index, &previous, child);
+  append_child(translator, *index, &previous, previous_value);
+  if (!translate_assignment_rhs(translator, assignment, value_start, &child)) return false;
+  append_child(translator, *index, &previous, child);
+  return true;
 }
 
 // Lower foo[n], $foo[n], foo[] {EXPR}, or their assignment forms to
@@ -1228,9 +1281,38 @@ static bool translate_indexed_operation(
   append_child(translator, *index, &previous, child);
 
   if (assignment != NULL) {
-    if (
-      !translate_assignment_rhs(translator, assignment, assignment_value_start, &child)
-    ) return false;
+    const conf_argument *operator_argument = conf_get_argument(
+      assignment,
+      assignment_value_start - 1
+    );
+    const char *function = compound_assignment_function(operator_argument->value);
+    if (function != NULL) {
+      uint32_t old_value = EXPR_NONE;
+      if (!translate_indexed_operation(
+        translator,
+        target,
+        index_block,
+        NULL,
+        0,
+        &old_value
+      )) return false;
+      if (!translate_compound_assignment_value(
+        translator,
+        assignment,
+        assignment_value_start,
+        function,
+        argument_offset(operator_argument),
+        old_value,
+        &child
+      )) return false;
+    } else {
+      if (!translate_assignment_rhs(
+        translator,
+        assignment,
+        assignment_value_start,
+        &child
+      )) return false;
+    }
     append_child(translator, *index, &previous, child);
   }
   return true;
@@ -1271,7 +1353,23 @@ static bool translate_scalar_assignment(
   ) return false;
   append_child(translator, *index, &previous, child);
 
-  if (!translate_assignment_rhs(translator, directive, 2, &child)) return false;
+  const conf_argument *operator_argument = conf_get_argument(directive, 1);
+  const char *function = compound_assignment_function(operator_argument->value);
+  if (function != NULL) {
+    uint32_t old_value = EXPR_NONE;
+    if (!new_name(translator, name->value, name->lexeme_offset, &old_value)) return false;
+    if (!translate_compound_assignment_value(
+      translator,
+      directive,
+      2,
+      function,
+      argument_offset(operator_argument),
+      old_value,
+      &child
+    )) return false;
+  } else {
+    if (!translate_assignment_rhs(translator, directive, 2, &child)) return false;
+  }
   append_child(translator, *index, &previous, child);
   return true;
 }
@@ -2298,7 +2396,7 @@ static bool translate_sequence_item_one(
     indexed.block_index &&
     has_directive_block(translator, directive) &&
     next != NULL &&
-    is_bare_argument(translator, conf_get_argument(next, 0), "=")
+    is_assignment_operator(translator, conf_get_argument(next, 0))
   ) {
     if (!translate_indexed_operation(translator, &indexed, directive, next, 1, index)) return false;
     *position += 2;
@@ -2445,7 +2543,7 @@ static bool translate_directive(
 
   // Assignment has its own translation path: the left-hand name must become
   // a literal string after substitution; indexed targets select arr-set/str-set.
-  if (count >= 2 && is_bare_argument(translator, conf_get_argument(directive, 1), "=")) {
+  if (count >= 2 && is_assignment_operator(translator, conf_get_argument(directive, 1))) {
     if (has_index) {
       return translate_indexed_operation(translator, &indexed, NULL, directive, 2, index);
     } else {

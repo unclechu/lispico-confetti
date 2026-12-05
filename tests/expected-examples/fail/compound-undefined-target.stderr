@@ -1,0 +1,3 @@
+[FAIL] Evaluation failed: examples/fail/compound-undefined-target.confetti:1:1: Undefined variable
+1 | missing += 1
+  | ↑

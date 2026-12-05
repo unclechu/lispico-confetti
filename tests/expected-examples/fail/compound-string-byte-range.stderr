@@ -1,0 +1,5 @@
+[FAIL] Evaluation failed: examples/fail/compound-string-byte-range.confetti:3:1: (str-set) byte must be between 0 and 255
+1 | str-new "text" 1
+2 | $text[0] = 255
+3 | $text[0] += 1
+  | ↑

@@ -1,0 +1,2 @@
+arr-new "numbers" u32 3
+numbers[1] **=

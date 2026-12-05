@@ -1,0 +1,4 @@
+[FAIL] Parsing failed: examples/fail/compound-quoted-target.confetti:2:1: Assignment expects a bare symbol name
+1 | var "foo" 10
+2 | "foo" += 1
+  | ↑

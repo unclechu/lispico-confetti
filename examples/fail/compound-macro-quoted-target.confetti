@@ -1,0 +1,3 @@
+var "number" 10
+macro "modify" args target {target += 1}
+expand-macro "modify" "number"

@@ -492,6 +492,57 @@ numbers[i] = 42
 $text[i] = str-char "A"
 ```
 
+The following **compound assignment** operators also work with scalar
+variables, array elements, and indexed string bytes:
+
+| Confetti | Lispico operation |
+| ---      | ---               |
+| `+=`     | `+`               |
+| `-=`     | `-`               |
+| `*=`     | `*`               |
+| `/=`     | `/`               |
+| `%=`     | `mod`             |
+| `**=`    | `pow`             |
+| `&&=`    | `and`             |
+| `\|\|=`  | `or`              |
+
+For example:
+
+```confetti
+var "number" 10
+number += 2
+number *= {1 + 2}
+number %= 7
+
+arr-new "numbers" u32 3
+numbers[1] = 15
+numbers[1] += 5
+
+str-new "text" 3
+$text[0] = 65
+$text[0] += 1
+```
+
+`number += 2` lowers to `(set "number" (+ number 2))`.
+`numbers[1] += 5` lowers to
+`(arr-set "numbers" 1 (+ (arr-get "numbers" 1) 5))`, and `$text[0] += 1`
+uses `str-set`/`str-get` equivalently. The arithmetic operation is always
+binary for `%=` and `**=`, even though the ordinary `+`, `-`, `*`, and `/`
+functions can be variadic. `&&=` and `||=` retain Lispico’s short-circuit
+`(and)` and `(or)` behavior; their right-hand side is not evaluated when it
+is unnecessary.
+
+These forms preserve existing strict numeric types, bounds, mutability, and
+assignment rules. In particular, `+=` does **not** concatenate whole strings
+or append arrays: it applies numeric `(+)`. Indexed strings operate on `u32`
+bytes and must remain in the byte range `0..255` after modification.
+
+The indexed compound form is a syntax expansion into an indexed read and an
+indexed write, so **a computed index expression is evaluated twice** (once
+for the write target and again for the read). Use a previously computed index
+variable when evaluating it more than once would have side effects. This is
+different from C/Python compound assignment with effectful indexed targets.
+
 An index written inside brackets is one bare numeric literal or variable
 reference. Use **empty brackets and a trailing native Confetti block** for a
 computed index; the block must contain exactly one logical expression:
@@ -529,8 +580,9 @@ To compute an assignment’s right-hand side, use `{ … }` grouping, for exampl
 `i = {1 + 2}`. Mixed ungrouped operators have no implicit precedence.
 
 Inside a macro, scalar and indexed targets are substituted as **bare name
-expressions** before being converted to string literals. This applies equally
-to reads, writes, numeric indices, name indices and computed-index blocks:
+expressions** before being converted to string literals. Compound assignments
+follow these same rules. This applies equally to reads, writes, numeric
+indices, name indices and computed-index blocks:
 
 ```confetti
 macro "assign" args target value {target = value}
@@ -557,7 +609,11 @@ calls such as `set "number" 42` still accept string arguments, and explicit
 string literals in macro templates are never substituted. The private
 quotation wrapper does not consume any runtime expression slots. See
 [`examples/macro-assignments.confetti`](examples/macro-assignments.confetti)
-for all supported target/index combinations.
+for all supported target/index combinations and
+[`examples/compound-macro-assignments.confetti`](examples/compound-macro-assignments.confetti)
+for compound modifications of macro-supplied variables, arrays and strings.
+The other operations are exercised in
+[`examples/compound-assignments.confetti`](examples/compound-assignments.confetti).
 
 ### Native argument blocks and infix operators
 
