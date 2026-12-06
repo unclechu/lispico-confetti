@@ -311,12 +311,13 @@ source registry. Existing parser entry points remain available.
 ### **TODO** — Parse-time metaprogramming syntax (not implemented)
 
 This section documents the planned Confetti notation for Lispico’s **TODO**
-`macro-if`, `seq`, `macro-stringify`, `arg-type-is`, `arg-type-is-not`,
-`is-defined`, `is-not-defined`, and `error`. These are **not yet accepted by
-the translator**. See Lispico’s parse-time extensions design for the shared
-AST semantics: all expansion happens during parsing, never at runtime.
-Existing `macro`, `expand-macro`, `when-defined`, and `when-not-defined`
-continue to work as documented above.
+`macro-if`, `seq`, `macro-stringify`, `macro-show`, `macro-type`, strict
+literal comparisons, `arg-type-is`, `arg-type-is-not`, `is-defined`,
+`is-not-defined`, and variadic `error`. They are **not yet accepted by the
+translator**. See Lispico’s parse-time extensions design for the shared
+expression-tree semantics. All transformations happen during parsing, never
+by evaluating Lispico runtime functions. Existing `macro`, `expand-macro`,
+`when-defined`, and `when-not-defined` retain their current behavior.
 
 #### **TODO** — `macro-if` and explicit branch styles
 
@@ -335,14 +336,15 @@ implementation**, inside macros, and inside other selected parse-time
 conditions. It uses the same presence-only definitions as `-D`, `define`,
 `when-defined`, and `when-not-defined`. Only the selected branch is translated
 and expanded; the other branch has no parse-time or runtime effects beyond
-Confetti’s obligatory structural parsing.
+Confetti’s obligatory structural parsing. Existing conditional directives
+remain available as shorter alternatives.
 
 | Branch syntax      | Planned translation and behavior                                  |
 | ---                | ---                                                               |
 | `then {EXPR}`      | One source expression, without a new scope.                       |
 | `seq {EXPR…}`      | `(seq EXPR…)`: splice zero or more sibling expressions, no scope. |
 | `do {EXPR…}`       | `(do EXPR…)`: emit one explicitly scoped runtime expression.      |
-| `else {EXPR}`      | One expression, without a new scope.                              |
+| `else {EXPR}`      | One source expression without a new scope.                        |
 | `else seq {EXPR…}` | Splice zero or more expressions, without a scope.                 |
 | `else do {EXPR…}`  | One explicit runtime `(do)` expression.                           |
 | `else macro-if …`  | Continue with another lazy parse-time conditional.                |
@@ -350,8 +352,8 @@ Confetti’s obligatory structural parsing.
 `then { … }` (or plain `else { … }`) requires exactly **one source
 expression**, whereas `seq { … }` accepts any number. The parser **must not**
 impose a second one-expression restriction *after* parse-time expansion: that
-single source expression may itself emit zero, one, or multiple expressions.
-`seq` expands inside any surrounding argument list, just as `(include)` and
+single expression may itself emit zero, one, or multiple expressions. `seq`
+expands inside **any** surrounding argument list, just as `(include)` and
 `expand-macro` already do. The generated list is not inspected for runtime
 call arity while the parser performs macro expansion.
 
@@ -374,36 +376,36 @@ macro "choose" args value {
 # Expands to Lispico: (+ 1 4)
 ```
 
-A `seq` in a selected branch is not an implicit `do`; `do` is reserved for
-cases where the author deliberately wants one scoped runtime expression.
+A selected `seq` is not an implicit `do`; `do` is reserved for cases where
+the author deliberately wants one scoped runtime expression.
 
-#### **TODO** — Nested, short-circuit conditions
+#### **TODO** — Nested, short-circuit conditions and strict comparisons
 
-Condition expressions use Confetti’s existing nested `{ … }` expression
-syntax, infix handling, and prefix calls, but the **Lispico parser** evaluates
-only a restricted set of parse-time operations. Both `&&` and `||` translate
-to `(and)` and `(or)` and short-circuit. Mixing infix operator kinds in one
-unparenthesized expression remains disallowed; nested `{ … }` blocks are
-supported to express combinations. The translation-only `id` helper may
-make a nested block a single operand; **no Lispico `(id)` node remains**.
+Conditions reuse the existing Confetti expression grammar: nested `{ … }`
+blocks, ordinary infix handling, and prefix function calls. Mixing different
+infix operators in one ungrouped expression remains disallowed. `id` can be
+used to make a nested block a single operand; **no Lispico `(id)` function or
+AST node remains** after translation. `&&` translates to `(and)` and `||`
+translates to `(or)`; prefix `&& a b`, `and a b`, `|| a b`, and `or a b`
+remain accepted wherever the normal translator accepts them.
 
 ```confetti
 macro "select" args arg1 arg2 {
   macro-if {
-    id {arg-type-is arg1 u32 || arg-type-is arg1 i32}
+    id { arg-type-is arg1 u32 || arg-type-is arg1 i32 }
     && arg-type-is arg2 s
   } seq {
     foo
     bar
-  } else macro-if {arg-type-is-not arg1 number} then {
-    error "Expected a numeric literal"
+  } else macro-if { arg-type-is-not arg1 number } then {
+    error "Expected numeric literal, got " { macro-show arg1 }
   } else {
     baz
   }
 }
 ```
 
-The condition translates **without `id`** to the Lispico expression:
+The first condition translates **without `id`** to Lispico:
 
 ```lisp
 (and
@@ -413,62 +415,171 @@ The condition translates **without `id`** to the Lispico expression:
   (arg-type-is arg2 s))
 ```
 
-Prefix spellings such as `&& a b`, `and a b`, `|| a b`, and `or a b` are
-also valid where the translator’s ordinary prefix-call rules permit them.
-The parse-time evaluator recognizes **only** `arg-type-is`,
-`arg-type-is-not`, `is-defined`, `is-not-defined`, `and`, and `or`.
-Unsupported runtime functions are rejected rather than evaluated. `arg-type-is`
-and `arg-type-is-not` require an active macro argument binding; definition
-predicates work outside macros. Invalid predicates in short-circuited
-branches are not evaluated. Type identifiers are `name`, `s`, `u32`, `i32`,
-`f32`, and `number` (any of the three numeric literal types). All tests
-inspect *source syntax*, not runtime values.
+The Lispico parser evaluates **only known parse-time operations**. The
+condition operations are `arg-type-is`, `arg-type-is-not`, `is-defined`,
+`is-not-defined`, `and`, `or`, `==`, `!=`, `<`, `<=`, `>`, `>=`,
+`macro-stringify`, `macro-show`, and `macro-type`. Unsupported runtime
+functions, arbitrary runtime arithmetic, and variable lookups are rejected
+rather than evaluated. `and`/`or` are lazy and short-circuit, including
+nested groups. A predicate or conversion in a skipped operand is not
+executed.
 
-#### **TODO** — `macro-stringify`, `error`, and `seq` declarations
+`arg-type-is`/`arg-type-is-not` examine the original syntax of an **active
+bound macro argument**, not the runtime type of a variable. They fail outside
+that context. Definition predicates work **outside macros**, including in
+included files. Supported type identifiers are `name`, `s`, `u32`, `i32`,
+`f32`, and `number` (any of the three numeric literal types).
 
-`macro-stringify ARG` will convert literal syntax into a string literal.
-It accepts an unquoted name, an existing string literal (unchanged), or a
-numeric literal while preserving the number’s **exact original source text**,
-including underscores, sign, decimal point, and exponent notation. An
-arbitrary expression is not accepted. The result is a regular Lispico string
-literal, not a runtime conversion:
+All six comparison operators are **type-strict**, just like the Lispico
+runtime operators. For numeric literals, comparisons require two operands
+of the **same** `u32`, `i32`, or `f32` type. Comparing `123` with `123.0`
+causes a parse-time failure, not a false result and not an implicit cast.
+String literals compare their actual bytes using the evaluator’s
+`memcmp()`-then-length logic, including embedded `\0` bytes. A number
+versus string, or any other incompatible type combination, also fails during
+parsing **if reached**.
+
+Inside `macro-if` conditions, bare operands such as `left` and `right`
+are **references to declared macro parameters**, not standalone unquoted name
+literals. The parser resolves each reference to the supplied argument syntax
+before comparison. Two bound parameters may be compared directly whenever
+their resolved literal types match, including two supplied `name` arguments:
+`==` and `!=` compare the latter by exact name spelling. An unbound parameter
+is a parse-time error; it is not an implicit runtime variable reference.
+
+Ordering a supplied `name` is unsupported. To order names, or compare the
+text of a name against a string literal, use `macro-stringify`; diagnostics
+for unsupported name ordering should recommend it. For example:
+
+```confetti
+macro "check" args left right seq {
+  macro-if {
+    arg-type-is left name && arg-type-is right name
+  } then {
+    macro-if { left == right } then {
+      println "Same name"
+    }
+  }
+}
+
+macro "check-spelling" args value seq {
+  macro-if { macro-stringify value == "foo" } then {
+    println "Argument spells foo"
+  }
+}
+```
+
+Explicit conversions use **`macro-type`**, not runtime `type`:
+
+```confetti
+macro "compare" args left right seq {
+  macro-if { arg-type-is left u32 && arg-type-is right f32 } then {
+    macro-if { macro-type f32 left < right } then {
+      println "The first value is smaller"
+    }
+  }
+}
+```
+
+The conversion has exactly the runtime `(type)` conversion semantics,
+including bounds checks and numeric formatting; the comparison is then
+strict between two `f32` literal values. Unlike runtime `type`,
+`macro-type` works during parsing and never evaluates runtime expressions.
+
+#### **TODO** — `macro-stringify`, `macro-type`, and `macro-show`
+
+All three forms accept only literal syntax (including unquoted `name` where
+applicable), bound macro arguments that resolve to such literals, or results
+of other supported parse-time literal transformations. They **do not** execute
+runtime expressions such as `str "x"`, `+ 1 2`, or variable lookups.
+
+`macro-stringify ARG` converts a name, existing string, or numeric literal
+to a string literal. Numeric literals retain the **exact original source
+spelling**, including underscores, signs, and exponent notation:
 
 ```confetti
 macro "freeze-target" args target {
-  freeze {macro-stringify target}
+  freeze { macro-stringify target }
 }
 str-new "smth" 1
 expand-macro "freeze-target" smth
 # Expands to: (freeze "smth")
 
 macro "print-number-spelling" args value {
-  println {macro-stringify value}
+  println { macro-stringify value }
 }
 expand-macro "print-number-spelling" 1_000_000
 # Expands to: (println "1_000_000")
 ```
 
-Passing a numeric literal through nested macros retains its original literal
-type and spelling. Explicitly stringifying it before forwarding makes the
-receiving macro see type `s`. Stringifying `(str "foo")`, an arithmetic
-expression, or any other non-literal form is a parse-time failure.
-
-`error "MESSAGE"` causes an **immediate parsing failure**, not a runtime
-`fail`. It takes one literal string message (possibly obtained from a
-substituted literal macro argument). It can appear in selected `macro-if`,
-`when-defined`, or `when-not-defined` branches, including inside included
-files. Unselected branches do not trigger it:
+`macro-type TYPE VALUE` is an explicit **parse-time conversion**, supported
+**everywhere**, including outside macros and in included files. It produces
+a real typed literal in the resulting Lispico tree, not a runtime `(type)`
+call. Its conversions, range checks, numeric truncation, and string
+formatting match runtime `(type)`; names are not runtime variable references
+and cannot be converted by `macro-type`. For example:
 
 ```confetti
-when-defined "UNSUPPORTED" {
-  error "This configuration is unsupported"
+var "signed" { macro-type i32 123 }
+var "text" { macro-type s 1_000_000 }
+# The second initializer becomes "1000000", without underscores.
+
+macro-if { 123 == macro-type u32 123.0 } then {
+  println "Values match after explicit conversion"
 }
 ```
 
-A standalone `seq { … }` is likewise a general parse-time splice at its
-position in an expression list. `seq` is also an explicit alternative to the
-existing scope-free body of `when-defined`, `when-not-defined`, and `macro`
-declarations:
+`macro-show ARG` generates a **type-aware string literal**, using the
+inner `TYPE_…` representation associated with runtime `show` but **without
+`SYM_VARIABLE`**. For numeric source literals it preserves the source text;
+converted literals use their new type and canonical representation:
+
+| Argument                            | Resulting string content |
+| ---                                 | ---                      |
+| `123_000`                           | `TYPE_U32(123_000)`      |
+| `-1_000`                            | `TYPE_I32(-1_000)`       |
+| `1.25e+3`                           | `TYPE_F32(1.25e+3)`      |
+| `"foo"`                             | `TYPE_STRING("foo")`     |
+| `foo`                               | `TYPE_NAME(foo)`         |
+| `macro-type i32 123` (nested block) | `TYPE_I32(123)`          |
+
+A complex, non-literal expression passed to either `macro-stringify` or
+`macro-show` causes a parse-time failure. Nested macro forwarding preserves
+numeric literal types and original spellings until an explicit transformation
+changes them. After `macro-stringify`, the receiving macro sees an `s`
+literal; after `macro-type i32`, it sees a genuine `i32` literal.
+
+#### **TODO** — Variadic parse-time `error` and reusable `seq`
+
+`error STRING-EXPR…` requires **one or more** parse-time string expressions.
+Their contents are concatenated **without separators** into one immediate
+parsing diagnostic, rather than a runtime `fail`. Arguments may be literal
+strings, substituted string arguments, or supported parse-time operations
+such as `macro-stringify`, `macro-show`, and `macro-type s`. Non-string
+results and unsupported runtime calls cause parse-time errors:
+
+```confetti
+macro "require-u32" args value seq {
+  macro-if { arg-type-is-not value u32 } then {
+    error "Expected u32, received " { macro-show value } "."
+  }
+}
+
+expand-macro "require-u32" -1_000
+# Parse-time error: Expected u32, received TYPE_I32(-1_000).
+
+error "Expected at least " { macro-type s 100 } " elements."
+# Parse-time error: Expected at least 100 elements.
+```
+
+`error` may be reached at top level, in macros, in included files, and in
+selected `macro-if`, `when-defined`, or `when-not-defined` branches. An
+unselected `error` is never evaluated. Include and expansion traces remain
+available for diagnostics.
+
+A standalone `seq { … }` is a general parse-time splice at its position in
+an expression list. `seq` may also explicitly name the already scope-free
+body of `when-defined`, `when-not-defined`, and `macro` declarations:
 
 ```confetti
 when-defined "DEBUG" seq {
@@ -487,26 +598,29 @@ macro "scoped-log-twice" args value do {
 }
 ```
 
-The first macro expands to two sibling expressions. The second emits one
-ordinary `(do …)` expression; explicit `do` continues to mean a runtime
-scope. Existing plain `{ … }` macro and conditional bodies still splice
-sibling expressions with no implicit scope.
+The first macro emits two sibling expressions; the second emits one
+ordinary `(do …)` expression. Existing plain `{ … }` macro and conditional
+bodies retain their scope-free behavior, and no new implicit scope is added.
 
-#### **TODO** — Implementation and examples
+#### **TODO** — Implementation and regression coverage
 
 - [ ] Translate `macro-if` with nested condition blocks, `then`, `seq`,
-      `do`, `else`, and `else macro-if` continuations.
-- [ ] Add explicit `seq` for macros and existing conditional directives,
+      `do`, `else`, and `else macro-if` continuations, retaining Confetti’s
+      ordinary infix restrictions and erasing the `id` helper.
+- [ ] Add explicit `seq` to macros and existing conditional directives,
       without changing their scope-free default blocks.
-- [ ] Reuse existing expression translation for conditions, erase `id` as
-      usual, and pass the result to Lispico’s restricted parse-time evaluator.
+- [ ] Support strict `==`, `!=`, `<`, `<=`, `>`, `>=`, nested `and`/`or`,
+      argument-type and definition predicates, and lazy short-circuiting.
+- [ ] Translate `macro-stringify`, `macro-show`, and `macro-type` as
+      literal-only parse-time transformations, usable globally and inside
+      macro conditions; retain numeric spelling until conversion.
+- [ ] Support multi-part `error` messages from string literals and supported
+      parse-time string-producing transformations, with source diagnostics.
 - [ ] Allow syntax-level single-expression blocks to splice arbitrary
       expression counts **after** expansion, consistent with includes/macros.
-- [ ] Preserve exact numeric literal spellings through translation, macro
-      substitution, and forwarding for `macro-stringify`.
-- [ ] Add success and failure fixtures for all branch variants, literal
-      types, short-circuiting, nested grouping, included files, generated
-      macros, and selected/unselected `error` operations.
+- [ ] Add positive and negative fixtures for strict mismatches, converted
+      values, names versus strings, numeric lexemes, short-circuit behavior,
+      multi-part errors, includes, nested forwarding, and arbitrary splicing.
 
 ## Translation rules
 
