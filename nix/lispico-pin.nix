@@ -1,6 +1,6 @@
 let
-  commit = "286865328e5efecb3741d22d493198a102f30b54";
-  hash = "sha256:1vg5bvpj0plzqqavg2sblpf0q0cc2qjpqks19xv5h0ip5hv63445";
+  commit = "bc8a69ff7849332ba56a470809033a4beaa8279f";
+  hash = "sha256:1narznrx9kji8g2dv795pb39gv5srqb60c01a72b5vw5q5jxy0an";
 in
 builtins.fetchTarball {
   url = "https://github.com/unclechu/lispico/archive/${commit}.tar.gz";

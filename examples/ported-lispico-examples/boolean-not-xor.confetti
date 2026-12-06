@@ -1,0 +1,44 @@
+# Logical negation normalizes all numeric types to u32 0 or 1.
+assert { not 0 == true }
+assert { not 1 == false }
+assert { not 12 == false }
+assert { not -21 == false }
+assert { not { type i32 0 } == true }
+assert { not 0.0 == true }
+assert { not 0.5 == false }
+assert { not { not 21 } == true }
+assert { type-of { not 0.5 } == u32 }
+
+# XOR checks truth values, not the numerical values of the operands.
+assert { id { xor } == false }
+assert { xor 0 == false }
+assert { xor 12 == true }
+assert { xor 12 21 == false }
+assert { xor 12 0 == true }
+assert { xor -12 21 == false }
+assert { xor 0 0.0 { type i32 0 } == false }
+assert { xor true true false false == false }
+assert { xor true true true == true }
+assert { xor true false true false true == true }
+assert { xor 12 -21 0.5 0 == true }
+assert { type-of { xor 1 -2 0.5 } == u32 }
+assert { id { 12 != 21 } == true }
+assert { xor 12 21 == false }
+
+# Native dispatch also supports both functions.
+assert { call "not" 12 == false }
+assert { apply "not" { arr 0 } == true }
+assert { call "xor" 12 21 == false }
+assert { apply "xor" 12 { arr 0 0 5 } == false }
+assert { apply "xor" { arr 0 0 } == false }
+arr-new "empty-tail" u32 0
+assert { apply "xor" empty-tail == false }
+
+# All XOR operands are evaluated once, including those after a true value.
+var "counter" 0
+assert { xor { id true; counter += 1; id false } == false }
+assert { counter == 1 }
+
+# Nest freely with the short-circuiting Boolean special forms.
+assert { not false && xor true false }
+assert { id { false || not 1 } == false }

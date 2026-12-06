@@ -1,0 +1,13 @@
+# Every fragment is written directly, with no extra separators.
+print "alpha" "" "-" "beta"
+println { " "; type s 42; "!" }
+eprint "stderr" ":" "part"
+eprintln " " "two"
+
+# File writing uses the same concatenation rule, including for host streams.
+write-file "/dev/stdout" "via" "-" "file" "\\n"
+write-file "/dev/stderr" "other" "-" "stream" "\\n"
+
+# Empty fragments are valid, and a single string still works.
+println ""
+print "done"
