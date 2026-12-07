@@ -605,17 +605,17 @@ Macro functions resolve their operands during parsing and emit one literal
 when used directly, without `descend`. They can also be nested inside other
 restricted expressions.
 
-| Macro function                 | Meaning                               |
-| ---                            | ---                                   |
-| `macro-get KEY`                | Look up a name or string key.         |
-| `macro-is-defined KEY`         | Test whether a string key is defined. |
-| `macro-not-defined KEY`        | Test whether a string key is absent.  |
-| `macro-type TYPE VALUE`        | Convert a literal to a resolved type. |
-| `macro-type-is VALUE TYPE`     | Test the resolved literal type.       |
-| `macro-type-is-not VALUE TYPE` | Complement the type test.             |
-| `macro-stringify ARG`          | Convert literal syntax to a string.   |
-| `macro-show ARG`               | Render a literal with its type.       |
-| `macro-str STRING-EXPR…`       | Concatenate string expressions.       |
+| Macro function                 | Meaning                                |
+| ---                            | ---                                    |
+| `macro-get KEY`                | Look up a name or string key.          |
+| `macro-is-defined KEY`         | Test presence of a name or string key. |
+| `macro-not-defined KEY`        | Test absence of a name or string key.  |
+| `macro-type TYPE VALUE`        | Convert a literal to a resolved type.  |
+| `macro-type-is VALUE TYPE`     | Test the resolved literal type.        |
+| `macro-type-is-not VALUE TYPE` | Complement the type test.              |
+| `macro-stringify ARG`          | Convert literal syntax to a string.    |
+| `macro-show ARG`               | Render a literal with its type.        |
+| `macro-str STRING-EXPR…`       | Concatenate string expressions.        |
 
 `macro-assert` is a parse-time assertion, not a value-producing function.
 Structural directives (`include`, `instruction`, `macro`, `expand-macro`,
@@ -638,16 +638,19 @@ except for raw call syntax in type classification. Numeric zero is false
 and nonzero is true; empty `and` is true and empty `or` is false. A predicate
 or conversion in a skipped operand is not executed.
 
-Both definition predicates accept a dynamically resolved, nonempty string
-key without NUL bytes and test global definition presence, not the stored
-value or the presence of a macro parameter. The type predicates and
-`macro-type` resolve their type operands using ordinary encounter-order
-lookup. All predicates produce `u32` booleans.
+Both definition predicates accept a dynamically resolved name or string key,
+like `macro-get`. Keys must be nonempty and contain no NUL bytes. They test
+global definition presence, not the stored value or the presence of a macro
+parameter. The type predicates and `macro-type` resolve their type operands
+using ordinary encounter-order lookup. All predicates produce `u32` booleans.
 
 ```confetti
 define "FLAG" false
 2 + macro-is-defined {macro-str "FL" "AG"} # 3
 macro-not-defined "FLAG" # 0
+define "KEY" {macro-type name "FLAG"}
+macro-is-defined KEY # 1
+macro-not-defined {macro-type name "MISSING"} # 1
 define "TYPE" i32
 macro-type TYPE 42
 macro-type {macro-get "s"; 42} # "42"

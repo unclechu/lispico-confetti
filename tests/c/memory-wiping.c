@@ -581,6 +581,7 @@ int main(void) {
     {
       "define \"KEY\" {macro-str \"tr\" \"ue\"}; "
       "macro-assert {macro-is-defined KEY}; "
+      "macro-assert {macro-is-defined {macro-type name KEY}}; "
       "macro-type {macro-get {macro-str \"K\" \"EY\"}; 42}",
       "expects target type"
     },

@@ -1036,7 +1036,7 @@ int main(void) {
     check_program(&interpreter, "42", NULL, 42, 0, mapped);
   }
 
-  // Only the eight resulting literals survive the parse. No restricted
+  // Only the ten resulting literals survive the parse. No restricted
   // operation, wrapper, function name, or intermediate string reaches the AST.
   const char *descended_ast =
     "descend {and 1 2}\n"
@@ -1046,14 +1046,16 @@ int main(void) {
     "macro-type-is {1 < 2; id u32}\n"
     "macro-type-is-not 1 u32\n"
     "macro-is-defined {macro-str \"tr\" \"ue\"}\n"
-    "macro-not-defined \"false\"";
+    "macro-not-defined \"false\"\n"
+    "macro-is-defined {macro-type name \"true\"}\n"
+    "macro-not-defined {macro-type name \"missing\"}";
   assert(parse_confetti_source(
     &interpreter,
     descended_ast,
     strlen(descended_ast),
     &literal_error
   ));
-  assert(interpreter.expression_count == 8);
+  assert(interpreter.expression_count == 10);
   assert(interpreter.expression_allocation_count == 1);
   assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 1);
   assert(expressions[1].kind == EXPR_U32 && expressions[1].data == 0);
@@ -1065,10 +1067,12 @@ int main(void) {
   assert(expressions[5].kind == EXPR_U32 && expressions[5].data == 0);
   assert(expressions[6].kind == EXPR_U32 && expressions[6].data == 1);
   assert(expressions[7].kind == EXPR_U32 && expressions[7].data == 0);
-  for (uint32_t j = 0; j < 8; ++j) {
+  assert(expressions[8].kind == EXPR_U32 && expressions[8].data == 1);
+  assert(expressions[9].kind == EXPR_U32 && expressions[9].data == 1);
+  for (uint32_t j = 0; j < 10; ++j) {
     assert(expressions[j].first_child == EXPR_NONE);
-    // The following literal is the next sibling; the eighth terminates the list.
-    assert(expressions[j].next == (j == 7 ? EXPR_NONE : (j + 1u)));
+    // The following literal is the next sibling; the tenth terminates the list.
+    assert(expressions[j].next == (j == 9 ? EXPR_NONE : (j + 1u)));
   }
   clean_expressions(&interpreter);
 
@@ -1252,6 +1256,14 @@ int main(void) {
       "assert {macro-not-defined \"ABSENT\"}\n"
       "define \"KEY\" \"LATER\"\n"
       "macro-assert {macro-is-defined KEY}\n"
+      "define \"NAME-KEY\" {macro-type name {macro-str \"LA\" \"TER\"}}\n"
+      "macro-assert {macro-is-defined NAME-KEY}\n"
+      "macro-assert {macro-not-defined NAME-KEY == 0}\n"
+      "undefine \"LATER\"\n"
+      "macro-assert {macro-not-defined NAME-KEY}\n"
+      "macro-assert {macro-is-defined NAME-KEY == 0}\n"
+      "macro \"presence\" args key {macro-assert {macro-not-defined key}}\n"
+      "expand-macro \"presence\" NAME-KEY\n"
       "macro-assert {macro-type-is true u32}\n"
       "macro-assert {false == 0}\n"
       "define \"CONVERSION\" i32\n"
@@ -1375,25 +1387,25 @@ int main(void) {
     check_parse_failure(
       &interpreter,
       "instruction \"partial\" \"data\"; \"partial\"; descend {macro-is-defined \"\"}",
-      "nonempty string",
+      "key must be nonempty",
       mapped
     );
     check_parse_failure(
       &interpreter,
       "instruction \"partial\" \"data\"; \"partial\"; descend {macro-is-defined 1}",
-      "nonempty string",
+      "expects a name or string value",
       mapped
     );
     check_parse_failure(
       &interpreter,
       "instruction \"partial\" \"data\"; \"partial\"; descend {macro-is-defined \"a\\\\0b\"}",
-      "without NUL bytes",
+      "contain no NUL bytes",
       mapped
     );
     check_parse_failure(
       &interpreter,
       "instruction \"partial\" \"data\"; \"partial\"; descend {macro-not-defined}",
-      "expects exactly one string",
+      "expects exactly one parse-time expression",
       mapped
     );
     check_parse_failure(

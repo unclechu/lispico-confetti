@@ -16,6 +16,12 @@ assert {id {2 + macro-is-defined {macro-str "LA" "TER"}} == 3}
 assert {macro-not-defined "ABSENT"}
 define "KEY" "LATER"
 macro-assert {macro-is-defined KEY}
+define "NAME-KEY" {macro-type name {macro-str "LA" "TER"}}
+macro-assert {macro-is-defined NAME-KEY}
+macro-assert {macro-not-defined NAME-KEY == 0}
+undefine "LATER"
+macro-assert {macro-not-defined NAME-KEY}
+macro-assert {macro-is-defined NAME-KEY == 0}
 macro-assert {macro-type-is true u32}
 macro-assert {false == 0}
 define "CONVERSION" i32
