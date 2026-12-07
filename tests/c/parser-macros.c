@@ -357,25 +357,25 @@ int main(void) {
     check_parse_failure(
       &interpreter,
       "\"partial\"; undefine",
-      "(undefine) expects exactly one literal string flag name",
+      "(undefine) expects exactly one parse-time string name",
       mapped
     );
     check_parse_failure(
       &interpreter,
       "\"partial\"; undefine 1",
-      "(undefine) expects exactly one literal string flag name",
+      "(undefine) expects exactly one parse-time string name",
       mapped
     );
     check_parse_failure(
       &interpreter,
       "\"partial\"; undefine \"A\" \"B\"",
-      "(undefine) expects exactly one literal string flag name",
+      "(undefine) expects exactly one parse-time string name",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "\"partial\"; undefine {macro-str \"A\"}",
-      "(undefine) expects exactly one literal string flag name",
+      "\"partial\"; undefine {macro-type u32 1}",
+      "(undefine) expects exactly one parse-time string name",
       mapped
     );
     check_parse_failure(
@@ -406,7 +406,7 @@ int main(void) {
       &interpreter,
       "\"partial\"; macro \"disable\" args flag {undefine flag};"
       " expand-macro \"disable\" 1",
-      "(undefine) expects exactly one literal string flag name",
+      "(undefine) expects exactly one parse-time string name",
       mapped
     );
   }
@@ -417,6 +417,7 @@ int main(void) {
     .name = "HOST",
     .value = { .kind = EXPR_U32, .data = 41u },
   };
+  ParseTimeDefinition host_flag = { .name = "HOST-FLAG" };
   ParseTimeDefinition earlier_host = { .name = "HOST", .next = &typed_host };
   for (int mapped = 0; mapped <= 1; ++mapped) {
     check_program(
@@ -497,6 +498,132 @@ int main(void) {
       &earlier_host,
       42,
       0,
+      mapped
+    );
+    // Parameter bindings and subsequent definitions take precedence in encounter order.
+    check_program(
+      &interpreter,
+      "define \"x\" 1\n"
+      "macro \"inner\" args x {assert {descend {x == 7}}; define \"x\" 4}\n"
+      "macro \"outer\" args x {\n"
+      "  assert {descend {x == 2}}\n"
+      "  define \"x\" 1\n"
+      "  assert {descend {x == 1}}\n"
+      "  expand-macro \"inner\" 7\n"
+      "  assert {descend {x == 4}}\n"
+      "  define \"x\" {macro-show x}\n"
+      "  assert {descend {x == \"TYPE_U32(4)\"}}\n"
+      "  assert {descend {arg-type-is x u32}}\n"
+      "  undefine \"x\"\n"
+      "  assert {descend {x == 2}}\n"
+      "  define \"x\" 3\n"
+      "}\n"
+      "expand-macro \"outer\" 2\n"
+      "assert {descend {x == 3}}\n"
+      "macro \"host\" args HOST {\n"
+      "  assert {descend {HOST == 7}}\n"
+      "  define \"HOST\" 41\n"
+      "  assert {descend {HOST == 41}}\n"
+      "}\n"
+      "expand-macro \"host\" 7\n"
+      "42",
+      &earlier_host,
+      42,
+      0,
+      mapped
+    );
+    // Restating an initial host flag is also a new definition, not a no-op.
+    check_program(
+      &interpreter,
+      "macro \"shadow-host\" args HOST-FLAG {\n"
+      "  assert {descend {HOST-FLAG == 2}}\n"
+      "  define \"HOST-FLAG\"\n"
+      "  assert {descend {HOST-FLAG == 1}}\n"
+      "  undefine \"HOST-FLAG\"\n"
+      "  assert {descend {HOST-FLAG == 2}}\n"
+      "}\n"
+      "expand-macro \"shadow-host\" 2; 42",
+      &host_flag,
+      42,
+      0,
+      mapped
+    );
+    // The computed key can borrow the very definition being replaced or removed.
+    check_program(
+      &interpreter,
+      "define \"key\" {macro-str \"some-\" \"name\"}\n"
+      "define {id key; 123}\n"
+      "define {macro-str \"b\" \"ar\"; 321}\n"
+      "assert {descend {bar == 321}}\n"
+      "define \"target\" {macro-type name key}\n"
+      "assert {id {100 + macro-get target} == 223}\n"
+      "assert {macro-get {macro-type name \"some-name\"} == 123}\n"
+      "define \"alias\" {macro-type name \"target\"}\n"
+      "assert {macro-show {macro-get alias} == \"TYPE_NAME(some-name)\"}\n"
+      "assert {macro-get {macro-get alias} == 123}\n"
+      "macro \"get-arg\" args x {macro-get {macro-type name \"x\"}}\n"
+      "assert {expand-macro \"get-arg\" 42 == 42}\n"
+      "define \"self\" \"self\"; define self 8\n"
+      "assert {descend {self == 8}}\n"
+      "define \"self\" \"self\"; undefine self\n"
+      "assert {descend {is-not-defined \"self\"}}\n"
+      "undefine {macro-str \"some-\" \"name\"}\n"
+      "assert {descend {is-not-defined \"some-name\"}}\n"
+      "assert {descend {or 1 {macro-get {macro-type name \"missing\"}}}}\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro \"test\" args foo {define \"foo\" {macro-show foo}; error {macro-show foo}}; "
+      "expand-macro \"test\" {descend {1 < 2}}",
+      "TYPE_STRING(\"TYPE_U32(1)\")",
+      mapped,
+      true
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-get",
+      "expects exactly one parse-time name expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-get {macro-type name \"x\"; macro-type name \"y\"}",
+      "expects exactly one parse-time name expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-get \"x\"",
+      "expects a name value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"ref\" {macro-type name \"missing\"}; macro-get ref",
+      "(macro-get) references an undefined compile-time name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define {macro-str \"\"; 1}",
+      "must be nonempty",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define {macro-str \"a\\\\0\" \"b\"; 1}",
+      "contain no null bytes",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define {str \"key\"; 1}",
+      "expects a parse-time string name",
       mapped
     );
     check_parse_failure(
@@ -1639,6 +1766,39 @@ int main(void) {
   }
   interpreter.storage.expression_source_locations = locations;
   interpreter.storage.expression_source_location_capacity = 1024;
+
+  // An included file can redefine a currently bound macro parameter.
+  write_file(include_path, "define {macro-str \"x\"; 42}");
+  const char *included_shadow =
+    "macro \"read\" args x {assert {descend {x == 1}}; "
+    "include \"included.confetti\"; descend {id x}}; expand-macro \"read\" 1";
+  registry = (SourceRegistry) { .dynamic = true };
+  assert(register_source_file(
+    &registry,
+    source_path,
+    included_shadow,
+    strlen(included_shadow),
+    &main_id
+  ));
+  assert(parse_confetti_source_with_includes_diagnostic_metadata_definitions(
+    &interpreter,
+    included_shadow,
+    strlen(included_shadow),
+    source_path,
+    &registry,
+    NULL,
+    &metadata,
+    &error,
+    &diagnostic
+  ));
+  result = evaluate(&interpreter, NULL, NULL);
+  assert(result.kind == EVAL_OK);
+  assert(result.result.as.value.as.u32 == 42);
+  clean_evaluation(&interpreter);
+  clean_symbols(&interpreter);
+  clean_expressions(&interpreter);
+  free_program_metadata(&metadata);
+  clean_source_registry(&registry);
 
   assert(unlink(source_path) == 0);
   assert(unlink(macro_path) == 0);

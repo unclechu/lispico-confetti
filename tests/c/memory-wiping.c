@@ -522,6 +522,15 @@ int main(void) {
     const char *expected;
   } error_sources[] = {
     {
+      "define \"key\" {macro-str \"some-\" \"name\"}; define key \"owned\"; "
+      "define \"ref\" {macro-type name key}; "
+      "macro \"abort\" args x {define {macro-str \"x\"; macro-get ref}; "
+      "define \"self\" \"self\"; undefine self; "
+      "undefine {macro-str \"some-\" \"name\"}; error {macro-show x}}; "
+      "expand-macro \"abort\" 42",
+      "TYPE_STRING(\"owned\")"
+    },
+    {
       "define \"value\" {macro-str \"owned\" \" text\"}; "
       "macro \"save\" args value {define \"bar\" value}; "
       "expand-macro \"save\" unknown-name",

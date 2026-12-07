@@ -242,8 +242,12 @@ lispico-confetti -DDEBUG -Dlimit=u32:123 -Doffset=i32:-123 \
 All definitions share one context and take effect in encounter order, across
 includes, selected conditions and macro expansions. Values are resolved before
 replacing the old entry, and stored as snapshots rather than deferred
-expressions or aliases. Macro bindings take precedence over global definitions
-in restricted value expressions:
+expressions or aliases. A newly bound macro parameter takes precedence over
+existing global definitions of the same name in restricted value expressions.
+A subsequent `define` of that name takes precedence over the parameter, even
+if the value does not change. Removing that definition reveals the parameter
+again. The definition remains global, so changes in nested expansions and
+included files take effect in encounter order as well:
 
 ```confetti
 define "smth" "hello"
@@ -253,6 +257,18 @@ macro "greet" args smth {
 }
 expand-macro "greet" "hi" # Prints “hi there”.
 ```
+
+```confetti
+macro "test" args foo {
+  define "foo" {macro-show foo}
+  error {macro-show foo}
+}
+expand-macro "test" {descend {1 < 2}}
+# Parsing fails with TYPE_STRING("TYPE_U32(1)").
+```
+
+The initializer reads the parameter before the definition is replaced.
+`arg-type-is` and `arg-type-is-not` still inspect the supplied argument.
 
 A bare name used as a `define` initializer must resolve to an existing
 compile-time value, including through macro parameter forwarding. An
@@ -266,11 +282,26 @@ define "bar" foo # Copies the u32 value 123.
 define "baz" {macro-type name "foo"} # Stores the literal name foo.
 ```
 
-Stored name values are not looked up a second time. Use `descend {id NAME}`
-to emit a definition’s literal value. Syntax-inspection operations such as
-`macro-stringify` and `macro-show` still accept raw name syntax. Type
+Stored name values are not implicitly looked up a second time. Use
+`macro-get` to explicitly resolve a name-valued expression:
+
+```confetti
+define "foo" 123
+define "bar" {macro-type name "foo"}
+100 + macro-get bar # 223
+macro-get {macro-type name "foo"} # 123
+```
+
+`macro-get` accepts exactly one expression yielding a `name`. It looks up
+the target using the ordinary restricted value-resolution rules and fails
+if that target is absent. If the target stores another name, the result is
+that name, not a further implicit lookup. The operation is usable directly
+or within restricted expressions. Use `descend {id NAME}` to emit a
+definition’s literal value without indirection. Syntax-inspection operations
+such as `macro-stringify` and `macro-show` still accept raw name syntax. Type
 identifiers, operation names, and the parameter operand of `arg-type-is`
-remain syntax positions. Ordinary runtime names are unaffected.
+remain syntax positions. Ordinary runtime names and raw macro syntax
+substitution are unaffected.
 
 Presence tests are independent of truth values: a definition containing
 `0` or `""` still satisfies `is-defined` and `when-defined`. Numeric values
@@ -285,14 +316,29 @@ define "DEBUG" # Restores presence with the default u32 value 1.
 when-defined "DEBUG" {println "Defined again"}
 ```
 
-Both forms require a nonempty literal string name without embedded NUL bytes,
-a leading dash or an `=` character. Macro-generated declarations may use a
-parameter bound to a literal string as the definition name. CLI `name` values
+Both forms accept a restricted parse-time expression producing a string as
+the key. For example:
+
+```confetti
+define "foo" {macro-str "some" "-" "name"}
+define {id foo; 123}
+define {macro-str "b" "ar"; 321}
+macro-type s some-name # "123"
+descend {id bar} # 321
+undefine {macro-str "some-" "name"}
+```
+
+A standalone `bar` is still a zero-argument runtime call; `descend {id bar}`
+is required to emit the compile-time value. Keys must be nonempty strings
+without embedded NUL bytes, a leading dash or an `=` character. Both the key
+and the value are resolved before the entry is modified. CLI `name` values
 follow the symbol-key size and nonempty requirements of `macro-type name`.
 Both operations are allowed before `include-once` and consume no runtime
 expressions, symbols, expression allocations or program instruction metadata.
-Source changes are stored separately from borrowed host definitions. Replaced
-values and removed source-only entries are wiped and freed, and all remaining
+Source changes are stored separately from borrowed host definitions. An
+explicit definition retains its encounter order even when its value matches
+the initial host value. Replaced values and removed source-only entries are
+wiped and freed, and all remaining
 source overrides are released at the end of each parse, including on failure.
 A new parse starts with the original host values.
 
@@ -379,8 +425,8 @@ source registry. Existing parser entry points remain available.
 ### Parse-time metaprogramming syntax (partially implemented)
 
 This section documents Confetti notation for Lispico’s parse-time extensions.
-`macro-stringify`, `macro-show`, `macro-type`, `macro-str`, variadic `error`,
-`seq`, `descend`, and the restricted parse-time expression evaluator are
+`macro-stringify`, `macro-show`, `macro-type`, `macro-str`, `macro-get`,
+variadic `error`, `seq`, `descend`, and the restricted evaluator are
 implemented. `macro-if` branch selection remains **TODO**. See
 Lispico’s parse-time extensions design for the shared expression-tree semantics.
 All transformations happen during parsing, never by evaluating Lispico runtime
@@ -542,7 +588,8 @@ The first condition translates **without `id`** to Lispico:
 The Lispico parser evaluates **only known parse-time operations**. The
 condition operations are `arg-type-is`, `arg-type-is-not`, `is-defined`,
 `is-not-defined`, `and`, `or`, `==`, `!=`, `<`, `<=`, `>`, `>=`,
-`macro-stringify`, `macro-show`, `macro-type`, `macro-str`, and `descend`.
+`macro-stringify`, `macro-show`, `macro-type`, `macro-str`, `macro-get`,
+and `descend`.
 Unsupported runtime functions, arbitrary runtime arithmetic, and variable
 lookups are rejected rather than evaluated. `and`/`or` are lazy and
 short-circuit, including nested groups. Numeric zero is false and nonzero is
@@ -843,6 +890,13 @@ supplied as a bare literal name in an ordinary argument list.
 - [x] Translate `macro-stringify`, `macro-show`, and `macro-type` as
       literal-only parse-time transformations, usable globally and during
       macro expansion; retain numeric spelling until conversion.
+- [x] Support computed definition keys, ordered parameter shadowing, and
+      explicit name indirection with `macro-get`.
+- [ ] Add `macro-assert` for parse-time assertions.
+- [ ] Design and add `macro-defer` for cleanup after macro expansion.
+- [ ] Add `macro-env-var-has` and `macro-env-var-read` for parse-time access
+      to environment variables (including an optional default for reads).
+- [ ] Design and add restricted parse-time arithmetic.
 - [ ] Integrate the literal transformations with `macro-if` conditions.
 - [x] Support multi-part `error` messages from string literals and substituted
       string arguments, with source diagnostics and regression coverage.
