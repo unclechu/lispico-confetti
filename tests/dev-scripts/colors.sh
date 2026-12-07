@@ -1,3 +1,5 @@
+# shellcheck shell=bash
+#
 # This file intended to be sourced into the scripts.
 #
 # Do not assume environment variables presence:

@@ -81,20 +81,20 @@ case "$1" in
     echo "[TODO] Implement"
     exit 0
 
-    RUN_C_TESTS_CMD=(
-      tests/run-c.sh
-      # TODO
-      # tests/c/parser-limits.c
-      # tests/c/parser-include-robustness.c
-      # tests/c/parser-macros.c
-      # tests/c/control-flow-interactions.c
-      # tests/c/evaluation-reuse.c
-      # tests/c/returned-value-lifetime.c
-      # tests/c/storage-boundaries.c
-      # tests/c/memory-wiping.c
-    )
-
-    (set -o xtrace; "${RUN_C_TESTS_CMD[@]}")
+    # RUN_C_TESTS_CMD=(
+    #   tests/run-c.sh
+    #   # TODO
+    #   # tests/c/parser-limits.c
+    #   # tests/c/parser-include-robustness.c
+    #   # tests/c/parser-macros.c
+    #   # tests/c/control-flow-interactions.c
+    #   # tests/c/evaluation-reuse.c
+    #   # tests/c/returned-value-lifetime.c
+    #   # tests/c/storage-boundaries.c
+    #   # tests/c/memory-wiping.c
+    # )
+    #
+    # (set -o xtrace; "${RUN_C_TESTS_CMD[@]}")
     ;;
 
   *)
