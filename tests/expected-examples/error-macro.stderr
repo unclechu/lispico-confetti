@@ -1,0 +1,7 @@
+[FAIL] Parsing failed: examples/error-macro.confetti:4:1: Unsupported: configuration
+1 | macro "reject" args message {
+2 |   error "Unsupported: " message
+3 | }
+4 | expand-macro "reject" "configuration"
+  | ↑
+Expanded from examples/error-macro.confetti:4:1

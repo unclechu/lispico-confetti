@@ -430,6 +430,32 @@ static void check_parse_failure(Interpreter *interpreter) {
   end_tracking();
 }
 
+// The intentional diagnostic and every allocation failure on the way to it
+// must release the complete temporary syntax tree and all partial program state.
+static size_t check_error_cleanup(
+  Interpreter *interpreter,
+  const char *source,
+  const char *expected,
+  size_t failing_attempt
+) {
+  begin_tracking(failing_attempt);
+  ProgramMetadata metadata = {0};
+  char error[ERR_MSG_SIZE] = {0};
+  assert(!parse_confetti_source_with_metadata(interpreter, source, strlen(source), &metadata, &error));
+  if (failing_attempt == 0) assert(strstr(error, expected) != NULL);
+  else assert(error[0] != '\0');
+  assert(interpreter->expression_count == 0 && interpreter->expression_allocation_count == 0);
+  assert(metadata.instructions_count == 0);
+  assert(live_count() == 0);
+  free_program_metadata(&metadata);
+  clean_expressions(interpreter);
+  if (failing_attempt == 1) {
+    assert(allocated_count == 0 && freed_count == 0);
+    tracking = false;
+  } else end_tracking();
+  return allocation_attempts;
+}
+
 static void check_c_string(void) {
   begin_tracking(0);
   char host[] = "abcdef";
@@ -480,8 +506,25 @@ int main(void) {
   size_t attempts = check_metadata(&interpreter, 0);
   for (size_t i = 1; i <= attempts; ++i) check_metadata(&interpreter, i);
   check_parse_failure(&interpreter);
+  const struct {
+    const char *source;
+    const char *expected;
+  } error_sources[] = {
+    { "instruction \"partial\" \"secret\"; id \"allocated\"; error \"failed \" \"message\"", "failed message" },
+    { "instruction \"partial\" \"secret\"; id \"allocated\"; "
+      "macro \"abort\" args x {error \"failed \" x}; expand-macro \"abort\" \"message\"", "failed message" },
+    { "instruction \"partial\" \"secret\"; id \"allocated\"; error", "Parse-time error" },
+    { "macro \"abort\" args {error}; expand-macro \"abort\"", "Parse-time error" },
+  };
+  size_t error_attempts = 0;
+  for (size_t i = 0; i < sizeof(error_sources) / sizeof(error_sources[0]); ++i) {
+    size_t count = check_error_cleanup(&interpreter, error_sources[i].source, error_sources[i].expected, 0);
+    for (size_t j = 1; j <= count; ++j)
+      check_error_cleanup(&interpreter, error_sources[i].source, error_sources[i].expected, j);
+    error_attempts += count;
+  }
   check_c_string();
   clear_program(&interpreter);
-  printf("Memory wiping and freeing tests passed (%zu parser allocation failure points)\n", attempts);
+  printf("Memory wiping and freeing tests passed (%zu parser allocation failure points)\n", attempts + error_attempts);
   return 0;
 }

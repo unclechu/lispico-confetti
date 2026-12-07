@@ -2875,6 +2875,7 @@ static bool emit_confetti_node(
     if (
       strcmp(name, "macro") == 0 ||
       strcmp(name, "instruction") == 0 ||
+      strcmp(name, "error") == 0 ||
       strcmp(name, "expand-macro") == 0
     ) {
       if (strcmp(name, "expand-macro") == 0) parser->has_source_expressions = true;

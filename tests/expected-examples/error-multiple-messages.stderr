@@ -1,0 +1,4 @@
+[FAIL] Parsing failed: examples/error-multiple-messages.confetti:2:1: Expected a supported configuration.
+1 | println "This never executes"
+2 | error "Expected " "a supported configuration" "."
+  | ↑

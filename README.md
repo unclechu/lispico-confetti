@@ -184,7 +184,7 @@ registers the main source as source ID 0 and keeps the source registry alive
 until after evaluation and error reporting. Include expansion and cycle
 detection do not depend on source mapping.
 
-### Parse-time instructions, conditions and macros
+### Parse-time instructions, conditions, macros and errors
 
 These forms are processed during translation rather than evaluation. They
 share Lispico’s AST macro expansion semantics, instruction metadata, and
@@ -308,16 +308,17 @@ Metadata must be initialized and freed by the caller using Lispico’s
 `free_program_metadata()`; the caller retains ownership of definitions and the
 source registry. Existing parser entry points remain available.
 
-### **TODO** — Parse-time metaprogramming syntax (not implemented)
+### Parse-time metaprogramming syntax (partially implemented)
 
 This section documents the planned Confetti notation for Lispico’s **TODO**
 `macro-if`, `seq`, `macro-stringify`, `macro-show`, `macro-type`, strict
 literal comparisons, `arg-type-is`, `arg-type-is-not`, `is-defined`,
-`is-not-defined`, and variadic `error`. They are **not yet accepted by the
-translator**. See Lispico’s parse-time extensions design for the shared
-expression-tree semantics. All transformations happen during parsing, never
-by evaluating Lispico runtime functions. Existing `macro`, `expand-macro`,
-`when-defined`, and `when-not-defined` retain their current behavior.
+`is-not-defined`. These forms are **not yet implemented**. Variadic
+`error` is implemented for literal and substituted string arguments. See
+Lispico’s parse-time extensions design for the shared expression-tree semantics.
+All transformations happen during parsing, never by evaluating Lispico runtime
+functions. Existing `macro`, `expand-macro`, `when-defined`, and
+`when-not-defined` retain their current behavior.
 
 #### **TODO** — `macro-if` and explicit branch styles
 
@@ -549,14 +550,48 @@ numeric literal types and original spellings until an explicit transformation
 changes them. After `macro-stringify`, the receiving macro sees an `s`
 literal; after `macro-type i32`, it sees a genuine `i32` literal.
 
-#### **TODO** — Variadic parse-time `error` and reusable `seq`
+#### Variadic parse-time `error`
 
-`error STRING-EXPR…` requires **one or more** parse-time string expressions.
+`error [STRING-EXPR…]` accepts **zero or more** parse-time string expressions.
 Their contents are concatenated **without separators** into one immediate
-parsing diagnostic, rather than a runtime `fail`. Arguments may be literal
-strings, substituted string arguments, or supported parse-time operations
-such as `macro-stringify`, `macro-show`, and `macro-type s`. Non-string
-results and unsupported runtime calls cause parse-time errors:
+parsing diagnostic, rather than a runtime `fail`. With no arguments, `error`
+reports the default message `Parse-time error`. Currently, literal strings
+and substituted string arguments (including nested forwarding) are supported.
+Non-string arguments, unbound names, and runtime calls such as `str` or `type`
+are rejected without evaluation.
+
+```confetti
+error "Expected " "a supported configuration" "."
+# Parsing fails with: Expected a supported configuration.
+```
+
+```confetti
+when-defined "UNSUPPORTED" {
+  error "This build configuration is unsupported"
+}
+
+macro "reject" args message {
+  error "Unsupported: " message
+}
+expand-macro "reject" "configuration"
+# Parsing fails with: Unsupported: configuration
+```
+
+`error` works at top level, in nested argument blocks, in macros, in included
+files, and in selected `when-defined` or `when-not-defined` branches. An
+unexpanded macro body or an unselected parse-time branch does not trigger it.
+A runtime `if` does not suppress `error` in either branch. No runtime
+function is registered for `error`, and no runtime expression is emitted.
+The shared Lispico implementation preserves source diagnostics, include
+and available expansion traces, and cleans partial program state on failure.
+Empty string fragments are permitted, and `error ""` reports an empty message.
+The diagnostic is bounded by `ERR_MSG_SIZE`, with an embedded NUL terminating
+its visible message, just as in Lispico. All arguments are validated even
+when the message has been truncated.
+
+**TODO — string transformations and `macro-if` integration.** When
+`macro-stringify`, `macro-show`, `macro-type`, and `macro-if` are implemented,
+the following examples will also be supported:
 
 ```confetti
 macro "require-u32" args value seq {
@@ -572,10 +607,7 @@ error "Expected at least " { macro-type s 100 } " elements."
 # Parse-time error: Expected at least 100 elements.
 ```
 
-`error` may be reached at top level, in macros, in included files, and in
-selected `macro-if`, `when-defined`, or `when-not-defined` branches. An
-unselected `error` is never evaluated. Include and expansion traces remain
-available for diagnostics.
+#### **TODO** — Reusable `seq`
 
 A standalone `seq { … }` is a general parse-time splice at its position in
 an expression list. `seq` may also explicitly name the already scope-free
@@ -614,8 +646,10 @@ bodies retain their scope-free behavior, and no new implicit scope is added.
 - [ ] Translate `macro-stringify`, `macro-show`, and `macro-type` as
       literal-only parse-time transformations, usable globally and inside
       macro conditions; retain numeric spelling until conversion.
-- [ ] Support multi-part `error` messages from string literals and supported
-      parse-time string-producing transformations, with source diagnostics.
+- [x] Support multi-part `error` messages from string literals and substituted
+      string arguments, with source diagnostics and regression coverage.
+- [ ] Support the planned parse-time string-producing transformations in
+      `error` messages.
 - [ ] Allow syntax-level single-expression blocks to splice arbitrary
       expression counts **after** expansion, consistent with includes/macros.
 - [ ] Add positive and negative fixtures for strict mismatches, converted

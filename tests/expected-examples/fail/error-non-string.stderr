@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/fail/error-non-string.confetti:1:1: (error) arguments must be parse-time strings
+1 | error "Expected a string, not " 42
+  | ↑

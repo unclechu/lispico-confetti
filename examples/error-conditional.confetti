@@ -1,0 +1,4 @@
+define "SUPPORTED"
+when-not-defined "SUPPORTED" {error "Unsupported"}
+macro "unused" args {error "Not expanded"}
+42

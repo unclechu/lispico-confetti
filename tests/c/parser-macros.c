@@ -71,11 +71,12 @@ static void check_program(
   interpreter->storage.expression_source_location_capacity = saved_capacity;
 }
 
-static void check_parse_failure(
+static void check_parse_failure_impl(
   Interpreter *interpreter,
   const char *source,
   const char *expected,
-  bool mapped
+  bool mapped,
+  bool exact
 ) {
   ExpressionSourceLocation *saved_locations =
     interpreter->storage.expression_source_locations;
@@ -109,17 +110,28 @@ static void check_parse_failure(
     &error,
     &diagnostic
   ));
-  if (strstr(error, expected) == NULL)
+  bool matches = exact ? strcmp(error, expected) == 0 : strstr(error, expected) != NULL;
+  if (!matches)
     fprintf(stderr, "Expected: %s\nActual: %s\n", expected, error);
-  assert(strstr(error, expected) != NULL);
+  assert(matches);
   assert(diagnostic.has_location);
   assert(interpreter->expression_count == 0);
   assert(interpreter->expression_allocation_count == 0);
   assert(metadata.instructions_count == 0);
+  assert(metadata.instructions == NULL && metadata.instructions_tail == NULL);
   free_program_metadata(&metadata);
   clean_source_registry(&registry);
   interpreter->storage.expression_source_locations = saved_locations;
   interpreter->storage.expression_source_location_capacity = saved_capacity;
+}
+
+static void check_parse_failure(
+  Interpreter *interpreter,
+  const char *source,
+  const char *expected,
+  bool mapped
+) {
+  check_parse_failure_impl(interpreter, source, expected, mapped, false);
 }
 
 static void write_file(const char *path, const char *source) {
@@ -333,6 +345,200 @@ int main(void) {
   );
   free(large_source);
 
+  // `error` is parse-time only: validate every argument, including forwarded
+  // syntax, and preserve the ordinary parser’s failure-atomic cleanup.
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_parse_failure_impl(
+      &interpreter,
+      "error \"one\" \"\" \" two\" \"!\"",
+      "one two!",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error \"\"",
+      "",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error",
+      "Parse-time error",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "instruction \"partial\" \"metadata\"; id \"allocated\"; error",
+      "Parse-time error",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "+ 1 {error}",
+      "Parse-time error",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro \"abort\" args {error}; expand-macro \"abort\"",
+      "Parse-time error",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "when-not-defined \"OFF\" {error}",
+      "Parse-time error",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error \"prefix\" 42",
+      "(error) arguments must be parse-time strings",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error runtime-name",
+      "(error) arguments must be parse-time strings",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error {str \"never\"}",
+      "(error) arguments must be parse-time strings",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error {type s 42}",
+      "(error) arguments must be parse-time strings",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error {instruction \"never\"}",
+      "(error) arguments must be parse-time strings",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error \"a\\\\0b\" \"c\"",
+      "a",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "error \"a\\\\0b\" 1",
+      "(error) arguments must be parse-time strings",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "+ 1 {error \"nested\"}",
+      "nested",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "if false {error \"parse time\"}",
+      "parse time",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "define \"ON\"; when-defined \"ON\" {error \"selected\"}",
+      "selected",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "when-not-defined \"OFF\" {error \"selected\"}",
+      "selected",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro \"inner\" args x {error \"<\" x \">\"}; "
+      "macro \"outer\" args y {expand-macro \"inner\" y}; "
+      "expand-macro \"outer\" \"forwarded\"",
+      "<forwarded>",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro \"bad\" args x {error x}; expand-macro \"bad\" {str \"not literal\"}",
+      "(error) arguments must be parse-time strings",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro \"invoke\" args op {op \"substituted head\"}; expand-macro \"invoke\" error",
+      "substituted head",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "instruction \"partial\" \"metadata\"; id \"allocated\"; error \"abort\"",
+      "abort",
+      mapped,
+      true
+    );
+    check_program(
+      &interpreter,
+      "define \"ON\"; when-not-defined \"ON\" {error 123}; "
+      "when-defined \"OFF\" {error {str \"unused\"}}; "
+      "when-defined \"OFF\" {error}; "
+      "macro \"unused\" args {error \"unused\"}; 42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+
+    // More than EVAL_ARG_CAPACITY fragments, exceeding the diagnostic buffer.
+    // All fragments must still be validated after the buffer becomes full.
+    char long_error[ERR_MSG_SIZE * 3u] = {0};
+    char expected[ERR_MSG_SIZE] = {0};
+    memset(expected, 'x', sizeof(expected) - 1u);
+    size_t used = (size_t)snprintf(long_error, sizeof(long_error), "error");
+    for (size_t i = 0; i < EVAL_ARG_CAPACITY + 1u; ++i) {
+      assert(used + 67u < sizeof(long_error));
+      long_error[used++] = ' ';
+      long_error[used++] = '"';
+      memset(long_error + used, 'x', 64u);
+      used += 64u;
+      long_error[used++] = '"';
+    }
+    strcpy(long_error + used, "");
+    check_parse_failure_impl(&interpreter, long_error, expected, mapped, true);
+    strcpy(long_error + used, " 1");
+    check_parse_failure_impl(
+      &interpreter, long_error, "(error) arguments must be parse-time strings", mapped, true
+    );
+    check_program(&interpreter, "42", NULL, 42, 0, mapped);
+  }
+
   // An expression generated in an included template uses the definition’s
   // original source location and records its expansion call site.
   char dir[] = "/tmp/lispico-confetti-macro-XXXXXX";
@@ -454,6 +660,47 @@ int main(void) {
   clean_symbols(&interpreter);
   clean_expressions(&interpreter);
   free_program_metadata(&metadata);
+  interpreter.storage.expression_source_locations = locations;
+  interpreter.storage.expression_source_location_capacity = 1024;
+
+  // Preserve the actual include failure and nested expansion trace.
+  const char *error_include = "include \"included.confetti\"";
+  write_file(include_path, "error \"included \" \"message\"");
+  const char *error_macro = "include \"macros.confetti\"\nexpand-macro \"outer\"";
+  write_file(macro_path, "macro \"inner\" args {error \"expanded\"}; macro \"outer\" args {expand-macro \"inner\"}");
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    interpreter.storage.expression_source_locations = mapped ? locations : NULL;
+    interpreter.storage.expression_source_location_capacity = mapped ? 1024 : 0;
+    const char *programs[] = {error_include, error_macro};
+    for (size_t i = 0; i < 2; ++i) {
+      const char *program = programs[i];
+      registry = (SourceRegistry) { .dynamic = true };
+      if (mapped)
+        assert(register_source_file(&registry, source_path, program, strlen(program), &main_id));
+      assert(!parse_confetti_source_with_includes_diagnostic_metadata(
+        &interpreter, program, strlen(program), source_path,
+        mapped ? &registry : NULL, &metadata, &error, &diagnostic
+      ));
+      assert(strcmp(error, i == 0 ? "included message" : "expanded") == 0);
+      assert(diagnostic.has_location);
+      assert(interpreter.expression_count == 0 && interpreter.expression_allocation_count == 0);
+      assert(metadata.instructions_count == 0);
+      if (i == 0) {
+        assert(strcmp(diagnostic.path, include_path) == 0);
+        assert(diagnostic.location.line == 1 && diagnostic.location.column == 1);
+        assert(strstr(diagnostic.include_trace, "main.confetti:1:1") != NULL);
+      } else {
+        assert(strcmp(diagnostic.path, source_path) == 0);
+        assert(diagnostic.location.line == 2 && diagnostic.location.column == 1);
+        if (mapped) {
+          assert(strstr(diagnostic.macro_trace, "macros.confetti:1:") != NULL);
+          assert(strstr(diagnostic.macro_trace, "main.confetti:2:1") != NULL);
+        } else assert(diagnostic.macro_trace[0] == '\0');
+      }
+      free_program_metadata(&metadata);
+      clean_source_registry(&registry);
+    }
+  }
   interpreter.storage.expression_source_locations = locations;
   interpreter.storage.expression_source_location_capacity = 1024;
 
