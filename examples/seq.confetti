@@ -1,0 +1,29 @@
+# Empty splices contribute no expressions, even in an argument list.
+seq {}
+assert { + {seq {}; 1; seq {2; seq {3}}; seq {}} == 6 }
+
+# Macro bodies and actual arguments may emit multiple siblings.
+macro "pair" args x seq {id x; id x}
+macro "forward" args x seq {expand-macro "pair" x}
+assert { + 2 {expand-macro "forward" 20} == 42 }
+
+# Selected parse-time effects run in source order.
+seq {
+  define "SEQ_TEST"
+  when-defined "SEQ_TEST" seq {
+    println "One"
+    println "Two"
+  }
+  when-not-defined "SEQ_TEST" seq {error "Unselected"}
+}
+
+# Unlike do, seq does not create a new runtime scope.
+do {
+  seq {
+    local "value" 42
+    assert {id {depth} == 1}
+  }
+  assert {value == 42}
+}
+assert {id {depth} == 0}
+println "Splicing passed"

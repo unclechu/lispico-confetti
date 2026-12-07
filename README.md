@@ -134,8 +134,8 @@ Includes work within `do { … }`, function bodies, and native Confetti
 argument blocks. An include expands to **zero or more sibling expressions**:
 there is no wrapper call or newly introduced scope. This is equivalent to
 copy-pasting the included file’s directives at that position, except that the
-included source retains its original file locations. A block that specifically
-requires a single expression still requires exactly one expression after
+included source retains its original file locations. A grouping block that
+requires one source expression may still emit zero or more siblings after
 expansion. Included files must themselves contain complete valid Confetti
 syntax, rather than incomplete fragments of a parent directive.
 
@@ -293,13 +293,12 @@ The ordinary declaration-block syntax, `macro "identity" {args "x"; id x}`,
 is also supported. Expansion substitutes complete syntax trees, including
 function names; nested expansions preserve the caller’s binding context.
 Generated macros, instructions, conditions and includes are processed at
-parse time, and recursive macro expansions are diagnosed. **Currently** a
-block requiring exactly one expression still requires one after expansion.
-The proposed `macro-if`/`seq` extension below will remove this
-**post-expansion** restriction for parse-time splicing: a single source
-expression may expand to zero or multiple siblings at its parent argument-list
-position. Macro expansion traces retain call and definition locations alongside
-include traces when source mapping is enabled.
+parse time, and recursive macro expansions are diagnosed. A grouping block
+requiring exactly one source expression may expand to zero or multiple
+siblings at its parent argument-list position. The parser does not impose a
+second arity restriction after expansion. Macro expansion traces retain call
+and definition locations alongside include traces when source mapping is
+enabled.
 
 The extended parser entry points in `src/confetti-translate.h` accept
 `ProgramMetadata` and `ParseTimeDefinition` values. The full entry point is
@@ -312,9 +311,9 @@ source registry. Existing parser entry points remain available.
 
 This section documents Confetti notation for Lispico’s parse-time extensions.
 `macro-stringify`, `macro-show`, `macro-type`, and variadic `error` (including
-string-producing transformations) are implemented. General `macro-if`, `seq`,
-strict literal comparisons, `arg-type-is`, `arg-type-is-not`, `is-defined`,
-and `is-not-defined` remain **TODO**. See
+string-producing transformations), as well as `seq`, are implemented.
+`macro-if`, strict literal comparisons, `arg-type-is`, `arg-type-is-not`,
+`is-defined`, and `is-not-defined` remain **TODO**. See
 Lispico’s parse-time extensions design for the shared expression-tree semantics.
 All transformations happen during parsing, never by evaluating Lispico runtime
 functions. Existing `macro`, `expand-macro`, `when-defined`, and
@@ -627,7 +626,7 @@ error { "Expected at least "; macro-type s 100; " elements." }
 # Parse-time error: Expected at least 100 elements.
 ```
 
-#### **TODO** — Reusable `seq`
+#### Reusable `seq`
 
 A standalone `seq { … }` is a general parse-time splice at its position in
 an expression list. `seq` may also explicitly name the already scope-free
@@ -654,13 +653,38 @@ The first macro emits two sibling expressions; the second emits one
 ordinary `(do …)` expression. Existing plain `{ … }` macro and conditional
 bodies retain their scope-free behavior, and no new implicit scope is added.
 
+`seq {}` emits no expressions. Nested splices flatten into the surrounding
+expression list, retaining each child’s source location. In an ordinary
+argument list, write the splice as a child of the argument block:
+
+```confetti
++ 1 {
+  seq {2; 3}
+  seq {}
+}
+# Expands to Lispico: (+ 1 2 3)
+
+1 + {seq {2; 3}}
+# The grouping block contains one source expression, but emits two operands.
+```
+
+The original source-level restrictions on grouping blocks remain: a block
+such as `id {1; 2}` is invalid, but `id {seq {1; 2}}` contains one source
+expression and emits two siblings. Runtime arity validation applies to the
+expanded call. Native Confetti block nesting limits still apply to `seq`.
+Like the existing conditions, `seq` does not add a runtime scope or count as
+an ordinary source expression for `include-once`; its children are processed
+in source order. The keyword is recognized in call position, not when
+supplied as a bare literal name in an ordinary argument list.
+
 #### **TODO** — Implementation and regression coverage
 
 - [ ] Translate `macro-if` with nested condition blocks, `then`, `seq`,
       `do`, `else`, and `else macro-if` continuations, retaining Confetti’s
       ordinary infix restrictions and erasing the `id` helper.
-- [ ] Add explicit `seq` to macros and existing conditional directives,
-      without changing their scope-free default blocks.
+- [x] Implement general `seq`, including explicit macro and conditional
+      bodies, without changing their scope-free default blocks; test nested
+      splicing, includes, AST output, and failure cleanup.
 - [ ] Support strict `==`, `!=`, `<`, `<=`, `>`, `>=`, nested `and`/`or`,
       argument-type and definition predicates, and lazy short-circuiting.
 - [x] Translate `macro-stringify`, `macro-show`, and `macro-type` as
@@ -672,7 +696,7 @@ bodies retain their scope-free behavior, and no new implicit scope is added.
 - [x] Support parse-time string-producing transformations in `error` messages.
 - [x] Test literal transformations, conversion parity, forwarding, includes,
       typed AST output, source spelling, errors, and allocation cleanup.
-- [ ] Allow syntax-level single-expression blocks to splice arbitrary
+- [x] Allow syntax-level single-expression blocks to splice arbitrary
       expression counts **after** expansion, consistent with includes/macros.
 - [ ] Add positive and negative fixtures for strict mismatches, converted
       values, names versus strings, numeric lexemes, short-circuit behavior,
@@ -1347,10 +1371,11 @@ do {}     # Equivalent to (do)
 do        # Equivalent to (do)
 ```
 
-Conditional branches are intentionally different: an `if` branch still
-requires exactly one expression, or an explicit `do` for an empty or
-multi-expression sequence. This prevents a second expression from becoming
-an accidental false branch.
+Conditional branches are intentionally different: an `if` branch requires
+exactly one source expression, or an explicit `do` for an empty or
+multi-expression source block. Parse-time splicing can still change the
+number of expressions emitted into the surrounding `if` call. Use `do` when
+the expanded body must remain one scoped runtime expression.
 
 ### Strings, escapes, and NUL bytes
 
@@ -1460,8 +1485,9 @@ block, and the next sibling `then { … }` supplies its branch. No embedded
 expression strings are re-parsed. Writing `if {condition} {branch}` directly
 is invalid because the second block lacks its own directive.
 
-A regular branch block must contain **exactly one expression**. Use `do` for
-zero or multiple expressions; optionally combine it with `then`:
+A regular branch block must contain **exactly one source expression**. Use
+`do` for zero or multiple source expressions, or to ensure that the expanded
+body is a single scoped runtime expression; optionally combine it with `then`:
 
 ```confetti
 if {enabled} then {
@@ -1553,7 +1579,8 @@ with-context do {
 } then {get-context}
 ```
 
-`then { … }` requires **exactly one expression** and does not add a `(do)`.
+`then { … }` requires **exactly one source expression** and does not add a
+`(do)`; parse-time expansion may emit any number of siblings.
 `do { … }` is always an explicit `(do …)` sequence scope, even when it
 contains one expression. Both `then do { … }` and `do { … }` are accepted
 as sequence bodies. For a blocked value, the body separator is a neighboring

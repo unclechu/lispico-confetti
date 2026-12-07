@@ -454,9 +454,25 @@ int main(void) {
   check_failure(&interpreter, "instruction \"include-once\" 1\n", "takes no arguments");
   check_failure(&interpreter, "id 1\ninstruction \"include-once\"\n", "must precede source expressions");
   check_failure(&interpreter, "do {instruction \"include-once\"}\n", "must precede source expressions");
-  check_failure(&interpreter,
+  // Grouping requires one source expression, not one emitted expression.
+  // The macro contributes two top-level siblings, so the last value is 2.
+  check_program(
+    &interpreter,
     "macro \"two\" args {id 1; id 2}\n"
-    "id {expand-macro \"two\"}\n", "Block contains multiple expressions");
+    "id {expand-macro \"two\"}\n",
+    NULL,
+    2,
+    0
+  );
+  // An empty macro expansion in a grouping block contributes no argument.
+  check_program(
+    &interpreter,
+    "macro \"none\" args {}\n"
+    "+ 20 {id {expand-macro \"none\"}; 22}\n",
+    NULL,
+    42,
+    0
+  );
 
   check_failure(&interpreter,
     "macro \"apply\" args operation value {operation value 1}\n"

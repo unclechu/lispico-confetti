@@ -133,9 +133,56 @@ static void check_limits(bool mapped) {
   check_success(&interpreter, &metadata, sequence, TEST_EXPRESSION_CAPACITY, 1);
   for (uint32_t i = 0; i < TEST_EXPRESSION_CAPACITY; ++i)
     assert(expressions[i].next == (i + 1u < TEST_EXPRESSION_CAPACITY ? i + 1u : EXPR_NONE));
+  // The same full table must fit inside a transparent splice. The extra
+  // space holds the opening keyword, delimiters and the terminating NUL.
+  char full_splice[sizeof(sequence) + sizeof("seq {}")];
+  int written = snprintf(full_splice, sizeof(full_splice), "seq {%s}", sequence);
+  assert(written >= 0 && (size_t)written < sizeof(full_splice));
+  check_success(&interpreter, &metadata, full_splice, TEST_EXPRESSION_CAPACITY, 1);
   sequence[end] = '1';
   sequence[end + 2u] = '\0';
   check_failure(&interpreter, &metadata, sequence, "Expression capacity exceeded");
+
+  written = snprintf(full_splice, sizeof(full_splice), "seq {%s}", sequence);
+  assert(written >= 0 && (size_t)written < sizeof(full_splice));
+  check_failure(&interpreter, &metadata, full_splice, "Expression capacity exceeded");
+
+  // A splice consumes neither an expression slot nor a text allocation.
+  // The generated tree is exactly the same as `1 2 3 (+ 4 5 6) 7`.
+  const char *spliced = "seq {seq {}; 1; seq {2; 3}}; + 4 {seq {5; seq {6}}; seq {}}; 7";
+  check_success(&interpreter, &metadata, spliced, 9, 1);
+  for (uint32_t i = 0; i < 3; ++i) {
+    assert(expressions[i].kind == EXPR_U32);
+    // The first three leaf values and their next-sibling indices are 1, 2, 3.
+    assert(expressions[i].data == i + 1u);
+    assert(expressions[i].next == i + 1u);
+    assert(expressions[i].first_child == EXPR_NONE);
+  }
+  assert(expressions[3].kind == EXPR_LIST);
+  assert(expressions[3].first_child == 4);
+  assert(expressions[3].next == 8);
+  assert(expressions[4].kind == EXPR_NAME);
+  assert(strcmp(allocations[expressions[4].data].data, "+") == 0);
+  assert(expressions[4].next == 5);
+  for (uint32_t i = 5; i <= 7; ++i) {
+    assert(expressions[i].kind == EXPR_U32);
+    // Argument values 4, 5 and 6 occupy expression indices 5, 6 and 7.
+    assert(expressions[i].data == i - 1u);
+    assert(expressions[i].next == (i == 7 ? EXPR_NONE : i + 1u));
+    assert(expressions[i].first_child == EXPR_NONE);
+  }
+  assert(expressions[8].kind == EXPR_U32);
+  assert(expressions[8].data == 7);
+  assert(expressions[8].next == EXPR_NONE);
+  if (mapped) {
+    // Emitted children keep their own locations, not the `seq` keyword’s.
+    for (uint32_t i = 0; i < 3; ++i) {
+      const char digit = (char)('1' + i);
+      assert(spliced[locations[i].byte_offset] == digit);
+    }
+  }
+  check_success(&interpreter, &metadata, "seq {}", 0, 0);
+  check_empty(&interpreter, &metadata);
 
   // Deduplicated text must remain usable even when the allocation table is full.
   check_success(&interpreter, &metadata, "id a; id b; id c; id d; \"a\"; id d", 6, TEST_ALLOCATION_CAPACITY);
@@ -221,6 +268,32 @@ static void check_limits(bool mapped) {
       assert(expressions[2u * depth].data == 1);
     } else check_failure(&interpreter, &metadata, nested, "maximum nesting depth exceeded");
   }
+
+  // Native Confetti block nesting still applies to transparent `seq` blocks.
+  // A maximum-depth splice emits only its leaf, not the enclosing wrappers.
+  const char splice_prefix[] = "seq {";
+  // sizeof includes `\0`, which accounts for one closing brace per prefix.
+  // The extra two bytes hold the leaf and the source’s terminating NUL.
+  char splices[((BLOCK_LIMIT + 1u) * sizeof(splice_prefix)) + 2u];
+  for (size_t depth = BLOCK_LIMIT; depth <= (BLOCK_LIMIT + 1u); ++depth) {
+    size_t used = 0;
+    for (size_t i = 0; i < depth; ++i) {
+      memcpy(splices + used, splice_prefix, sizeof(splice_prefix) - 1u); // Exclude `\0`.
+      used += sizeof(splice_prefix) - 1u;
+    }
+    splices[used] = '1';
+    used++;
+    memset(splices + used, '}', depth);
+    splices[used + depth] = '\0';
+    if (depth == BLOCK_LIMIT) {
+      check_success(&interpreter, &metadata, splices, 1, 0);
+      assert(expressions[0].kind == EXPR_U32);
+      assert(expressions[0].data == 1);
+    } else {
+      check_failure(&interpreter, &metadata, splices, "maximum nesting depth exceeded");
+    }
+  }
+  check_failure(&interpreter, &metadata, "seq {instruction \"partial\"; 1", "expected '}'");
 
   // Fail after allocating text and collecting new metadata, not just at the first token.
   const struct { const char *source; const char *error; } failures[] = {

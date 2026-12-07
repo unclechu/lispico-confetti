@@ -166,6 +166,69 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Splice raw actual arguments only when substituted, preserving bindings.
+  // Definitions and instructions within a splice take effect in source order.
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "macro \"splice\" args value seq {seq {}; id value; 2}; "
+      "macro \"forward\" args value seq {expand-macro \"splice\" value}; "
+      "macro \"apply\" args operation {operation 3 4}; "
+      "macro \"identity\" args value {id value}; "
+      "seq {define \"SEQ_TEST\"; instruction \"first\"; "
+      "when-defined \"SEQ_TEST\" seq {instruction \"second\"}; "
+      "when-not-defined \"SEQ_TEST\" seq {error \"unselected\"}}; "
+      "+ 1 {expand-macro \"forward\" 10; expand-macro \"apply\" seq; "
+      "expand-macro \"identity\" {seq {20; 2}}; seq {}}",
+      NULL,
+      42,
+      2,
+      mapped
+    );
+    // A single source expression in a grouping block may expand to any
+    // number of siblings. An empty expansion is not an implicit `do`.
+    check_program(
+      &interpreter,
+      "1 + {seq {2; 3}} + {seq {}} + 36",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pair\" args seq {20; 21}; 1 + {expand-macro \"pair\"}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "seq {instruction \"partial\"; \"allocated\"; "
+      "macro \"abort\" args seq {seq {error \"splice failure\"}}; expand-macro \"abort\"}",
+      "splice failure",
+      mapped,
+      true
+    );
+    // A transparent wrapper cannot make a late include-once declaration valid.
+    check_parse_failure(
+      &interpreter,
+      "seq {1; instruction \"include-once\"}",
+      "must precede source expressions",
+      mapped
+    );
+    // Keep source-level grouping restrictions even though emitted arity is free.
+    check_parse_failure(
+      &interpreter,
+      "id {1; 2}",
+      "Block contains multiple expressions",
+      mapped
+    );
+    // A failed splice must leave the interpreter available for another parse.
+    check_program(&interpreter, "42", NULL, 42, 0, mapped);
+  }
+
   const char *basic =
     "macro \"foo\" args \"a\" \"b\" {* a 2; * b 4; + a 5}; + 10 {expand-macro \"foo\" 20 30}";
   check_program(&interpreter, basic, NULL, 195, 0, true);
@@ -824,6 +887,54 @@ int main(void) {
     ));
     result = evaluate(&interpreter, NULL, NULL);
     assert(result.kind == EVAL_OK && result.result.as.value.as.u32 == 42);
+    clean_evaluation(&interpreter);
+    clean_symbols(&interpreter);
+    clean_expressions(&interpreter);
+    free_program_metadata(&metadata);
+    clean_source_registry(&registry);
+  }
+  interpreter.storage.expression_source_locations = locations;
+  interpreter.storage.expression_source_location_capacity = 1024;
+
+  // An included splice can opt in to include-once before emitting its first
+  // expression. The second include contributes nothing, and its definition
+  // remains visible to later siblings in the parent splice.
+  write_file(
+    include_path,
+    "seq {seq {}; instruction \"include-once\"; define \"FROM_SEQ\"; 20; 21}"
+  );
+  const char *include_splice =
+    "1 + {seq {include \"included.confetti\"; include \"included.confetti\"; "
+    "when-not-defined \"FROM_SEQ\" {error}}}";
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    interpreter.storage.expression_source_locations = mapped ? locations : NULL;
+    interpreter.storage.expression_source_location_capacity = mapped ? 1024 : 0;
+    registry = (SourceRegistry) { .dynamic = true };
+    if (mapped) {
+      assert(register_source_file(
+        &registry,
+        source_path,
+        include_splice,
+        strlen(include_splice),
+        &main_id
+      ));
+    }
+    assert(parse_confetti_source_with_includes_diagnostic_metadata(
+      &interpreter,
+      include_splice,
+      strlen(include_splice),
+      source_path,
+      mapped ? &registry : NULL,
+      &metadata,
+      &error,
+      &diagnostic
+    ));
+    assert(interpreter.expression_count == 5); // List, `+`, and three operands.
+    assert(metadata.instructions_count == 1);
+    assert(strcmp(metadata.instructions->name, "include-once") == 0);
+    result = evaluate(&interpreter, NULL, NULL);
+    assert(result.kind == EVAL_OK);
+    assert(result.result.as.value.as.u32 == 42);
     clean_evaluation(&interpreter);
     clean_symbols(&interpreter);
     clean_expressions(&interpreter);

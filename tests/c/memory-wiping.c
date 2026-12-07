@@ -516,6 +516,12 @@ int main(void) {
     { "instruction \"partial\" \"secret\"; id \"allocated\"; error", "Parse-time error" },
     { "macro \"abort\" args {error}; expand-macro \"abort\"", "Parse-time error" },
     { "macro \"abort\" args x { error { macro-show \"a\\\\0b\"; id \" \"; macro-show {macro-type i32 x}; id \" \"; macro-stringify x } }; expand-macro \"abort\" 1_000", "TYPE_STRING(\"a\\0b\") TYPE_I32(1000) 1_000" },
+    {
+      "seq {instruction \"partial\" \"secret\"; \"allocated\"; "
+      "macro \"abort\" args x seq {seq {id x; error \"splice failure\"}}; "
+      "expand-macro \"abort\" \"argument\"}",
+      "splice failure"
+    },
   };
   size_t error_attempts = 0;
   for (size_t i = 0; i < sizeof(error_sources) / sizeof(error_sources[0]); ++i) {
