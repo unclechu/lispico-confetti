@@ -1,0 +1,5 @@
+[FAIL] Parsing failed: examples/macro-assert-failure.confetti:3:1: (macro-assert) assertion failed: Expected a positive limit, got TYPE_U32(0)
+1 | define "limit" 0
+2 | println "This never executes"
+3 | macro-assert {limit > 0; "Expected a positive limit, got "; macro-show limit}
+  | ↑

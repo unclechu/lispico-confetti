@@ -283,7 +283,7 @@ define "baz" {macro-type name "foo"} # Stores the literal name foo.
 ```
 
 Stored name values are not implicitly looked up a second time. Use
-`macro-get` to explicitly resolve a name-valued expression:
+`macro-get` to explicitly resolve a name or string-valued expression:
 
 ```confetti
 define "foo" 123
@@ -292,16 +292,26 @@ define "bar" {macro-type name "foo"}
 macro-get {macro-type name "foo"} # 123
 ```
 
-`macro-get` accepts exactly one expression yielding a `name`. It looks up
-the target using the ordinary restricted value-resolution rules and fails
-if that target is absent. If the target stores another name, the result is
-that name, not a further implicit lookup. The operation is usable directly
-or within restricted expressions. Use `descend {id NAME}` to emit a
-definition’s literal value without indirection. Syntax-inspection operations
-such as `macro-stringify` and `macro-show` still accept raw name syntax. Type
-identifiers, operation names, and the parameter operand of `arg-type-is`
-remain syntax positions. Ordinary runtime names and raw macro syntax
-substitution are unaffected.
+`macro-get` accepts exactly one expression yielding a `name` or string.
+It looks up the target using the ordinary restricted value-resolution rules
+and fails if that target is absent. The key must be nonempty and contain
+no embedded NUL bytes. If the target stores another name or string, the
+result is that literal, not a further implicit lookup. String keys are not
+subject to the runtime symbol-name length limit. For example:
+
+```confetti
+define "key" "foo"
+macro-get "foo" # 123
+macro-get key # 123
+macro-get {macro-str "f" "oo"} # 123
+```
+
+The operation is usable directly or within restricted expressions.
+Use `descend {id NAME}` to emit a definition’s literal value without
+indirection. Syntax-inspection operations such as `macro-stringify` and
+`macro-show` still accept raw name syntax. Type identifiers, operation names,
+and the parameter operand of `arg-type-is` remain syntax positions. Ordinary
+runtime names and raw macro syntax substitution are unaffected.
 
 Presence tests are independent of truth values: a definition containing
 `0` or `""` still satisfies `is-defined` and `when-defined`. Numeric values
@@ -426,8 +436,8 @@ source registry. Existing parser entry points remain available.
 
 This section documents Confetti notation for Lispico’s parse-time extensions.
 `macro-stringify`, `macro-show`, `macro-type`, `macro-str`, `macro-get`,
-variadic `error`, `seq`, `descend`, and the restricted evaluator are
-implemented. `macro-if` branch selection remains **TODO**. See
+variadic `error`, `macro-assert`, `seq`, `descend`, and the restricted
+evaluator are implemented. `macro-if` branch selection remains **TODO**. See
 Lispico’s parse-time extensions design for the shared expression-tree semantics.
 All transformations happen during parsing, never by evaluating Lispico runtime
 functions. Existing `macro`, `expand-macro`, `when-defined`, and
@@ -803,6 +813,36 @@ error {
 # Parse-time error: Expected at least 100 elements.
 ```
 
+#### Parse-time `macro-assert`
+
+`macro-assert COND [STRING-EXPR…]` requires a numeric parse-time condition,
+followed by zero or more parse-time string expressions. Numeric zero is
+false and nonzero is true. Every message fragment is resolved and validated
+in encounter order even when the assertion succeeds, like runtime `assert`.
+An argument block permits the condition and message to contain nested
+restricted expressions without invoking the runtime evaluator.
+
+```confetti
+define "LIMIT" 100
+macro-assert {LIMIT > 0}
+macro-assert {macro-get "LIMIT" == 100; "Unexpected limit"}
+macro-assert {
+  LIMIT < 10
+  "Expected less than 10, got "
+  macro-type s LIMIT
+}
+# (macro-assert) assertion failed: Expected less than 10, got 100
+```
+
+A successful assertion emits no runtime expression or metadata and does
+not itself prevent a later `include-once` declaration. A false condition
+stops parsing with `(macro-assert) assertion failed`, followed by `: ` and
+the concatenated message if any fragment is nonempty. Diagnostics use the
+same source locations, expansion traces, NUL handling, truncation, and
+failure cleanup as `error`. Unexpanded macros and unselected parse-time
+branches do not trigger assertions; a runtime `if` does not suppress them.
+`macro-assert` is not a literal-producing expression or a runtime function.
+
 **TODO — `macro-if` integration.** Once `macro-if` is implemented, the
 following conditional diagnostic will also be supported:
 
@@ -891,8 +931,8 @@ supplied as a bare literal name in an ordinary argument list.
       literal-only parse-time transformations, usable globally and during
       macro expansion; retain numeric spelling until conversion.
 - [x] Support computed definition keys, ordered parameter shadowing, and
-      explicit name indirection with `macro-get`.
-- [ ] Add `macro-assert` for parse-time assertions.
+      explicit name or string indirection with `macro-get`.
+- [x] Add `macro-assert` for parse-time assertions.
 - [ ] Design and add `macro-defer` for cleanup after macro expansion.
 - [ ] Add `macro-env-var-has` and `macro-env-var-read` for parse-time access
       to environment variables (including an optional default for reads).

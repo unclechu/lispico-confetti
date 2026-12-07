@@ -522,6 +522,19 @@ int main(void) {
     const char *expected;
   } error_sources[] = {
     {
+      "instruction \"partial\" \"secret\"; id \"allocated\"; "
+      "define \"key\" {macro-str \"some-\" \"name\"}; define key 42; "
+      "macro-assert {macro-get key == 42; macro-show {macro-get key}}; "
+      "macro \"require\" args key {macro-assert {macro-get key == 0; "
+      "\"Got \"; macro-show {macro-get key}}}; "
+      "expand-macro \"require\" {macro-str \"some-\" \"name\"}",
+      "(macro-assert) assertion failed: Got TYPE_U32(42)"
+    },
+    {
+      "define \"foo\" \"owned\"; macro-assert {1; macro-get {macro-str \"f\" \"oo\"}; 123}",
+      "(macro-assert) message must be a parse-time string"
+    },
+    {
       "define \"key\" {macro-str \"some-\" \"name\"}; define key \"owned\"; "
       "define \"ref\" {macro-type name key}; "
       "macro \"abort\" args x {define {macro-str \"x\"; macro-get ref}; "

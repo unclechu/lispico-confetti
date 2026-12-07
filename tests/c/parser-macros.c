@@ -166,6 +166,24 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // A successful parse-time assertion leaves neither its condition nor its
+  // diagnostic fragments in the runtime expression table.
+  const char *assertion_source = "macro-assert {1; macro-str \"unused\"}; 42";
+  char assertion_error[ERR_MSG_SIZE] = {0};
+  assert(parse_confetti_source(
+    &interpreter,
+    assertion_source,
+    strlen(assertion_source),
+    &assertion_error
+  ));
+  assert(interpreter.expression_count == 1);
+  assert(interpreter.expression_allocation_count == 0);
+  assert(expressions[0].kind == EXPR_U32);
+  assert(expressions[0].data == 42);
+  assert(expressions[0].first_child == EXPR_NONE);
+  assert(expressions[0].next == EXPR_NONE);
+  clean_expressions(&interpreter);
+
   // Splice raw actual arguments only when substituted, preserving bindings.
   // Definitions and instructions within a splice take effect in source order.
   for (int mapped = 0; mapped <= 1; ++mapped) {
@@ -548,6 +566,133 @@ int main(void) {
       0,
       mapped
     );
+    // Both key types use the same ordered lookup. String keys can be longer
+    // than runtime symbol names, since they are never emitted as name nodes.
+    check_program(
+      &interpreter,
+      "define \"value\" 42\n"
+      "define \"key\" {macro-str \"val\" \"ue\"}\n"
+      "macro-assert {macro-get \"value\" == 42}\n"
+      "macro-assert {macro-get key == 42}\n"
+      "macro-assert {macro-get {macro-str \"val\" \"ue\"} == 42}\n"
+      "define \"long-compile-time-definition-key-beyond-the-runtime-symbol-name-limit-123\" 42\n"
+      "macro-assert {macro-get "
+      "\"long-compile-time-definition-key-beyond-the-runtime-symbol-name-limit-123\" == 42}\n"
+      "macro \"check\" args value {\n"
+      "  macro-assert {macro-get \"value\" == 7; macro-show value}\n"
+      "  define \"value\" 42\n"
+      "  macro-assert {macro-get \"value\" == 42}\n"
+      "}\n"
+      "expand-macro \"check\" 7\n"
+      "macro \"apply\" args operation {operation 1}\n"
+      "expand-macro \"apply\" macro-assert\n"
+      "macro-assert -1\n"
+      "macro-assert 0.5 \"\"\n"
+      "macro-assert {or {1; macro-get \"missing\"}}\n"
+      "when-defined \"MISSING\" {macro-assert 0}\n"
+      "macro \"unused\" args {macro-assert 0}\n"
+      "+ 40 {macro-assert 1; 2}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro-assert 0",
+      "(macro-assert) assertion failed",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro-assert 0 \"\" \"\"",
+      "(macro-assert) assertion failed",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "define \"value\" 0; macro-assert {id value; \"Expected \"; macro-show value}",
+      "(macro-assert) assertion failed: Expected TYPE_U32(0)",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro-assert -0.0 \"a\\\\0b\" \"ignored\"",
+      "(macro-assert) assertion failed: a",
+      mapped,
+      true
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-assert",
+      "expects at least 1 argument",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-assert \"not numeric\"",
+      "condition must be a numeric value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-assert 1 123",
+      "message must be a parse-time string",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-assert 0 \"a\\\\0b\" 123",
+      "message must be a parse-time string",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-assert {+ 1 2}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-assert {1; macro-get \"missing\"}",
+      "references an undefined compile-time name",
+      mapped
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro \"require\" args value {macro-assert {value > 0; macro-show value}}; "
+      "expand-macro \"require\" 0",
+      "(macro-assert) assertion failed: TYPE_U32(0)",
+      mapped,
+      true
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {macro-assert 1}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"foo\" 42; macro-get \"foo\\\\0bar\"",
+      "key must be nonempty and contain no NUL bytes",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-get \"\"",
+      "key must be nonempty and contain no NUL bytes",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-get \"missing\"",
+      "references an undefined compile-time name",
+      mapped
+    );
     // The computed key can borrow the very definition being replaced or removed.
     check_program(
       &interpreter,
@@ -587,19 +732,19 @@ int main(void) {
     check_parse_failure(
       &interpreter,
       "macro-get",
-      "expects exactly one parse-time name expression",
+      "expects exactly one parse-time expression",
       mapped
     );
     check_parse_failure(
       &interpreter,
       "macro-get {macro-type name \"x\"; macro-type name \"y\"}",
-      "expects exactly one parse-time name expression",
+      "expects exactly one parse-time expression",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "macro-get \"x\"",
-      "expects a name value",
+      "macro-get 123",
+      "expects a name or string value",
       mapped
     );
     check_parse_failure(
@@ -1475,6 +1620,33 @@ int main(void) {
     strcpy(long_error + used, " 1");
     check_parse_failure_impl(
       &interpreter, long_error, "(error) arguments must be parse-time strings", mapped, true
+    );
+
+    // Reuse the same fragments for a failed assertion. The diagnostic prefix
+    // counts towards the buffer limit, and later fragments still need validation.
+    const char assertion_head[] = "macro-assert 0";
+    size_t old_head_length = sizeof("error") - 1u; // -1 excludes `\0`.
+    size_t new_head_length = sizeof(assertion_head) - 1u; // -1 excludes `\0`.
+    size_t fragments_length = used - old_head_length;
+    memmove(
+      long_error + new_head_length,
+      long_error + old_head_length,
+      fragments_length
+    );
+    memcpy(long_error, assertion_head, new_head_length);
+    used = new_head_length + fragments_length;
+    strcpy(long_error + used, "");
+    const char assertion_prefix[] = "(macro-assert) assertion failed: ";
+    // Replace the initial diagnostic bytes, leaving the remaining `x`s intact.
+    memcpy(expected, assertion_prefix, sizeof(assertion_prefix) - 1u); // Exclude `\0`.
+    check_parse_failure_impl(&interpreter, long_error, expected, mapped, true);
+    strcpy(long_error + used, " 1");
+    check_parse_failure_impl(
+      &interpreter,
+      long_error,
+      "(macro-assert) message must be a parse-time string",
+      mapped,
+      true
     );
     check_program(&interpreter, "42", NULL, 42, 0, mapped);
   }
