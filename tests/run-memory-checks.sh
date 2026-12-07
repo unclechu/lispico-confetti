@@ -57,9 +57,8 @@ case "$1" in
       OUTPUT_EXECUTABLE_NAME="$LISPICO_EXECUTABLE" ./build.sh
       tests/run-c.sh
       tests/run-examples.sh
-      # TODO
-      # tests/run-cli.sh
-      # tests/run-source-highlight.sh
+      tests/run-cli.sh
+      tests/run-source-highlight.sh
     )
     ;;
 
@@ -67,9 +66,7 @@ case "$1" in
     # TSan cannot be combined with ASan or run under Valgrind.
     export CFLAGS="${CFLAGS:-} -O1 -g -fno-omit-frame-pointer -fsanitize=thread"
     export TSAN_OPTIONS='halt_on_error=1:exitcode=66'
-    # TODO
-    echo "[TODO] Implement"
-    # (set -o xtrace; tests/run-c.sh tests/c/interpreter-multi-thread.c)
+    (set -o xtrace; tests/run-c.sh tests/c/interpreter-multi-thread.c)
     ;;
 
   valgrind)
@@ -78,23 +75,19 @@ case "$1" in
     >/dev/null type valgrind
     export C_TEST_VALGRIND=1
 
-    echo "[TODO] Implement"
-    exit 0
+    RUN_C_TESTS_CMD=(
+      tests/run-c.sh
+      tests/c/parser-limits.c
+      tests/c/parser-include-robustness.c
+      tests/c/parser-macros.c
+      tests/c/control-flow-interactions.c
+      tests/c/evaluation-reuse.c
+      tests/c/returned-value-lifetime.c
+      tests/c/storage-boundaries.c
+      tests/c/memory-wiping.c
+    )
 
-    # RUN_C_TESTS_CMD=(
-    #   tests/run-c.sh
-    #   # TODO
-    #   # tests/c/parser-limits.c
-    #   # tests/c/parser-include-robustness.c
-    #   # tests/c/parser-macros.c
-    #   # tests/c/control-flow-interactions.c
-    #   # tests/c/evaluation-reuse.c
-    #   # tests/c/returned-value-lifetime.c
-    #   # tests/c/storage-boundaries.c
-    #   # tests/c/memory-wiping.c
-    # )
-    #
-    # (set -o xtrace; "${RUN_C_TESTS_CMD[@]}")
+    (set -o xtrace; "${RUN_C_TESTS_CMD[@]}")
     ;;
 
   *)

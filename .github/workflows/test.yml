@@ -31,6 +31,16 @@ jobs:
         env:
           LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
 
+      - name: Run CLI executable tests
+        run: bash tests/run-cli.sh
+        env:
+          LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
+
+      - name: Run source highlighting tests
+        run: LISPICO_CONFETTI_TEST_REQUIRE_BAT=1 bash tests/run-source-highlight.sh
+        env:
+          LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
+
       - name: Measure time and memory usage for all examples
         run: nix-shell --run ./tests/measure-examples.sh
         env:
@@ -109,7 +119,9 @@ jobs:
           )
 
       - name: Run memory checks (${{ matrix.mode }})
-        run: nix-shell --pure --run './tests/run-memory-checks.sh ${{ matrix.mode }}'
+        run: |
+          nix-shell --pure --run \
+            'LISPICO_CONFETTI_TEST_REQUIRE_BAT=1 ./tests/run-memory-checks.sh ${{ matrix.mode }}'
 
       # Avoid the CI job finishing with a warning
       - name: Cleanup Nix-provided sources builds (substitution for Git submodules)

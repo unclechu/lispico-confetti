@@ -46,6 +46,24 @@ else
   (( failed += 1 ))
 fi
 
+echo '=== Running CLI executable tests ======================================='
+if (set -o xtrace; tests/run-cli.sh); then
+  printf '%s[PASS]%s CLI executable tests passed\n' "$O_PASS_COLOR" "$O_RESET_COLOR"
+  (( passed += 1 ))
+else
+  >&2 printf '%s[FAIL]%s CLI executable tests failed\n' "$E_FAIL_COLOR" "$E_RESET_COLOR"
+  (( failed += 1 ))
+fi
+
+echo '=== Running source highlighting tests =================================='
+if (set -o xtrace; tests/run-source-highlight.sh); then
+  printf '%s[PASS]%s Source highlighting tests passed\n' "$O_PASS_COLOR" "$O_RESET_COLOR"
+  (( passed += 1 ))
+else
+  >&2 printf '%s[FAIL]%s Source highlighting tests failed\n' "$E_FAIL_COLOR" "$E_RESET_COLOR"
+  (( failed += 1 ))
+fi
+
 if (( failed != 0 )); then
   PASS_HL=$O_SECONDARY_COLOR
   FAIL_HL=$O_FAIL_COLOR

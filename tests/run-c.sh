@@ -199,9 +199,7 @@ build-c-sources() {
     lispico/src/*.c
     confetti/confetti.c
     generated/confetti_unidata.c
-
-    # Not used for Lispico Confetti yet
-    # tests/c/utils/*.c
+    tests/c/utils/*.c
   )
   SOURCE_FILES=()
   for source in "${SOURCES[@]}"; do
@@ -243,7 +241,7 @@ build-c-sources() {
     if ! wait -- "$pid"; then build_failed=1; fi
   done
   if (( build_failed != 0 )); then
-    >&2 pritnf \
+    >&2 printf \
       '%s[CRITICAL FAIL]%s build-c-sources: Failed to build C objects!' \
       "$E_FAIL_COLOR" "$E_RESET_COLOR"
     return 1

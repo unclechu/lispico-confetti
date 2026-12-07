@@ -1591,18 +1591,23 @@ $ ./build.sh
 
 $ tests/run-examples.sh
 $ tests/run-c.sh
+$ tests/run-cli.sh
+$ tests/run-source-highlight.sh
 ```
 
-**TODO:**
-The standalone parser tests are in `tests/c/parse-cli-args.c` and run with
+The standalone CLI parser tests are in `tests/c/parse-cli-args.c` and run with
 `tests/run-c.sh`. The executable integration tests in `tests/run-cli.sh` check
 argument parsing, typed scalars and arrays, interpolation, freezing, and
 CLI error behavior. `tests/run-source-highlight.sh` tests the `bat` preset
 with a fake executable, including tab conversion and silent fallback, as well
 as shell execution, context variables, environment overrides, and warnings.
-All are also run in CI.
+When the Nix-provided `bat-with-confetti` is available, the suite also
+compares the real highlighted excerpt with the output from `bat` using its
+Confetti syntax. CI requires the real highlighter
+(`LISPICO_CONFETTI_TEST_REQUIRE_BAT=1`);
+local runs without `bat` still exercise the deterministic fake.
+All are run in CI.
 
-**TODO:**
 The `tests/c/memory-wiping.c` suite verifies `wipe_memory()` directly and
 uses GNU-compatible linker wrappers (configured in `memory-wiping.env`)
 to inspect the full requested allocation size immediately before `free()`.
@@ -1610,8 +1615,20 @@ It checks runtime buffers, expression allocations, metadata, temporary parser
 allocations and recursive local snapshots on success and failure, including
 injected parser allocation failures. The wrappers are test-only, require a
 linker supporting `--wrap`, and do not alter the interpreter’s allocator API.
-The tracked scenarios do not exercise `realloc()` or constitute a general
-heap leak check; sanitizer and leak-checking builds are separate.
+Confetti’s raw parser allocations and growable translation descriptor arrays
+are tracked for exact release (including `realloc()` success and failure),
+but are not subject to the wiping requirement. The owned text, runtime,
+metadata, macro and local-snapshot allocations must still be wiped before
+release. The tests inject failure at every allocation request in a representative
+parse with macros and metadata. This is not a general heap leak check;
+sanitizer and leak-checking builds are separate.
+
+The Confetti-specific parser limits and include robustness suites check the
+actual frontend’s resource limits, failure atomicity, source-map handling,
+include chains and recovery. The macro, control-flow, evaluation reuse,
+returned-value lifetime and storage-boundary suites use Confetti source directly.
+The multithreaded suite concurrently parses and evaluates independent programs
+using independent interpreter storage.
 
 ### Sanitizers and leak checking
 
@@ -1628,7 +1645,7 @@ nix-shell --pure --run './tests/run-memory-checks.sh valgrind'
   Builds the interpreter and all C tests with `-O1 -g`, frame pointers and
   `-fsanitize=address,undefined`. Leak detection is enabled, recovery is
   disabled and diagnostics cause a nonzero exit status. Runs all C tests,
-  example regressions, file I/O, CLI and source highlighting tests against
+  example regressions, CLI and source highlighting tests against
   the instrumented builds.
 * `thread`: ThreadSanitizer instruments all interpreter objects and the
   multithreaded test, independently of the address sanitizer build. Data
@@ -1654,7 +1671,6 @@ with the existing kernel setting.
 The C runner can also build a selected set of suites from shared interpreter
 objects, e.g.:
 
-**TODO:**
 ```sh
 tests/run-c.sh tests/c/parser-limits.c tests/c/memory-wiping.c
 ```
