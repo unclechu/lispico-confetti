@@ -210,40 +210,91 @@ in ordinary calls: it emits one scoped sequence expression when selected.
 For example, `when-defined "DEBUG" do {id 1; id 2}` is equivalent to Lispico’s
 `(when-defined "DEBUG" (do 1 2))`. The same applies to `when-not-defined`.
 
-Use `-DDEBUG` (or `--define DEBUG`) to seed a presence-only compile-time
-flag, or declare it directly in the source:
+`define "NAME" [VALUE]` creates or replaces a global compile-time definition.
+`undefine "NAME"` removes a definition; removing an absent name is harmless.
+Omitting `VALUE` stores `u32:1`, as with the original flag syntax. The value
+may be a numeric or string literal, a reference to an existing definition
+or macro parameter, or a restricted parse-time expression producing a
+`u32`, `i32`, `f32`, `s` or `name` value:
 
 ```confetti
-define "NAME"
-define "NAME" # A duplicate has no effect.
-when-not-defined "ASSERTIONS" { define "ASSERTIONS" }
-when-defined "DEBUG" { define "LOGGING" }
+define "smth"
+define "smth" 123
+define "smth" -123
+define "smth" 123.456
+define "smth" "some string"
+define "smth" {macro-type name "some-name"}
+define "smth" {macro-type name {macro-str "some-" "name"}}
 ```
 
-`define "NAME"` and `undefine "NAME"` are equivalent to Lispico’s
-`(define "NAME")` and `(undefine "NAME")`. Both expect one nonempty literal
-string without embedded NUL bytes, a leading dash or an `=` assignment.
-Macro-generated forms may use a parameter bound to a literal string.
+The CLI supports `-DNAME`, `-D NAME`, `--define NAME`, and `--define=NAME`,
+including `NAME=TYPE:VALUE` assignments in each form. The `=` is required to
+separate a definition name from its typed value. The last CLI definition of
+a name wins. Numeric values use the runtime CLI scalar parser; strings and
+names use the bytes after `TYPE:`. Quote arguments containing spaces for the
+shell. For example:
 
-Source and CLI flags form one presence-only set. Defining an existing flag or
-undefining an absent flag has no effect. Changes take effect in encounter
-order, across includes, selected conditions and macro expansions. They do
-not retroactively change earlier conditions or affect runtime variables.
+```sh
+lispico-confetti -DDEBUG -Dlimit=u32:123 -Doffset=i32:-123 \
+  -Dratio=f32:1.25 '-Dmessage=s:Hello there' -Dtarget=name:foo program.confetti
+```
+
+All definitions share one context and take effect in encounter order, across
+includes, selected conditions and macro expansions. Values are resolved before
+replacing the old entry, and stored as snapshots rather than deferred
+expressions or aliases. Macro bindings take precedence over global definitions
+in restricted value expressions:
 
 ```confetti
-# Run with `-DDEBUG`.
-when-defined "DEBUG" { println "Before" }
+define "smth" "hello"
+define "smth2" "there"
+macro "greet" args smth {
+  println {macro-type s smth; " "; macro-type s smth2}
+}
+expand-macro "greet" "hi" # Prints “hi there”.
+```
+
+A bare name used as a `define` initializer must resolve to an existing
+compile-time value, including through macro parameter forwarding. An
+unresolved name is a parse-time error, never an implicit name literal.
+Construct a name explicitly with `macro-type name "foo"`, regardless of
+whether a definition of that spelling exists. For example:
+
+```confetti
+define "foo" 123
+define "bar" foo # Copies the u32 value 123.
+define "baz" {macro-type name "foo"} # Stores the literal name foo.
+```
+
+Stored name values are not looked up a second time. Use `descend {id NAME}`
+to emit a definition’s literal value. Syntax-inspection operations such as
+`macro-stringify` and `macro-show` still accept raw name syntax. Type
+identifiers, operation names, and the parameter operand of `arg-type-is`
+remain syntax positions. Ordinary runtime names are unaffected.
+
+Presence tests are independent of truth values: a definition containing
+`0` or `""` still satisfies `is-defined` and `when-defined`. Numeric values
+may be tested for truth in restricted boolean expressions.
+
+```confetti
+# Run with `-DDEBUG=i32:42`.
+when-defined "DEBUG" {println "Before"}
 undefine "DEBUG"
-when-not-defined "DEBUG" { println "After" }
-define "DEBUG"
-when-defined "DEBUG" { println "Defined again" }
+when-not-defined "DEBUG" {println "After"}
+define "DEBUG" # Restores presence with the default u32 value 1.
+when-defined "DEBUG" {println "Defined again"}
 ```
 
-Both forms are allowed before `include-once` and consume no runtime
+Both forms require a nonempty literal string name without embedded NUL bytes,
+a leading dash or an `=` character. Macro-generated declarations may use a
+parameter bound to a literal string as the definition name. CLI `name` values
+follow the symbol-key size and nonempty requirements of `macro-type name`.
+Both operations are allowed before `include-once` and consume no runtime
 expressions, symbols, expression allocations or program instruction metadata.
-Source changes are stored separately from the borrowed host definitions and
-released at the end of each parse, including on failure. A new parse starts
-with the original host flags, even if an earlier parse undefined them.
+Source changes are stored separately from borrowed host definitions. Replaced
+values and removed source-only entries are wiped and freed, and all remaining
+source overrides are released at the end of each parse, including on failure.
+A new parse starts with the original host values.
 
 Unselected branches have no parse-time or runtime effects: their flag changes,
 macro definitions, includes, instructions and expressions do not take effect.
@@ -342,7 +393,7 @@ functions. Existing `macro`, `expand-macro`, `when-defined`, and
 resulting literal without a runtime wrapper. Numeric types are preserved;
 boolean results are `u32` values `0` or `1`. Resolved names (bound macro
 arguments or names produced by `macro-type`) become runtime name
-expressions. Unbound bare operands remain invalid — use
+expressions. Bare operands without a binding or definition remain invalid — use
 `macro-type name "foo"` to explicitly produce a name or `macro-stringify`
 for its text.
 
@@ -406,7 +457,7 @@ macro-if { is-defined "DEBUG" && is-not-defined "RELEASE" } seq {
 
 `macro-if` will work at top level, **in included files from its first
 implementation**, inside macros, and inside other selected parse-time
-conditions. It uses the same presence-only definitions as `-D`, `define`,
+conditions. It uses the same typed compile-time definitions as `-D`, `define`,
 `undefine`, `when-defined`, and `when-not-defined`. Only the selected branch
 is translated and expanded; the other branch has no parse-time or runtime
 effects beyond Confetti’s obligatory structural parsing. Existing conditional
@@ -504,8 +555,8 @@ that context. Definition predicates work **outside macros**, including in
 included files. Supported type identifiers are `name`, `s`, `u32`, `i32`,
 `f32`, and `number` (any of the three numeric literal types). Ordinary call
 syntax matches none of these types and is never executed. A recognized
-restricted expression supplied as an argument is resolved to its literal
-kind before testing.
+restricted expression or reference to a global definition supplied as an
+argument is resolved to its literal kind before testing.
 
 All six comparison operators are **type-strict**, just like the Lispico
 runtime operators. For numeric literals, comparisons require two operands
@@ -516,13 +567,12 @@ String literals compare their actual bytes using the evaluator’s
 versus string, or any other incompatible type combination, also fails during
 parsing **if reached**.
 
-Inside restricted expressions, bare operands such as `left` and `right`
-are **references to declared macro parameters**, not standalone unquoted name
-literals. The parser resolves each reference to the supplied argument syntax
-before comparison. Two bound parameters may be compared directly whenever
-their resolved literal types match, including two supplied `name` arguments:
-`==` and `!=` compare the latter by exact name spelling. An unbound parameter
-is a parse-time error; it is not an implicit runtime variable reference.
+Inside restricted comparisons, bare operands such as `left` and `right`
+refer to declared macro parameters or global compile-time definitions, not
+standalone unquoted name literals. Resolved literal values may be compared
+when their types match, including names with `==` and `!=`, which compare
+their exact spelling. A bare operand without a binding or definition is a
+parse-time error; it is not an implicit runtime variable reference.
 
 Ordering a supplied `name` is unsupported. To order names, or compare the
 text of a name against a string literal, use `macro-stringify`; diagnostics
@@ -660,7 +710,7 @@ parsing diagnostic, rather than a runtime `fail`. With no arguments, `error`
 reports the default message `Parse-time error`. Literal strings, substituted
 string arguments (including nested forwarding), and string-producing
 literal transformations are supported.
-Non-string arguments, unbound names, and runtime calls such as `str` or `type`
+Non-string results and runtime calls such as `str` or `type`
 are rejected without evaluation.
 
 ```confetti

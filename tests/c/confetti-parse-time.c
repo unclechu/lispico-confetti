@@ -354,14 +354,14 @@ int main(void) {
     "macro \"choose\" args {when-defined \"LATER\" 42; "
     "when-not-defined \"LATER\" {id 1 + 2 * 3}}\n"
     "define \"LATER\"\nexpand-macro \"choose\"\n", NULL, 42, 0);
-  check_failure(&interpreter, "define\n", "exactly one literal string");
-  check_failure(&interpreter, "define NAME\n", "exactly one literal string");
-  check_failure(&interpreter, "define 42\n", "exactly one literal string");
-  check_failure(&interpreter, "define \"A\" \"B\"\n", "exactly one literal string");
+  check_failure(&interpreter, "define\n", "literal string name");
+  check_failure(&interpreter, "define NAME\n", "literal string name");
+  check_failure(&interpreter, "define 42\n", "literal string name");
+  check_failure(&interpreter, "define \"A\" \"B\" \"C\"\n", "literal string name");
   check_failure(&interpreter, "define \"\"\n", "nonempty");
   check_failure(&interpreter, "define \"A\\\\0B\"\n", "null bytes");
   check_failure(&interpreter, "define \"-A\"\n", "dash");
-  check_failure(&interpreter, "define \"A=B\"\n", "do not accept values");
+  check_failure(&interpreter, "define \"A=B\"\n", "cannot contain");
   check_failure(&interpreter, "define \"FAILED\"\ndefine\n", "literal string");
   check_program(&interpreter, "when-not-defined \"FAILED\" 42\n", NULL, 42, 0);
   check_failure(&interpreter,

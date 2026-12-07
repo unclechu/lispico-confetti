@@ -1,3 +1,3 @@
-[FAIL] Parsing failed: examples/fail/descend-unbound-parameter.confetti:1:1: Unbound macro parameter in parse-time expression
+[FAIL] Parsing failed: examples/fail/descend-unbound-parameter.confetti:1:1: Unbound macro parameter or undefined compile-time name
 1 | descend {unknown == unknown}
   | ↑

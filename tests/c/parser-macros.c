@@ -399,7 +399,7 @@ int main(void) {
     check_parse_failure(
       &interpreter,
       "\"partial\"; undefine \"A=B\"",
-      "do not accept values",
+      "cannot contain",
       mapped
     );
     check_parse_failure(
@@ -407,6 +407,129 @@ int main(void) {
       "\"partial\"; macro \"disable\" args flag {undefine flag};"
       " expand-macro \"disable\" 1",
       "(undefine) expects exactly one literal string flag name",
+      mapped
+    );
+  }
+
+  // Typed host values and source overrides use the same parse-time namespace.
+  // The host numeric value omits its spelling to exercise canonical formatting.
+  ParseTimeDefinition typed_host = {
+    .name = "HOST",
+    .value = { .kind = EXPR_U32, .data = 41u },
+  };
+  ParseTimeDefinition earlier_host = { .name = "HOST", .next = &typed_host };
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "assert {descend {HOST == 41}}\n"
+      "define \"HOST\" 42\n"
+      "assert {descend {HOST == 42}}\n"
+      "define \"HOST\" {macro-type i32 HOST}\n"
+      "assert {descend {HOST == {macro-type i32 42}}}\n"
+      "define \"HOST\" HOST\n"
+      "assert {id {macro-show HOST} == \"TYPE_I32(42)\"}\n"
+      "undefine \"HOST\"\n"
+      "assert {descend {is-not-defined \"HOST\"}}\n"
+      "define \"HOST\"\n"
+      "assert {descend {id HOST}}\n"
+      "define \"ZERO\" 0\n"
+      "assert {descend {is-defined \"ZERO\"}}\n"
+      "assert {id {descend {or ZERO}} == 0}\n"
+      "when-defined \"ZERO\" {define \"TEXT\" \"a\\\\0b\"}\n"
+      "assert {descend {TEXT == \"a\\\\0b\"}}\n"
+      "define \"TEXT\" {macro-str TEXT \"c\"}\n"
+      "assert {descend {TEXT == \"a\\\\0bc\"}}\n"
+      "define \"COPY\" TEXT\n"
+      "undefine \"TEXT\"\n"
+      "assert {descend {COPY == \"a\\\\0bc\"}}\n"
+      "define \"EMPTY\" \"\"\n"
+      "assert {descend {is-defined \"EMPTY\"}}\n"
+      "define \"N\" 1_000\n"
+      "assert {id {macro-stringify N} == \"1_000\"}\n"
+      "define \"N\" 1000\n"
+      "assert {id {macro-stringify N} == \"1000\"}\n"
+      "define \"N\" 1.25\n"
+      "assert {id {macro-show N} == \"TYPE_F32(1.25)\"}\n"
+      "define \"foo\" 123\n"
+      "define \"bar\" foo\n"
+      "define \"baz\" {macro-type name \"foo\"}\n"
+      "define \"copy-name\" baz\n"
+      "assert {descend {bar == 123}}\n"
+      "assert {id {macro-show baz} == \"TYPE_NAME(foo)\"}\n"
+      "assert {id {macro-show copy-name} == \"TYPE_NAME(foo)\"}\n"
+      "macro \"save\" args value {define \"SAVED-NAME\" value}\n"
+      "macro \"forward\" args value {expand-macro \"save\" value}\n"
+      "expand-macro \"forward\" {macro-type name \"unbound\"}\n"
+      "assert {id {macro-show SAVED-NAME} == \"TYPE_NAME(unbound)\"}\n"
+      "assert {id {macro-stringify unbound} == \"unbound\"}\n"
+      "define \"N\" {macro-type name {macro-str \"some-\" \"name\"}}\n"
+      "define \"some-name\" 99\n"
+      "assert {id {macro-show N} == \"TYPE_NAME(some-name)\"}\n"
+      "var \"some-name\" 9\n"
+      "assert {id {descend {id N}} == 9}\n"
+      "define \"PARAM\" \"global\"\n"
+      "define \"SUFFIX\" \"there\"\n"
+      "macro \"shadow\" args PARAM {\n"
+      "  assert {id {macro-str PARAM \" \" SUFFIX} == \"hi there\"}\n"
+      "  assert {descend {arg-type-is PARAM s}}\n"
+      "  define \"SAVED\" PARAM\n"
+      "}\n"
+      "expand-macro \"shadow\" \"hi\"\n"
+      "assert {descend {PARAM == \"global\"}}\n"
+      "assert {descend {SAVED == \"hi\"}}\n"
+      "when-defined \"ABSENT\" {define \"PARAM\" 0}\n"
+      "assert {descend {PARAM == \"global\"}}\n"
+      "define \"PARAM\" {or {0; 1; error \"unreachable\"}}\n"
+      "assert {descend {id PARAM}}\n"
+      "42\n",
+      &earlier_host,
+      42,
+      0,
+      mapped
+    );
+    // Redefinition and removal must never mutate host storage across parses.
+    assert(typed_host.value.kind == EXPR_U32 && typed_host.value.data == 41u);
+    assert(typed_host.value.text == NULL && typed_host.next == NULL);
+    assert(earlier_host.next == &typed_host && earlier_host.value.kind == 0);
+    check_program(
+      &interpreter,
+      "assert {descend {HOST == 41}}; 42",
+      &earlier_host,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; define \"X\" {+ 1 2}",
+      "(define) expects a parse-time literal value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"bar\" unknown-name",
+      "(define) references an undefined compile-time name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"foo\" 123; undefine \"foo\"; define \"bar\" foo",
+      "(define) references an undefined compile-time name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"value\" 123; "
+      "macro \"save\" args value {define \"bar\" value}; "
+      "macro \"forward\" args arg {expand-macro \"save\" arg}; "
+      "expand-macro \"forward\" unknown-name",
+      "(define) references an undefined compile-time name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"X\" 42; undefine \"X\"; descend {id X}",
+      "Unbound macro parameter",
       mapped
     );
   }
@@ -1471,13 +1594,13 @@ int main(void) {
   ParseTimeDefinition include_host = { .name = "HOST" };
   write_file(
     include_path,
-    "define \"FROM_INCLUDE\"; descend {is-defined \"FROM_INCLUDE\"}; "
+    "define \"FROM_INCLUDE\" FROM_PARENT; descend {FROM_INCLUDE == \"shared\"}; "
     "undefine \"FROM_PARENT\"; undefine \"HOST\"; descend {is-not-defined \"HOST\"}"
   );
   const char *included_condition =
-    "define \"FROM_PARENT\"; "
+    "define \"FROM_PARENT\" \"shared\"; "
     "+ {descend {is-not-defined \"FROM_INCLUDE\"}; include \"included.confetti\"; "
-    "descend {is-defined \"FROM_INCLUDE\"}; descend {is-not-defined \"FROM_PARENT\"}; "
+    "descend {FROM_INCLUDE == \"shared\"}; descend {is-not-defined \"FROM_PARENT\"}; "
     "descend {is-not-defined \"HOST\"}}";
   for (int mapped = 0; mapped <= 1; ++mapped) {
     interpreter.storage.expression_source_locations = mapped ? locations : NULL;

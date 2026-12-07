@@ -1,0 +1,4 @@
+TYPE_U32(1_000)
+TYPE_I32(1000)
+hi there
+SYM_EMPTY

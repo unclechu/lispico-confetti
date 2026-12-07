@@ -346,7 +346,9 @@ static void check_saved_locals(Interpreter *interpreter, bool fail) {
 // deliberately irrelevant. Repeated text keeps the final literal count small.
 static const char metadata_source[] =
   "undefine \"HOST\"; define \"HOST\"; undefine \"HOST\"; "
-  "define \"TEMP\"; undefine \"TEMP\"; "
+  "define \"TEMP\" \"a\\\\0b\"; define \"TEMP\" {macro-str TEMP \"c\"}; "
+  "define \"HOST\" TEMP; define \"COPY\" HOST; undefine \"HOST\"; "
+  "undefine \"TEMP\"; undefine \"COPY\"; "
   "define \"FLAG\"; "
   "macro \"emit\" args \"x\" {instruction \"macro-meta\" x}; "
   "expand-macro \"emit\" \"m\\\\0eta\"; "
@@ -519,6 +521,12 @@ int main(void) {
     const char *source;
     const char *expected;
   } error_sources[] = {
+    {
+      "define \"value\" {macro-str \"owned\" \" text\"}; "
+      "macro \"save\" args value {define \"bar\" value}; "
+      "expand-macro \"save\" unknown-name",
+      "(define) references an undefined compile-time name"
+    },
     { "instruction \"partial\" \"secret\"; id \"allocated\"; error \"failed \" \"message\"", "failed message" },
     { "instruction \"partial\" \"secret\"; id \"allocated\"; "
       "macro \"abort\" args x {error \"failed \" x}; expand-macro \"abort\" \"message\"", "failed message" },

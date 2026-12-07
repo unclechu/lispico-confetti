@@ -2948,6 +2948,8 @@ static bool emit_confetti_syntax(
     if (
       strcmp(name, "macro") == 0 ||
       strcmp(name, "instruction") == 0 ||
+      strcmp(name, "define") == 0 ||
+      strcmp(name, "undefine") == 0 ||
       strcmp(name, "error") == 0 ||
       literal_form ||
       strcmp(name, "expand-macro") == 0
@@ -2959,18 +2961,6 @@ static bool emit_confetti_syntax(
       if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);
       free_macro_nodes(raw);
       return success;
-    }
-    if (strcmp(name, "define") == 0 || strcmp(name, "undefine") == 0) {
-      bool defined = strcmp(name, "define") == 0;
-      const ExpressionAllocation *flag = syntax_text(syntax, first, EXPR_STRING);
-      if (flag == NULL || syntax->expressions[first].next != EXPR_NONE)
-        return parser_fail(
-          parser,
-          defined
-            ? "(define) expects exactly one literal string flag name"
-            : "(undefine) expects exactly one literal string flag name"
-        );
-      return set_parse_time_flag(parser, flag->data, flag->length, defined);
     }
     if (strcmp(name, "include") == 0 && parser->includes != NULL) {
       parser->has_source_expressions = true;

@@ -98,6 +98,81 @@ static void check(
   report_test(name, ok, "true", ok ? "true" : "false", passed, failed);
 }
 
+// Check the compile-time list independently of runtime variable definitions.
+static void test_compile_time_definitions(size_t *passed, size_t *failed) {
+  char text[] = "S=s:a=b:c";
+  char *argv[] = {
+    "lispico-confetti",
+    "-Dlimit=u32:1",
+    "--define=limit=i32:42",
+    "-D", text,
+    "-Dtarget=name:foo",
+    "-Dflag=f32:1.5",
+    "-Dflag",
+    "--", "-Dlimit=u32:100",
+  };
+  CliOptions options = {0};
+  char error[ERR_MSG_SIZE] = {0};
+  CliParseStatus status = parse_cli_args(
+    sizeof(argv) / sizeof(argv[0]),
+    argv,
+    &options,
+    error,
+    sizeof(error)
+  );
+  check("typed compile-time arguments parse", status == CLI_PARSE_OK, passed, failed);
+
+  const ParseTimeDefinition *limit = options.compile_time_definitions;
+  const ParseTimeDefinition *string = limit != NULL ? limit->next : NULL;
+  const ParseTimeDefinition *target = string != NULL ? string->next : NULL;
+  const ParseTimeDefinition *flag = target != NULL ? target->next : NULL;
+  int32_t number = 0;
+  if (limit != NULL) memcpy(&number, &limit->value.data, sizeof(number));
+  check(
+    "last typed definition wins",
+    limit != NULL &&
+      strcmp(limit->name, "limit") == 0 &&
+      limit->value.kind == EXPR_I32 &&
+      number == 42,
+    passed,
+    failed
+  );
+  // The text starts after the four bytes of “S=s:”. The name is owned by
+  // the CLI list; the string’s contents still borrow the original argv.
+  check(
+    "definition string borrows argv",
+    string != NULL &&
+      strcmp(string->name, "S") == 0 &&
+      string->value.kind == EXPR_STRING &&
+      string->value.text == (text + 4u) &&
+      string->value.text_length == 5u &&
+      strcmp(string->value.text, "a=b:c") == 0,
+    passed,
+    failed
+  );
+  check(
+    "definition name value",
+    target != NULL &&
+      target->value.kind == EXPR_NAME &&
+      strcmp(target->value.text, "foo") == 0,
+    passed,
+    failed
+  );
+  check(
+    "flag replaces typed value without adding another list node",
+    flag != NULL &&
+      flag->value.kind == EXPR_U32 &&
+      flag->value.data == 1u &&
+      flag->next == NULL &&
+      options.compile_time_definitions_tail == flag &&
+      options.definition_count == 0,
+    passed,
+    failed
+  );
+  clean_cli_args(&options);
+  check("cleanup preserves borrowed argv", strcmp(text, "S=s:a=b:c") == 0, passed, failed);
+}
+
 // Check actual stored values, array gaps, borrowed string pointers and
 // order-dependent freezing, not merely the number of parsed definitions.
 static void test_definitions(size_t *passed, size_t *failed) {
@@ -550,6 +625,7 @@ int main(void) {
 
   print_test_header("parse_cli_args() stored definitions and ownership");
   test_definitions(&passed, &failed);
+  test_compile_time_definitions(&passed, &failed);
 
   print_test_header("parse_cli_args() API validation and usage");
   test_invalid_api(&passed, &failed);

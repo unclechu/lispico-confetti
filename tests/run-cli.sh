@@ -194,9 +194,36 @@ run_case 'flags after script argument separator are untouched' 0 \
   $'SYM_VARIABLE(TYPE_U32(7))\n' '' -p "$TMP_DIR/condition.confetti" -- -DDEBUG
 run_case 'missing -D flag name' 1 '' 'requires a flag name' -D
 run_case 'empty --define flag name' 1 '' 'must be nonempty' --define=
-run_case 'reject -D value assignments' 1 '' 'do not accept values' -DDEBUG=1
-run_case 'reject --define value assignments' 1 '' 'do not accept values' --define=DEBUG=1
+run_case 'reject -D untyped values' 1 '' 'requires TYPE:VALUE' -DDEBUG=1
+run_case 'reject --define untyped values' 1 '' 'requires TYPE:VALUE' --define=DEBUG=1
 run_case 'reject -D when followed by an option' 1 '' 'cannot start with a dash' -D -p
+
+# All five compile-time types, CLI override ordering and source removal.
+cat > "$TMP_DIR/typed-definitions.confetti" <<'SOURCE'
+println {macro-show U}
+println {macro-show I}
+println {macro-show F}
+println {macro-show S}
+println {macro-show N}
+println {macro-show FLAG}
+define "U" 0
+assert {descend {is-defined "U"}}
+undefine "U"
+assert {descend {is-not-defined "U"}}
+define "U" 42
+descend {id U}
+SOURCE
+TYPED_DEFINITIONS_OUTPUT=$'TYPE_U32(1_000)\nTYPE_I32(123)\nTYPE_F32(1.25)\n'
+TYPED_DEFINITIONS_OUTPUT+=$'TYPE_STRING("a=b:c")\nTYPE_NAME(foo)\nTYPE_U32(1)\n'
+TYPED_DEFINITIONS_OUTPUT+=$'SYM_VARIABLE(TYPE_U32(42))\n'
+run_case 'typed definitions and last CLI value wins' 0 \
+  "$TYPED_DEFINITIONS_OUTPUT" '' \
+  -p -DU=u32:1 --define=U=u32:1_000 -D I=i32:123 -DF=f32:1.25 \
+  --define 'S=s:a=b:c' -DN=name:foo -DFLAG=s:old -DFLAG "$TMP_DIR/typed-definitions.confetti"
+run_case 'reject unknown definition type' 1 '' 'invalid compile-time value type' -DX=array:1
+run_case 'reject overflowing definition value' 1 '' 'invalid compile-time value' -DX=u32:4294967296
+run_case 'reject empty name value' 1 '' 'invalid compile-time name value' -DX=name:
+run_case 'reject empty definition name' 1 '' 'must be nonempty' -D=s:foo
 
 # Symbol storage is allocated after parsing, using host-facing metadata.
 printf 'instruction "symbols-capacity" 1024\nid 42\n' > "$TMP_DIR/symbol-capacity.confetti"
