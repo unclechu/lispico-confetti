@@ -6,6 +6,9 @@
 # Unstaged Git submodule pin takes priority,
 # then staged, that whatever current repo pin is.
 #
+# Set directory to project root:
+# shellcheck source-path=SCRIPTDIR/..
+#
 set -o errexit || exit; set -o errtrace; set -o nounset; set -o pipefail
 
 SCRIPT_DIR=$(dirname -- "${BASH_SOURCE[0]}")
@@ -15,6 +18,8 @@ cd -- "$SCRIPT_DIR/.." # Switch to project root
 >/dev/null type git
 >/dev/null type nix-instantiate
 >/dev/null type nix-prefetch-url
+
+source tests/dev-scripts/colors.sh
 
 SUBMODULES=(
   lispico
@@ -31,7 +36,11 @@ if (( $# == 1 )); then
     # shellcheck disable=SC2053
     if [[ "$submodule" == $1 ]]; then
       if [[ -n "$SUBMODULE" ]]; then
-        >&2 printf '[FAIL] Conflicting match: “%s” vs. “%s”\n' "$SUBMODULE" "$submodule"
+        >&2 printf \
+          '%s[FAIL]%s Conflicting match: “%s%s%s” vs. “%s%s%s”\n' \
+          "$E_FAIL_COLOR" "$E_RESET_COLOR" \
+          "$E_SECONDARY_COLOR" "$SUBMODULE" "$E_RESET_COLOR" \
+          "$E_SECONDARY_COLOR" "$submodule" "$E_RESET_COLOR"
         exit 1
       fi
       SUBMODULE=$submodule
@@ -40,7 +49,7 @@ if (( $# == 1 )); then
 fi
 
 if [[ -z "$SUBMODULE" ]]; then
-  >&2 echo '[FAIL] Incorrect arguments!'
+  >&2 printf '%s[FAIL]%s Incorrect arguments!\n' "$E_FAIL_COLOR" "$E_RESET_COLOR"
   (IFS='|'; >&2 printf 'Usage: %s %s\n' "${0@Q}" "${SUBMODULES[*]}")
   exit 1
 fi
@@ -55,14 +64,20 @@ CURRENT_NIX_PIN_COMMIT=$(
 )
 
 if [[ "$CURRENT_NIX_PIN_COMMIT" == "$PINNED_SUBMODULE_COMMIT" ]]; then
-  >&2 printf '[SKIP] “%s” is already up-to-date\n' "$NIX_PIN_FILE"
+  >&2 printf \
+    '%s[SKIP]%s “%s%s%s” is already up-to-date\n' \
+    "$E_SECONDARY_COLOR" "$E_RESET_COLOR" \
+    "$E_SECONDARY_COLOR" "$NIX_PIN_FILE" "$E_RESET_COLOR"
   exit 0
 fi
 
 (
   >&2 printf \
-    '[INFO] Updating “commit” in “%s” from “%s” to “%s”…\n' \
-    "$NIX_PIN_FILE" "$CURRENT_NIX_PIN_COMMIT" "$PINNED_SUBMODULE_COMMIT"
+    '%s[INFO]%s Updating “commit” in “%s%s%s” from “%s%s%s” to “%s%s%s”…\n' \
+    "$E_SECONDARY_COLOR" "$E_RESET_COLOR" \
+    "$E_SECONDARY_COLOR" "$NIX_PIN_FILE" "$E_RESET_COLOR" \
+    "$E_SECONDARY_COLOR" "$CURRENT_NIX_PIN_COMMIT" "$E_RESET_COLOR" \
+    "$E_SECONDARY_COLOR" "$PINNED_SUBMODULE_COMMIT" "$E_RESET_COLOR"
   CONTENTS=$(<"$NIX_PIN_FILE")
   readarray -t CONTENTS_LINES <<<"$CONTENTS"
   echo -n >"$NIX_PIN_FILE"
@@ -78,8 +93,11 @@ NEW_NIX_HASH="sha256:$NEW_SHA256_HASH"
 
 (
   >&2 printf \
-    '[INFO] Updating “hash” in “%s” from “%s” to “%s”…\n' \
-    "$NIX_PIN_FILE" "$OLD_NIX_HASH" "$NEW_NIX_HASH"
+    '%s[INFO]%s Updating “hash” in “%s%s%s” from “%s%s%s” to “%s%s%s”…\n' \
+    "$E_SECONDARY_COLOR" "$E_RESET_COLOR" \
+    "$E_SECONDARY_COLOR" "$NIX_PIN_FILE" "$E_RESET_COLOR" \
+    "$E_SECONDARY_COLOR" "$OLD_NIX_HASH" "$E_RESET_COLOR" \
+    "$E_SECONDARY_COLOR" "$NEW_NIX_HASH" "$E_RESET_COLOR"
   CONTENTS=$(<"$NIX_PIN_FILE")
   readarray -t CONTENTS_LINES <<<"$CONTENTS"
   echo -n >"$NIX_PIN_FILE"
@@ -88,7 +106,10 @@ NEW_NIX_HASH="sha256:$NEW_SHA256_HASH"
   done
 )
 
->&2 printf '[OK] Nix pin “%s” is successfully updated to match the Git submodule:\n' "$NIX_PIN_FILE"
+>&2 printf \
+  '%s[OK]%s Nix pin “%s%s%s” is successfully updated to match the Git submodule:\n' \
+  "$E_PASS_COLOR" "$E_RESET_COLOR" \
+  "$E_SECONDARY_COLOR" "$NIX_PIN_FILE" "$E_RESET_COLOR"
 if &>/dev/null type bat; then
   bat -- "$NIX_PIN_FILE"
 else
