@@ -490,7 +490,7 @@ int main(void) {
       "define \"SUFFIX\" \"there\"\n"
       "macro \"shadow\" args PARAM {\n"
       "  assert {id {macro-str PARAM \" \" SUFFIX} == \"hi there\"}\n"
-      "  assert {descend {arg-type-is PARAM s}}\n"
+      "  assert {descend {macro-type-is PARAM s}}\n"
       "  define \"SAVED\" PARAM\n"
       "}\n"
       "expand-macro \"shadow\" \"hi\"\n"
@@ -531,7 +531,7 @@ int main(void) {
       "  assert {descend {x == 4}}\n"
       "  define \"x\" {macro-show x}\n"
       "  assert {descend {x == \"TYPE_U32(4)\"}}\n"
-      "  assert {descend {arg-type-is x u32}}\n"
+      "  assert {descend {macro-type-is x s}}\n"
       "  undefine \"x\"\n"
       "  assert {descend {x == 2}}\n"
       "  define \"x\" 3\n"
@@ -961,7 +961,7 @@ int main(void) {
       "assert {macro-stringify {macro-type name \"smth\"} == \"smth\"}\n"
       "assert {macro-show {macro-type name \"smth\"} == \"TYPE_NAME(smth)\"}\n"
       "assert {descend {== {macro-type name \"smth\"; macro-type name \"smth\"}}}\n"
-      "macro \"kind\" args x {descend {arg-type-is x name}}\n"
+      "macro \"kind\" args x {descend {macro-type-is x name}}\n"
       "macro \"forward\" args x t {expand-macro \"kind\" {macro-type t x}}\n"
       "assert {expand-macro \"forward\" \"smth\" name}\n"
       "macro \"same-spelling\" args smth {macro-type name \"smth\"}\n"
@@ -1036,20 +1036,22 @@ int main(void) {
     check_program(&interpreter, "42", NULL, 42, 0, mapped);
   }
 
-  // Only the four resulting literals survive the parse. No restricted
+  // Only the six resulting literals survive the parse. No restricted
   // operation, wrapper, function name, or intermediate string reaches the AST.
   const char *descended_ast =
     "descend {and 1 2}\n"
     "descend {or}\n"
     "descend {macro-str \"a\\\\0\" \"b\"}\n"
-    "descend {macro-type i32 42}";
+    "descend {macro-type i32 42}\n"
+    "macro-type-is {1 < 2; id u32}\n"
+    "macro-type-is-not 1 u32";
   assert(parse_confetti_source(
     &interpreter,
     descended_ast,
     strlen(descended_ast),
     &literal_error
   ));
-  assert(interpreter.expression_count == 4);
+  assert(interpreter.expression_count == 6);
   assert(interpreter.expression_allocation_count == 1);
   assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 1);
   assert(expressions[1].kind == EXPR_U32 && expressions[1].data == 0);
@@ -1057,10 +1059,12 @@ int main(void) {
   assert(allocations[expressions[2].data].length == 3);
   assert(memcmp(allocations[expressions[2].data].data, "a\0b", 4) == 0);
   assert(expressions[3].kind == EXPR_I32 && expressions[3].data == 42);
-  for (uint32_t j = 0; j < 4; ++j) {
+  assert(expressions[4].kind == EXPR_U32 && expressions[4].data == 1);
+  assert(expressions[5].kind == EXPR_U32 && expressions[5].data == 0);
+  for (uint32_t j = 0; j < 6; ++j) {
     assert(expressions[j].first_child == EXPR_NONE);
-    // The following literal is the next sibling; the fourth terminates the list.
-    assert(expressions[j].next == (j == 3 ? EXPR_NONE : (j + 1u)));
+    // The following literal is the next sibling; the sixth terminates the list.
+    assert(expressions[j].next == (j == 5 ? EXPR_NONE : (j + 1u)));
   }
   clean_expressions(&interpreter);
 
@@ -1073,7 +1077,7 @@ int main(void) {
       "assert {descend {or} == 0}\n"
       "assert {descend {and 2 -1 0.5}}\n"
       "assert {descend {and 1 0 {error \"unreachable\"}} == 0}\n"
-      "assert {descend {or 0 -1 {arg-type-is unknown u32}}}\n"
+      "assert {descend {or 0 -1 {macro-type-is unknown u32}}}\n"
       "assert {descend {or 1 {1 == 1.0; + 1 2}}}\n"
       "assert {descend {and 0 {macro-type u32 -1}} == 0}\n"
       "assert {descend {or 1 {define \"UNREACHABLE\"}}}\n"
@@ -1110,21 +1114,68 @@ int main(void) {
       0,
       mapped
     );
+    // Initial type definitions are ordinary values below explicit host entries.
+    ParseTimeDefinition type_override = {
+      .name = "u32",
+      .value = { .kind = EXPR_U32, .data = TYPE_STRING },
+    };
     check_program(
       &interpreter,
-      "macro \"kind\" args x t {descend {arg-type-is x t}}\n"
-      "macro \"not-kind\" args x t {descend {arg-type-is-not x t}}\n"
+      "macro-type-is {1 < 2; id u32}",
+      NULL,
+      1,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro-type-is \"text\" u32",
+      &type_override,
+      1,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "undefine \"u32\"; descend {is-not-defined \"u32\"}",
+      &type_override,
+      1,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro-type-is {1 < 2; id u32}",
+      NULL,
+      1,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-type-is 1 99",
+      "Unknown macro type predicate type identifier",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {arg-type-is 1 u32}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"kind\" args x t {descend {macro-type-is x t}}\n"
+      "macro \"not-kind\" args x t {descend {macro-type-is-not x t}}\n"
       "macro \"forward-kind\" args x {expand-macro \"kind\" {macro-type i32 x; id i32}}\n"
       "assert {expand-macro \"kind\" foo name}\n"
       "assert {expand-macro \"kind\" true name}\n"
       "assert {expand-macro \"kind\" \"foo\" s}\n"
       "assert {expand-macro \"kind\" 10 u32}\n"
+      "assert {expand-macro \"kind\" 1 u32}\n"
       "assert {expand-macro \"kind\" -1 i32}\n"
       "assert {expand-macro \"kind\" 0.5 f32}\n"
-      "assert {expand-macro \"kind\" 1 number}\n"
-      "assert {expand-macro \"kind\" -1 number}\n"
-      "assert {expand-macro \"kind\" 0.5 number}\n"
-      "assert {expand-macro \"not-kind\" foo number}\n"
+      "assert {expand-macro \"not-kind\" foo u32}\n"
       "assert {expand-macro \"not-kind\" {+ 1 2; id u32}}\n"
       "assert {expand-macro \"kind\" {descend {1 == 1}; id u32}}\n"
       "assert {expand-macro \"forward-kind\" 1000}\n"
@@ -1284,15 +1335,15 @@ int main(void) {
     );
     check_parse_failure(
       &interpreter,
-      "instruction \"partial\" \"data\"; \"partial\"; descend {arg-type-is x u32}",
-      "requires a bound macro parameter",
+      "instruction \"partial\" \"data\"; \"partial\"; descend {macro-type-is x}",
+      "expects exactly two arguments",
       mapped
     );
     check_parse_failure(
       &interpreter,
       "instruction \"partial\" \"data\"; \"partial\"; macro \"test\" args x {des"
-      "cend {arg-type-is x bad}}; expand-macro \"test\" 1",
-      "Unknown argument-type predicate type name",
+      "cend {macro-type-is x bad}}; expand-macro \"test\" 1",
+      "expects a u32 type identifier",
       mapped
     );
     check_parse_failure(

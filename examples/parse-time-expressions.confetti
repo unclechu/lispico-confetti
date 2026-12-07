@@ -2,7 +2,7 @@ assert {descend {and}}
 assert {descend {or} == 0}
 assert {descend {and 2 -1 0.5}}
 assert {descend {and 1 0 {error "unreachable"}} == 0}
-assert {descend {or 0 -1 {arg-type-is unknown u32}}}
+assert {descend {or 0 -1 {macro-type-is unknown u32}}}
 assert {descend {or 1 {1 == 1.0; + 1 2}}}
 assert {descend {and 0 {macro-type u32 -1}} == 0}
 assert {descend {or 1 {define "UNREACHABLE"}}}
@@ -27,19 +27,47 @@ assert {descend {"a\\0b" != "a"}}
 assert {descend {"a\\0b" == macro-str "a\\0" "b"}}
 assert {descend {and {3 >= 2; or {0; 2 <= 2}}}}
 
-macro "kind" args x t {descend {arg-type-is x t}}
-macro "not-kind" args x t {descend {arg-type-is-not x t}}
+assert {descend u32 == u32}
+assert {descend i32 == i32}
+assert {descend f32 == f32}
+assert {descend s == s}
+assert {descend name == 100}
+define "TYPE" u32
+arr-new "type-test-array" {descend TYPE; 16}
+assert {macro-type-is {123 < 321; id TYPE}}
+assert {macro-type-is-not {123 < 321; 3}}
+assert {id {2 + macro-type-is {macro-type name "foo"; id name}} == 3}
+assert {id {2 + macro-type-is 1 name} == 2}
+assert {macro-type-is {macro-type i32 1; macro-get "i32"}}
+define "KIND" 7
+macro "shadow-kind" args KIND TYPE {
+  macro-assert {macro-type-is KIND TYPE}
+  define "KIND" "new"
+  macro-assert {macro-type-is KIND s}
+  macro-assert {macro-type-is-not KIND TYPE}
+  undefine "KIND"
+  macro-assert {macro-type-is KIND TYPE}
+  define "TYPE" u32
+  macro-assert {macro-type-is-not KIND TYPE}
+}
+expand-macro "shadow-kind" -1 i32
+define "u32" s
+assert {macro-type-is "text" u32}
+undefine "u32"
+assert {descend {is-not-defined "u32"}}
+define "u32" 1
+
+macro "kind" args x t {descend {macro-type-is x t}}
+macro "not-kind" args x t {descend {macro-type-is-not x t}}
 macro "forward-kind" args x {expand-macro "kind" {macro-type i32 x; id i32}}
 assert {expand-macro "kind" foo name}
 assert {expand-macro "kind" true name}
 assert {expand-macro "kind" "foo" s}
 assert {expand-macro "kind" 10 u32}
+assert {expand-macro "kind" 1 u32}
 assert {expand-macro "kind" -1 i32}
 assert {expand-macro "kind" 0.5 f32}
-assert {expand-macro "kind" 1 number}
-assert {expand-macro "kind" -1 number}
-assert {expand-macro "kind" 0.5 number}
-assert {expand-macro "not-kind" foo number}
+assert {expand-macro "not-kind" foo u32}
 assert {expand-macro "not-kind" {+ 1 2; id u32}}
 assert {expand-macro "kind" {descend {1 == 1}; id u32}}
 assert {expand-macro "forward-kind" 1000}

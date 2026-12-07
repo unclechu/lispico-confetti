@@ -225,6 +225,20 @@ run_case 'reject overflowing definition value' 1 '' 'invalid compile-time value'
 run_case 'reject empty name value' 1 '' 'invalid compile-time name value' -DX=name:
 run_case 'reject empty definition name' 1 '' 'must be nonempty' -D=s:foo
 
+# Initial type identifiers are ordinary definitions, below CLI values.
+cat > "$TMP_DIR/type-definitions.confetti" <<'SOURCE'
+assert {macro-get "u32" == "overridden"}
+define "u32" s
+assert {macro-type-is "text" u32}
+undefine "u32"
+assert {descend {is-not-defined "u32"}}
+define "u32" 1
+macro-type-is 42 u32
+SOURCE
+run_case 'CLI type definition overrides an initial type identifier' 0 \
+  $'SYM_VARIABLE(TYPE_U32(1))\n' '' \
+  -p -Du32=s:overridden "$TMP_DIR/type-definitions.confetti"
+
 # Symbol storage is allocated after parsing, using host-facing metadata.
 printf 'instruction "symbols-capacity" 1024\nid 42\n' > "$TMP_DIR/symbol-capacity.confetti"
 printf 'instruction "symbols-capacity" 0\nid 42\n' > "$TMP_DIR/symbol-capacity-zero.confetti"

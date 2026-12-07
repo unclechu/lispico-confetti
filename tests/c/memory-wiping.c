@@ -564,7 +564,7 @@ int main(void) {
     {
       "instruction \"partial\" \"secret\"; descend {macro-str \"left\" \"right\"}\n"
       "macro \"describe\" args a b {error {macro-str {macro-stringify a; \": \";\n"
-      "macro-type s {and {arg-type-is a number; a > b}}; \" \"; macro-show b}}}\n"
+      "macro-type s {and {macro-type-is a u32; a > b}}; \" \"; macro-show b}}}\n"
       "expand-macro \"describe\" 1_000 20",
       "1_000: 1 TYPE_U32(20)"
     },
