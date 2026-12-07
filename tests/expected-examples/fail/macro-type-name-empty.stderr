@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/fail/macro-type-name-empty.confetti:1:1: (macro-type name) expects a nonempty name within SYMBOL_NAME_SIZE without null bytes
+1 | macro-type name ""
+  | ↑

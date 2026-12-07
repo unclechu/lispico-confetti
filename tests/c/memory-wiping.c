@@ -529,6 +529,16 @@ int main(void) {
       "expand-macro \"describe\" 1_000 20",
       "1_000: 1 TYPE_U32(20)"
     },
+    {
+      "instruction \"partial\" \"secret\"; macro-type name \"smth\"\n"
+      "macro \"abort\" args x {error {macro-show {macro-type name x}}}\n"
+      "expand-macro \"abort\" {macro-str \"sm\" \"th\"}",
+      "TYPE_NAME(smth)"
+    },
+    {
+      "instruction \"partial\" \"secret\"; macro-type name {macro-str \"a\\\\0\" \"b\"}",
+      "nonempty name"
+    },
   };
   size_t error_attempts = 0;
   for (size_t i = 0; i < sizeof(error_sources) / sizeof(error_sources[0]); ++i) {

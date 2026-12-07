@@ -429,6 +429,115 @@ int main(void) {
   }
   clean_expressions(&interpreter);
 
+  // Both forms emit the same name, not a string or a runtime conversion call.
+  const char *name_ast =
+    "macro-type name \"smth\"\n"
+    "descend {macro-type name {macro-str \"sm\" \"th\"}}";
+  assert(parse_confetti_source(
+    &interpreter,
+    name_ast,
+    strlen(name_ast),
+    &literal_error
+  ));
+  assert(interpreter.expression_count == 2);
+  assert(interpreter.expression_allocation_count == 1); // Identical name text is shared.
+  assert(expressions[0].kind == EXPR_NAME);
+  assert(expressions[1].kind == EXPR_NAME);
+  assert(expressions[0].data == expressions[1].data);
+  assert(expressions[0].first_child == EXPR_NONE);
+  assert(expressions[1].first_child == EXPR_NONE);
+  assert(expressions[0].next == 1);
+  assert(expressions[1].next == EXPR_NONE);
+  assert(allocations[expressions[0].data].length == 4);
+  assert(strcmp(allocations[expressions[0].data].data, "smth") == 0);
+  clean_expressions(&interpreter);
+
+  // Generated names keep their exact bytes through nested transformations,
+  // macro forwarding and emission. They are never substituted a second time.
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "var \"smth\" 42\n"
+      "assert {id {macro-type name \"smth\"} == 42}\n"
+      "assert {descend {macro-type name \"smth\"} == 42}\n"
+      "assert {macro-stringify {macro-type name \"smth\"} == \"smth\"}\n"
+      "assert {macro-show {macro-type name \"smth\"} == \"TYPE_NAME(smth)\"}\n"
+      "assert {descend {== {macro-type name \"smth\"; macro-type name \"smth\"}}}\n"
+      "macro \"kind\" args x {descend {arg-type-is x name}}\n"
+      "macro \"forward\" args x t {expand-macro \"kind\" {macro-type t x}}\n"
+      "assert {expand-macro \"forward\" \"smth\" name}\n"
+      "macro \"same-spelling\" args smth {macro-type name \"smth\"}\n"
+      "assert {expand-macro \"same-spelling\" 1 == 42}\n"
+      "macro \"invoke\" args op {op 1 2}\n"
+      "assert {expand-macro \"invoke\" {macro-type name \"+\"} == 3}\n"
+      "var \"a b\" 7; var \"123\" 8\n"
+      "assert {id {macro-type name \"a b\"} == 7}\n"
+      "assert {id {macro-type name \"123\"} == 8}\n"
+      "assert {macro-stringify {macro-type name {macro-type s 123}} == \"123\"}\n"
+      "when-defined \"OFF\" {macro-type name \"\"}\n"
+      "assert {descend {or 1 {macro-type name \"\"}}}\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+
+    // Exercise both sides of the symbol name size limit, including the NUL
+    // terminator. The generated source strings below use the same test data.
+    char name[SYMBOL_NAME_SIZE + 1u] = {'\0'}; // +1 to test an oversized name.
+    memset(name, 'x', SYMBOL_NAME_SIZE);
+    char source[EXPR_TEXT_SIZE] = {'\0'};
+    snprintf(source, sizeof(source), "macro-stringify {macro-type name \"%s\"}", name);
+    check_parse_failure(&interpreter, source, "nonempty name", mapped);
+    name[SYMBOL_NAME_SIZE - 1u] = '\0'; // -1 reserves the name’s NUL byte.
+    snprintf(
+      source,
+      sizeof(source),
+      "assert {macro-stringify {macro-type name \"%s\"} == \"%s\"}; 42",
+      name,
+      name
+    );
+    check_program(&interpreter, source, NULL, 42, 0, mapped);
+    check_parse_failure(
+      &interpreter,
+      "macro-type name \"\"",
+      "nonempty name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-type name \"a\\\\0b\"",
+      "nonempty name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-type name 123",
+      "expects a string literal",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-type name foo",
+      "expects a string literal",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-type name {str \"foo\"}",
+      "expects a string literal",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {id unknown}",
+      "Unbound macro parameter",
+      mapped
+    );
+    check_program(&interpreter, "42", NULL, 42, 0, mapped);
+  }
+
   // Only the four resulting literals survive the parse. No restricted
   // operation, wrapper, function name, or intermediate string reaches the AST.
   const char *descended_ast =
@@ -702,11 +811,13 @@ int main(void) {
       "requires operands of the same type",
       mapped
     );
-    check_parse_failure(
+    check_program(
       &interpreter,
-      "instruction \"partial\" \"data\"; \"partial\"; macro \"test\" args a {des"
-      "cend {id a}}; expand-macro \"test\" foo",
-      "cannot emit a name",
+      "var \"foo\" 42; macro \"test\" args a {descend {id a}}; "
+      "expand-macro \"test\" foo",
+      NULL,
+      42,
+      0,
       mapped
     );
     check_parse_failure(

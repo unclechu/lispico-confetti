@@ -1,0 +1,14 @@
+var "smth" 42
+
+# Generate a runtime name, rather than a string containing its spelling.
+assert {id {macro-type name "smth"} == 42}
+assert {descend {macro-type name "smth"} == 42}
+assert {id {macro-type name {macro-str "sm" "th"}} == 42}
+
+# Convert the generated name back into text, without looking up its value.
+println {macro-stringify {macro-type name "smth"}}
+println {macro-show {macro-type name "smth"}}
+
+# A generated name can also occupy a function-name position.
+macro "invoke" args op {op 20 22}
+assert {expand-macro "invoke" {macro-type name "+"} == 42}

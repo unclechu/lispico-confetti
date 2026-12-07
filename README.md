@@ -322,8 +322,11 @@ functions. Existing `macro`, `expand-macro`, `when-defined`, and
 
 `descend` evaluates one restricted parse-time expression and emits its
 resulting literal without a runtime wrapper. Numeric types are preserved;
-boolean results are `u32` values `0` or `1`. A name cannot descend as a
-runtime symbol lookup — use `macro-stringify` for its text.
+boolean results are `u32` values `0` or `1`. Resolved names (bound macro
+arguments or names produced by `macro-type`) become runtime name
+expressions. Unbound bare operands remain invalid — use
+`macro-type name "foo"` to explicitly produce a name or `macro-stringify`
+for its text.
 
 ```confetti
 descend {is-defined "DEBUG"}
@@ -572,9 +575,12 @@ expand-macro "print-number-spelling" 1_000_000
 **everywhere**, including outside macros and in included files. It produces
 a real typed literal in the resulting Lispico tree, not a runtime `(type)`
 call. Its conversions, range checks, numeric truncation, and string
-formatting match runtime `(type)`; names are not runtime variable references
-and cannot be converted by `macro-type`. `TYPE` is a bare `u32`, `i32`, `f32`,
-or `s` name, optionally substituted from a macro parameter. For example:
+formatting match runtime `(type)` for scalar types. `TYPE` is a bare `u32`,
+`i32`, `f32`, `s`, or `name`, optionally substituted from a macro parameter.
+The `name` target is parse-time only and converts strings into name
+expressions. Unquoted names are not runtime variable references and cannot
+be converted to scalar values; use `macro-stringify` for their text. For
+example:
 
 ```confetti
 var "signed" { macro-type i32 123 }
@@ -586,6 +592,27 @@ var "text" { macro-type s 1_000_000 }
 #   println "Values match after explicit conversion"
 # }
 ```
+
+The `name` target produces an ordinary `EXPR_NAME` from a string, without
+looking up the symbol during parsing. For example:
+
+```confetti
+var "smth" 42
+assert {id {macro-type name "smth"} == 42}
+assert {id {macro-type name {macro-str "sm" "th"}} == 42}
+assert {macro-stringify {macro-type name "smth"} == "smth"}
+macro "invoke" args op {op 1 2}
+assert {expand-macro "invoke" {macro-type name "+"} == 3}
+```
+
+The string must be nonempty, shorter than `SYMBOL_NAME_SIZE` in bytes, and
+contain no embedded NUL. It is a symbol key, not source to reparse; keys
+such as `"a b"` and `"123"` work if defined through string-based symbol
+operations. The ordinary runtime name resolution rules apply, including
+undefined variables and reserved names such as `empty`. Generated names
+can be forwarded through macros, inspected by `arg-type-is`, compared with
+other names, or emitted via `descend`. They are not a new runtime type.
+Generating a name does not reparse it as a new parse-time operation.
 
 `macro-show ARG` generates a **type-aware string literal**, using the
 inner `TYPE_…` representation associated with runtime `show` but **without
