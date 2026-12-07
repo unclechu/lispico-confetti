@@ -1,0 +1,2 @@
+macro "test" args a b {descend {a < b}}
+expand-macro "test" foo bar

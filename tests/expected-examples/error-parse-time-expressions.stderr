@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/error-parse-time-expressions.confetti:1:1: greater: 1
+1 | error {macro-str {"greater: "; macro-type s {1 > 0}}}
+  | ↑

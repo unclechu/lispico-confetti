@@ -522,6 +522,13 @@ int main(void) {
       "expand-macro \"abort\" \"argument\"}",
       "splice failure"
     },
+    {
+      "instruction \"partial\" \"secret\"; descend {macro-str \"left\" \"right\"}\n"
+      "macro \"describe\" args a b {error {macro-str {macro-stringify a; \": \";\n"
+      "macro-type s {and {arg-type-is a number; a > b}}; \" \"; macro-show b}}}\n"
+      "expand-macro \"describe\" 1_000 20",
+      "1_000: 1 TYPE_U32(20)"
+    },
   };
   size_t error_attempts = 0;
   for (size_t i = 0; i < sizeof(error_sources) / sizeof(error_sources[0]); ++i) {

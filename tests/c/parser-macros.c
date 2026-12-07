@@ -429,6 +429,314 @@ int main(void) {
   }
   clean_expressions(&interpreter);
 
+  // Only the four resulting literals survive the parse. No restricted
+  // operation, wrapper, function name, or intermediate string reaches the AST.
+  const char *descended_ast =
+    "descend {and 1 2}\n"
+    "descend {or}\n"
+    "descend {macro-str \"a\\\\0\" \"b\"}\n"
+    "descend {macro-type i32 42}";
+  assert(parse_confetti_source(
+    &interpreter,
+    descended_ast,
+    strlen(descended_ast),
+    &literal_error
+  ));
+  assert(interpreter.expression_count == 4);
+  assert(interpreter.expression_allocation_count == 1);
+  assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 1);
+  assert(expressions[1].kind == EXPR_U32 && expressions[1].data == 0);
+  assert(expressions[2].kind == EXPR_STRING);
+  assert(allocations[expressions[2].data].length == 3);
+  assert(memcmp(allocations[expressions[2].data].data, "a\0b", 4) == 0);
+  assert(expressions[3].kind == EXPR_I32 && expressions[3].data == 42);
+  for (uint32_t j = 0; j < 4; ++j) {
+    assert(expressions[j].first_child == EXPR_NONE);
+    // The following literal is the next sibling; the fourth terminates the list.
+    assert(expressions[j].next == (j == 3 ? EXPR_NONE : (j + 1u)));
+  }
+  clean_expressions(&interpreter);
+
+  // Exercise the restricted evaluator with and without source maps. Every
+  // failed parse must discard any emitted expressions and partial metadata.
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "assert {descend {and}}\n"
+      "assert {descend {or} == 0}\n"
+      "assert {descend {and 2 -1 0.5}}\n"
+      "assert {descend {and 1 0 {error \"unreachable\"}} == 0}\n"
+      "assert {descend {or 0 -1 {arg-type-is unknown u32}}}\n"
+      "assert {descend {or 1 {1 == 1.0; + 1 2}}}\n"
+      "assert {descend {and 0 {macro-type u32 -1}} == 0}\n"
+      "assert {descend {or 1 {define \"UNREACHABLE\"}}}\n"
+      "assert {descend {is-not-defined \"UNREACHABLE\"}}\n"
+      "assert {descend {is-not-defined \"LATER\"}}\n"
+      "define \"LATER\"\n"
+      "assert {descend {is-defined \"LATER\"}}\n"
+      "assert {descend {is-defined {macro-str \"LA\" \"TER\"}}}\n"
+      "assert {descend {is-not-defined \"LATER\"} == 0}\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "assert {descend {1_000 == 1000}}\n"
+      "assert {descend {1 != 2}}\n"
+      "assert {descend {-2 < -1}}\n"
+      "assert {descend {-1 <= -1}}\n"
+      "assert {descend {2.0 > 1.0}}\n"
+      "assert {descend {2.0 >= 2.0}}\n"
+      "assert {descend {1 > 2} == 0}\n"
+      "assert {descend {1 == macro-type u32 1.0}}\n"
+      "assert {descend {\"a\" < \"ab\"}}\n"
+      "assert {descend {\"a\\\\0c\" > \"a\\\\0b\"}}\n"
+      "assert {descend {\"a\\\\0b\" != \"a\"}}\n"
+      "assert {descend {\"a\\\\0b\" == macro-str \"a\\\\0\" \"b\"}}\n"
+      "assert {descend {and {3 >= 2; or {0; 2 <= 2}}}}\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"kind\" args x t {descend {arg-type-is x t}}\n"
+      "macro \"not-kind\" args x t {descend {arg-type-is-not x t}}\n"
+      "macro \"forward-kind\" args x {expand-macro \"kind\" {macro-type i32 x; id i32}}\n"
+      "assert {expand-macro \"kind\" foo name}\n"
+      "assert {expand-macro \"kind\" true name}\n"
+      "assert {expand-macro \"kind\" \"foo\" s}\n"
+      "assert {expand-macro \"kind\" 10 u32}\n"
+      "assert {expand-macro \"kind\" -1 i32}\n"
+      "assert {expand-macro \"kind\" 0.5 f32}\n"
+      "assert {expand-macro \"kind\" 1 number}\n"
+      "assert {expand-macro \"kind\" -1 number}\n"
+      "assert {expand-macro \"kind\" 0.5 number}\n"
+      "assert {expand-macro \"not-kind\" foo number}\n"
+      "assert {expand-macro \"not-kind\" {+ 1 2; id u32}}\n"
+      "assert {expand-macro \"kind\" {descend {1 == 1}; id u32}}\n"
+      "assert {expand-macro \"forward-kind\" 1000}\n"
+      "macro \"equal\" args a b {descend {a == b}}\n"
+      "macro \"forward-equal\" args a b {expand-macro \"equal\" a b}\n"
+      "assert {expand-macro \"forward-equal\" foo foo}\n"
+      "assert {expand-macro \"equal\" foo bar == 0}\n"
+      "assert {expand-macro \"equal\" {macro-type i32 1; macro-type i32 1}}\n"
+      "macro \"operator-test\" args op a b {descend {op a b}}\n"
+      "assert {expand-macro \"operator-test\" {operator {>}; 5; 2}}\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "assert {descend {macro-str} == \"\"}\n"
+      "assert {descend {macro-str \"a\\\\0\" \"b\"} == \"a\\\\0b\"}\n"
+      "assert {id {macro-str {\"a\"; macro-str \"b\" \"c\"}}\n"
+      "  == \"abc\"\n"
+      "}\n"
+      "assert {descend {macro-type s {3 > 2}} == \"1\"}\n"
+      "assert {descend {macro-show {3 == 2}} == \"TYPE_U32(0)\"}\n"
+      "assert {descend {macro-stringify {or 0 1}} == \"1\"}\n"
+      "assert {descend {macro-type i32 1} == type i32 1}\n"
+      "macro \"describe\" args arg1 arg2 {\n"
+      "  descend {\n"
+      "    macro-str {\n"
+      "      macro-stringify arg1\n"
+      "      \" is greater than \"\n"
+      "      macro-stringify arg2\n"
+      "      \": \"\n"
+      "      macro-type s {arg1 > arg2}\n"
+      "    }\n"
+      "  }\n"
+      "}\n"
+      "assert {expand-macro \"describe\" 1_000 20 == \"1_000 is greater than 20: 1\"}\n"
+      "assert {expand-macro \"describe\" 20 1_000 == \"20 is greater than 1_000: 0\"}\n"
+      "var \"runtime-value\" 3\n"
+      "assert {runtime-value > 2}\n"
+      "assert {and runtime-value 1}\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "descend {is-defined \"DEBUG\"}",
+      &debug,
+      1,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "descend {is-defined \"DEBUG\"}",
+      NULL,
+      0,
+      0,
+      mapped
+    );
+    // Forty string fragments exceed the runtime call argument limit.
+    check_program(
+      &interpreter,
+      "assert {macro-str "
+      "\"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" "
+      "\"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" "
+      "\"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" "
+      "\"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\" \"x\""
+      " == \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}; 42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend",
+      "expects exactly one parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend 1 2",
+      "expects exactly one parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {+ 1 2}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {1 == 1.0}",
+      "requires operands of the same type",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {\"1\" == 1}",
+      "requires operands of the same type",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {== 1}",
+      "expects exactly two arguments",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {unknown == unknown}",
+      "Unbound macro parameter",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {and 1 \"yes\"}",
+      "condition must be a numeric value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {or 0 {+ 1 2}}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {is-defined \"\"}",
+      "nonempty string",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {is-defined 1}",
+      "nonempty string",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {is-defined \"a\\\\0b\"}",
+      "without NUL bytes",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {is-not-defined}",
+      "expects exactly one string",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {arg-type-is x u32}",
+      "requires a bound macro parameter",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; macro \"test\" args x {des"
+      "cend {arg-type-is x bad}}; expand-macro \"test\" 1",
+      "Unknown argument-type predicate type name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; macro \"test\" args a b {d"
+      "escend {a < b}}; expand-macro \"test\" foo bar",
+      "Cannot order names",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; macro \"test\" args a b {d"
+      "escend {a == b}}; expand-macro \"test\" foo \"foo\"",
+      "requires operands of the same type",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; macro \"test\" args a {des"
+      "cend {id a}}; expand-macro \"test\" foo",
+      "cannot emit a name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; macro-str \"a\" 1",
+      "all arguments must be parse-time strings",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; macro-str \"a\" {error \"unreachable\"}",
+      "all arguments must be parse-time strings",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; descend {and 1 {define \"UNREACHABLE\"}}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "instruction \"partial\" \"data\"; \"partial\"; error {macro-str {\"great"
+      "er: \"; macro-type s {1 > 0}}}",
+      "greater: 1",
+      mapped
+    );
+    check_program(&interpreter, "42", NULL, 42, 0, mapped);
+  }
+
   // Literal transformations compose without invoking the runtime evaluator.
   for (int mapped = 0; mapped <= 1; ++mapped) {
     check_program(
@@ -935,6 +1243,52 @@ int main(void) {
     result = evaluate(&interpreter, NULL, NULL);
     assert(result.kind == EVAL_OK);
     assert(result.result.as.value.as.u32 == 42);
+    clean_evaluation(&interpreter);
+    clean_symbols(&interpreter);
+    clean_expressions(&interpreter);
+    free_program_metadata(&metadata);
+    clean_source_registry(&registry);
+  }
+  interpreter.storage.expression_source_locations = locations;
+  interpreter.storage.expression_source_location_capacity = 1024;
+
+  // The included file observes its own flag and the parent observes it only
+  // after the include. The three resulting booleans therefore sum to three.
+  write_file(
+    include_path,
+    "define \"FROM_INCLUDE\"; descend {is-defined \"FROM_INCLUDE\"}"
+  );
+  const char *included_condition =
+    "+ {descend {is-not-defined \"FROM_INCLUDE\"}; include \"included.con"
+    "fetti\"; descend {is-defined \"FROM_INCLUDE\"}}";
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    interpreter.storage.expression_source_locations = mapped ? locations : NULL;
+    interpreter.storage.expression_source_location_capacity = mapped ? 1024 : 0;
+    registry = (SourceRegistry) { .dynamic = true };
+    if (mapped) {
+      assert(register_source_file(
+        &registry,
+        source_path,
+        included_condition,
+        strlen(included_condition),
+        &main_id
+      ));
+    }
+    assert(parse_confetti_source_with_includes_diagnostic_metadata(
+      &interpreter,
+      included_condition,
+      strlen(included_condition),
+      source_path,
+      mapped ? &registry : NULL,
+      &metadata,
+      &error,
+      &diagnostic
+    ));
+    // One call, its name, and the three descended u32 literals.
+    assert(interpreter.expression_count == 5);
+    result = evaluate(&interpreter, NULL, NULL);
+    assert(result.kind == EVAL_OK);
+    assert(result.result.as.value.as.u32 == 3);
     clean_evaluation(&interpreter);
     clean_symbols(&interpreter);
     clean_expressions(&interpreter);

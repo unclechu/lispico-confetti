@@ -310,14 +310,66 @@ source registry. Existing parser entry points remain available.
 ### Parse-time metaprogramming syntax (partially implemented)
 
 This section documents Confetti notation for Lispico’s parse-time extensions.
-`macro-stringify`, `macro-show`, `macro-type`, and variadic `error` (including
-string-producing transformations), as well as `seq`, are implemented.
-`macro-if`, strict literal comparisons, `arg-type-is`, `arg-type-is-not`,
-`is-defined`, and `is-not-defined` remain **TODO**. See
+`macro-stringify`, `macro-show`, `macro-type`, `macro-str`, variadic `error`,
+`seq`, `descend`, and the restricted parse-time expression evaluator are
+implemented. `macro-if` branch selection remains **TODO**. See
 Lispico’s parse-time extensions design for the shared expression-tree semantics.
 All transformations happen during parsing, never by evaluating Lispico runtime
 functions. Existing `macro`, `expand-macro`, `when-defined`, and
 `when-not-defined` retain their current behavior.
+
+#### `descend` and `macro-str`
+
+`descend` evaluates one restricted parse-time expression and emits its
+resulting literal without a runtime wrapper. Numeric types are preserved;
+boolean results are `u32` values `0` or `1`. A name cannot descend as a
+runtime symbol lookup — use `macro-stringify` for its text.
+
+```confetti
+descend {is-defined "DEBUG"}
+descend {10 > 2}
+# Emits 1 (u32).
+descend {macro-type s {10 > 2}}
+# Emits "1".
+descend {or 1 {arg-type-is unknown u32}}
+# Emits 1 without evaluating the second operand.
+```
+
+Ordinary comparisons, `and`/`or`, and `&&`/`||` outside restricted
+expressions retain their runtime semantics. The existing literal functions
+and the new `macro-str` also accept restricted expressions directly;
+`descend` is not required around them for compatibility. Definition and
+argument-type predicates are not registered runtime functions.
+
+`macro-str` concatenates zero or more parse-time strings, including strings
+produced by other restricted functions. It inserts no separators, preserves
+embedded NUL bytes, and returns `""` with no arguments. Numeric results
+require explicit stringification or conversion. Use a single argument block
+for multiple nested expressions:
+
+```confetti
+macro "describe" args arg1 arg2 {
+  descend {
+    macro-str {
+      macro-stringify arg1
+      " is greater than "
+      macro-stringify arg2
+      ": "
+      macro-type s {arg1 > arg2}
+    }
+  }
+}
+
+println {expand-macro "describe" 1_000 20}
+# Prints: 1_000 is greater than 20: 1
+```
+
+These forms also compose with `error`:
+
+```confetti
+error {macro-str {"Comparison: "; macro-type s {10 > 2}}}
+# Parsing fails with “Comparison: 1”.
+```
 
 #### **TODO** — `macro-if` and explicit branch styles
 
@@ -379,7 +431,7 @@ macro "choose" args value {
 A selected `seq` is not an implicit `do`; `do` is reserved for cases where
 the author deliberately wants one scoped runtime expression.
 
-#### **TODO** — Nested, short-circuit conditions and strict comparisons
+#### Nested, short-circuit conditions and strict comparisons
 
 Conditions reuse the existing Confetti expression grammar: nested `{ … }`
 blocks, ordinary infix handling, and prefix function calls. Mixing different
@@ -418,17 +470,21 @@ The first condition translates **without `id`** to Lispico:
 The Lispico parser evaluates **only known parse-time operations**. The
 condition operations are `arg-type-is`, `arg-type-is-not`, `is-defined`,
 `is-not-defined`, `and`, `or`, `==`, `!=`, `<`, `<=`, `>`, `>=`,
-`macro-stringify`, `macro-show`, and `macro-type`. Unsupported runtime
-functions, arbitrary runtime arithmetic, and variable lookups are rejected
-rather than evaluated. `and`/`or` are lazy and short-circuit, including
-nested groups. A predicate or conversion in a skipped operand is not
-executed.
+`macro-stringify`, `macro-show`, `macro-type`, `macro-str`, and `descend`.
+Unsupported runtime functions, arbitrary runtime arithmetic, and variable
+lookups are rejected rather than evaluated. `and`/`or` are lazy and
+short-circuit, including nested groups. Numeric zero is false and nonzero is
+true; empty `and` is true and empty `or` is false. A predicate or conversion in
+a skipped operand is not executed.
 
 `arg-type-is`/`arg-type-is-not` examine the original syntax of an **active
 bound macro argument**, not the runtime type of a variable. They fail outside
 that context. Definition predicates work **outside macros**, including in
 included files. Supported type identifiers are `name`, `s`, `u32`, `i32`,
-`f32`, and `number` (any of the three numeric literal types).
+`f32`, and `number` (any of the three numeric literal types). Ordinary call
+syntax matches none of these types and is never executed. A recognized
+restricted expression supplied as an argument is resolved to its literal
+kind before testing.
 
 All six comparison operators are **type-strict**, just like the Lispico
 runtime operators. For numeric literals, comparisons require two operands
@@ -439,7 +495,7 @@ String literals compare their actual bytes using the evaluator’s
 versus string, or any other incompatible type combination, also fails during
 parsing **if reached**.
 
-Inside `macro-if` conditions, bare operands such as `left` and `right`
+Inside restricted expressions, bare operands such as `left` and `right`
 are **references to declared macro parameters**, not standalone unquoted name
 literals. The parser resolves each reference to the supplied argument syntax
 before comparison. Two bound parameters may be compared directly whenever
@@ -685,8 +741,10 @@ supplied as a bare literal name in an ordinary argument list.
 - [x] Implement general `seq`, including explicit macro and conditional
       bodies, without changing their scope-free default blocks; test nested
       splicing, includes, AST output, and failure cleanup.
-- [ ] Support strict `==`, `!=`, `<`, `<=`, `>`, `>=`, nested `and`/`or`,
+- [x] Support strict `==`, `!=`, `<`, `<=`, `>`, `>=`, nested `and`/`or`,
       argument-type and definition predicates, and lazy short-circuiting.
+- [x] Support `descend` and `macro-str`, including nested argument blocks,
+      true typed AST literals, composition, and allocation cleanup.
 - [x] Translate `macro-stringify`, `macro-show`, and `macro-type` as
       literal-only parse-time transformations, usable globally and during
       macro expansion; retain numeric spelling until conversion.
@@ -698,9 +756,10 @@ supplied as a bare literal name in an ordinary argument list.
       typed AST output, source spelling, errors, and allocation cleanup.
 - [x] Allow syntax-level single-expression blocks to splice arbitrary
       expression counts **after** expansion, consistent with includes/macros.
-- [ ] Add positive and negative fixtures for strict mismatches, converted
-      values, names versus strings, numeric lexemes, short-circuit behavior,
-      multi-part errors, includes, nested forwarding, and arbitrary splicing.
+- [x] Test strict mismatches, converted values, names versus strings, numeric
+      lexemes, short-circuit behavior, multi-part errors, includes, nested
+      forwarding, and arbitrary `seq` splicing.
+- [ ] Test these operations together with `macro-if` branch selection.
 
 ## Translation rules
 

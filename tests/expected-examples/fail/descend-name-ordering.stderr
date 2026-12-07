@@ -1,0 +1,5 @@
+[FAIL] Parsing failed: examples/fail/descend-name-ordering.confetti:2:1: Cannot order names; use (macro-stringify) to compare their text
+1 | macro "test" args a b {descend {a < b}}
+2 | expand-macro "test" foo bar
+  | ↑
+Expanded from examples/fail/descend-name-ordering.confetti:2:1
