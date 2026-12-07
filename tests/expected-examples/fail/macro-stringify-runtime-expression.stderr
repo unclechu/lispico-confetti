@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/fail/macro-stringify-runtime-expression.confetti:1:1: (macro-stringify) expects a literal
+1 | macro-stringify { + 1 2 }
+  | ↑

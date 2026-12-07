@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/error-literal-transformations.confetti:1:1: Expected 100, got TYPE_I32(-1_000) (+2_000)
+1 | error {
+  | ↑

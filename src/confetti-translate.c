@@ -23,6 +23,7 @@
 // the same syntax rules. Only surviving nodes occupy runtime expression slots.
 typedef struct {
   ExpressionSourceLocation location;
+  uint32_t numeric_text; // Scratch text index for numeric literal spelling.
   bool single; // A grouping block requires one expression after expansion.
 } ConfettiSyntaxSite;
 
@@ -510,6 +511,8 @@ static bool translate_bare_atom(
   const char *text,
   size_t length,
   size_t byte_offset,
+  const char *spelling,
+  size_t spelling_length,
   uint32_t *index
 ) {
   String atom = { .data = text, .base = text, .length = length, .nul_terminated = true };
@@ -550,7 +553,14 @@ static bool translate_bare_atom(
 
     if (!new_translation_expression(translator, kind, byte_offset, index)) return false;
     translation_expressions(translator)[*index].data = data;
-    return true;
+    // Confetti decodes bare argument escapes before numeric parsing. Retain
+    // the original lexeme for stringify/show, not the decoded numeric atom.
+    return store_syntax_text(
+      translator,
+      spelling != NULL ? spelling : text,
+      spelling != NULL ? spelling_length : length,
+      &translator->syntax->sites[*index].numeric_text
+    );
   }
 
   // Parse textual entry.
@@ -661,7 +671,15 @@ static bool translate_argument_impl(
     if (parse_indexed_argument(translator, argument, &indexed)) {
       return translate_indexed_operation(translator, &indexed, NULL, NULL, 0, index);
     } else {
-      return translate_bare_atom(translator, text, length, argument->lexeme_offset, index);
+      return translate_bare_atom(
+        translator,
+        text,
+        length,
+        argument->lexeme_offset,
+        translator->source + argument->lexeme_offset,
+        argument->lexeme_length,
+        index
+      );
     }
   }
 }
@@ -1129,7 +1147,7 @@ static bool new_quoted_target(
   uint32_t *index
 ) {
   uint32_t child = EXPR_NONE;
-  if (!translate_bare_atom(translator, name, length, byte_offset, &child)) return false;
+  if (!translate_bare_atom(translator, name, length, byte_offset, NULL, 0, &child)) return false;
   if (translation_expressions(translator)[child].kind != EXPR_NAME) {
     snprintf(
       *translator->error,
@@ -1253,6 +1271,8 @@ static bool translate_index_value(
     target->index_text,
     target->index_length,
     target->index_byte_offset,
+    NULL,
+    0,
     index
   );
 }
@@ -2815,6 +2835,15 @@ static bool copy_confetti_macro_node(
     node->text_length = text->length;
     if (!copy_macro_text(parser, text->data, text->length, &node->text)) return false;
   }
+  if (
+    expression->kind == EXPR_U32 ||
+    expression->kind == EXPR_I32 ||
+    expression->kind == EXPR_F32
+  ) {
+    const ExpressionAllocation *text = &syntax->texts[syntax->sites[index].numeric_text];
+    node->text_length = text->length;
+    if (!copy_macro_text(parser, text->data, text->length, &node->text)) return false;
+  }
   MacroNode **tail = &node->first_child;
   for (
     uint32_t child = expression->first_child;
@@ -2876,9 +2905,11 @@ static bool emit_confetti_node(
       strcmp(name, "macro") == 0 ||
       strcmp(name, "instruction") == 0 ||
       strcmp(name, "error") == 0 ||
+      is_macro_literal_form(name) ||
       strcmp(name, "expand-macro") == 0
     ) {
-      if (strcmp(name, "expand-macro") == 0) parser->has_source_expressions = true;
+      if (strcmp(name, "expand-macro") == 0 || is_macro_literal_form(name))
+        parser->has_source_expressions = true;
       MacroNode *raw = NULL;
       bool success = copy_confetti_macro_node(translator, index, 0, &raw);
       if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);

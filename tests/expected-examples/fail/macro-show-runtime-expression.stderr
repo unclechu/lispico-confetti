@@ -1,0 +1,3 @@
+[FAIL] Parsing failed: examples/fail/macro-show-runtime-expression.confetti:1:1: (macro-show) expects a literal
+1 | macro-show { str "x" }
+  | ↑

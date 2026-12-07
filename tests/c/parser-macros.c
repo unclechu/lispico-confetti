@@ -345,6 +345,111 @@ int main(void) {
   );
   free(large_source);
 
+  // The forms disappear entirely; even positive i32 values retain their kind.
+  const char *literal_ast = "macro-type i32 123; macro-type f32 123; macro-type u32 -0; macro-stringify 1_000";
+  char literal_error[ERR_MSG_SIZE] = {'\0'};
+  assert(parse_confetti_source(&interpreter, literal_ast, strlen(literal_ast), &literal_error));
+  assert(interpreter.expression_count == 4);
+  assert(interpreter.expression_allocation_count == 1);
+  assert(expressions[0].kind == EXPR_I32 && expressions[0].data == 123);
+  assert(expressions[1].kind == EXPR_F32);
+  float converted_float;
+  memcpy(&converted_float, &expressions[1].data, sizeof(converted_float));
+  assert(converted_float == 123.0f);
+  assert(expressions[2].kind == EXPR_U32 && expressions[2].data == 0);
+  assert(expressions[3].kind == EXPR_STRING);
+  assert(allocations[expressions[3].data].length == 5);
+  assert(memcmp(allocations[expressions[3].data].data, "1_000", 6) == 0);
+  for (uint32_t i = 0; i < 4; ++i) {
+    assert(expressions[i].first_child == EXPR_NONE);
+    assert(expressions[i].next == (i == 3 ? EXPR_NONE : i + 1u));
+  }
+  clean_expressions(&interpreter);
+
+  // Literal transformations compose without invoking the runtime evaluator.
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "assert { macro-stringify +1_000 == \"+1_000\" };\n"
+      "assert { macro-stringify -0 == \"-0\" };\n"
+      "assert { macro-stringify 1_234.5_0 == \"1_234.5_0\" };\n"
+      "assert { macro-stringify 1.25e+3 == \"1.25e+3\" };\n"
+      "assert { macro-stringify missing == \"missing\" };\n"
+      "assert { macro-stringify \"a\\\\0b\" == \"a\\\\0b\" };\n"
+      "assert { macro-show 123_000 == \"TYPE_U32(123_000)\" };\n"
+      "assert { macro-show -1_000 == \"TYPE_I32(-1_000)\" };\n"
+      "assert { macro-show 1.25e+3 == \"TYPE_F32(1.25e+3)\" };\n"
+      "assert { macro-show missing == \"TYPE_NAME(missing)\" };\n"
+      "assert { macro-show \"foo\" == \"TYPE_STRING(\\\"foo\\\")\" };\n"
+      "assert { macro-show { macro-type i32 123 } == \"TYPE_I32(123)\" };\n"
+      "assert { macro-stringify { macro-type f32 123 } == \"123\" };\n"
+      "assert { macro-type s 1_000_000 == \"1000000\" };\n"
+      "assert { macro-type i32 -1.9 == -1 };\n"
+      "assert { macro-type u32 \"4294967295\" == u32-max };\n"
+      "assert { macro-type f32 \"1.25e+3\" == 1250.0 };\n"
+      "assert { macro-type s { macro-type i32 123 } == \"123\" };\n"
+      "assert { macro-type s \"a\\\\0b\" == \"a\\\\0b\" };\n"
+      "assert { macro-show { macro-type f32 1.25 } == \"TYPE_F32(1.25)\" };\n"
+      "assert { macro-type s 0.1 == type s 0.1 };\n"
+      "macro \"inner-literal\" args x { macro-show x };\n"
+      "macro \"forward-literal\" args x { expand-macro \"inner-literal\" x };\n"
+      "macro \"forward-converted\" args x t { expand-macro \"inner-literal\" { macro-type t x } };\n"
+      "macro \"forward-string\" args x { expand-macro \"inner-literal\" { macro-stringify x } };\n"
+      "assert { expand-macro \"forward-literal\" +1_000 == \"TYPE_U32(+1_000)\" };\n"
+      "assert { expand-macro \"forward-converted\" 1_000 i32 == \"TYPE_I32(1000)\" };\n"
+      "assert { expand-macro \"forward-string\" 1_000 == \"TYPE_STRING(\\\"1_000\\\")\" };\n"
+      "macro \"invoke-literal\" args op arg { op arg };\n"
+      "assert { expand-macro \"invoke-literal\" macro-show foo == \"TYPE_NAME(foo)\" };\n"
+      "when-defined \"OFF\" { macro-type u32 -1 };\n"
+      "macro \"unused-literal\" args { macro-show { + 1 2 } };\n"
+      "assert { macro-type u32 123 == type u32 123 };\n"
+      "assert { macro-type i32 123 == type i32 123 };\n"
+      "assert { macro-type f32 123 == type f32 123 };\n"
+      "assert { macro-type s 123 == type s 123 };\n"
+      "assert { macro-type u32 -0 == type u32 -0 };\n"
+      "assert { macro-type i32 -0 == type i32 -0 };\n"
+      "assert { macro-type f32 -0 == type f32 -0 };\n"
+      "assert { macro-type s -0 == type s -0 };\n"
+      "assert { macro-type u32 123.75 == type u32 123.75 };\n"
+      "assert { macro-type i32 123.75 == type i32 123.75 };\n"
+      "assert { macro-type f32 123.75 == type f32 123.75 };\n"
+      "assert { macro-type s 123.75 == type s 123.75 };\n"
+      "assert { macro-type u32 \"123\" == type u32 \"123\" };\n"
+      "assert { macro-type i32 \"123\" == type i32 \"123\" };\n"
+      "assert { macro-type f32 \"123\" == type f32 \"123\" };\n"
+      "assert { macro-type s \"123\" == type s \"123\" };\n"
+      "assert { macro-stringify 1\\_000 == \"1\\\\\\\\_000\" };\n"
+      "42",
+      NULL, 42, 0, mapped
+    );
+    check_parse_failure(&interpreter, "macro-stringify", "expects exactly one argument", mapped);
+    check_parse_failure(&interpreter, "macro-stringify 1 2", "expects exactly one argument", mapped);
+    check_parse_failure(&interpreter, "macro-show", "expects exactly one argument", mapped);
+    check_parse_failure(&interpreter, "macro-show 1 2", "expects exactly one argument", mapped);
+    check_parse_failure(&interpreter, "macro-type i32", "expects exactly two arguments", mapped);
+    check_parse_failure(&interpreter, "macro-type i32 1 2", "expects exactly two arguments", mapped);
+    check_parse_failure(&interpreter, "macro-type void 1", "expects target type", mapped);
+    check_parse_failure(&interpreter, "macro-type \"i32\" 1", "expects target type", mapped);
+    check_parse_failure(&interpreter, "macro-type i32 missing", "expects a scalar literal", mapped);
+    check_parse_failure(&interpreter, "macro-type u32 -1", "out of range", mapped);
+    check_parse_failure(&interpreter, "macro-type i32 2147483648", "out of range", mapped);
+    check_parse_failure(&interpreter, "macro-type i32 2147483648.0", "out of range", mapped);
+    check_parse_failure(&interpreter, "macro-type u32 4294967296.0", "out of range", mapped);
+    check_parse_failure(&interpreter, "macro-type i32 \"bad\"", "invalid numeric string", mapped);
+    check_parse_failure(&interpreter, "macro-type f32 \"1e999\"", "out of range", mapped);
+    check_parse_failure(&interpreter, "macro-stringify { + 1 2 }", "expects a literal", mapped);
+    check_parse_failure(&interpreter, "macro-show { str \"x\" }", "expects a literal", mapped);
+    check_parse_failure(&interpreter, "macro-type i32 { + 1 2 }", "expects a scalar literal", mapped);
+    check_parse_failure(&interpreter, "macro-show { error \"must not execute\" }", "expects a literal", mapped);
+    check_parse_failure(&interpreter, "error { macro-type i32 1 }", "arguments must be parse-time strings", mapped);
+    check_parse_failure(&interpreter, "error \"a\\\\0b\" { macro-type u32 -1 }", "out of range", mapped);
+    check_parse_failure_impl(
+      &interpreter, "error { id \"Expected \"; macro-type s 100; id \", got \"; macro-show -1_000; id \" (\"; macro-stringify +2_000; id \")\" }",
+      "Expected 100, got TYPE_I32(-1_000) (+2_000)", mapped, true
+    );
+    check_program(&interpreter, "42", NULL, 42, 0, mapped);
+  }
+
   // `error` is parse-time only: validate every argument, including forwarded
   // syntax, and preserve the ordinary parser’s failure-atomic cleanup.
   for (int mapped = 0; mapped <= 1; ++mapped) {
@@ -700,6 +805,30 @@ int main(void) {
       free_program_metadata(&metadata);
       clean_source_registry(&registry);
     }
+  }
+  interpreter.storage.expression_source_locations = locations;
+  interpreter.storage.expression_source_location_capacity = 1024;
+
+  // Numeric lexemes remain owned by macros after an included buffer is released.
+  write_file(macro_path, "macro \"show-included\" args x { macro-show x }; macro \"forward-included\" args { expand-macro \"show-included\" 1.25e+3 }");
+  const char *literal_include = "include \"macros.confetti\"; assert { expand-macro \"forward-included\" == \"TYPE_F32(1.25e+3)\" }; 42";
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    interpreter.storage.expression_source_locations = mapped ? locations : NULL;
+    interpreter.storage.expression_source_location_capacity = mapped ? 1024 : 0;
+    registry = (SourceRegistry) { .dynamic = true };
+    if (mapped)
+      assert(register_source_file(&registry, source_path, literal_include, strlen(literal_include), &main_id));
+    assert(parse_confetti_source_with_includes_diagnostic_metadata(
+      &interpreter, literal_include, strlen(literal_include), source_path,
+      mapped ? &registry : NULL, &metadata, &error, &diagnostic
+    ));
+    result = evaluate(&interpreter, NULL, NULL);
+    assert(result.kind == EVAL_OK && result.result.as.value.as.u32 == 42);
+    clean_evaluation(&interpreter);
+    clean_symbols(&interpreter);
+    clean_expressions(&interpreter);
+    free_program_metadata(&metadata);
+    clean_source_registry(&registry);
   }
   interpreter.storage.expression_source_locations = locations;
   interpreter.storage.expression_source_location_capacity = 1024;

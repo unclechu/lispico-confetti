@@ -310,11 +310,11 @@ source registry. Existing parser entry points remain available.
 
 ### Parse-time metaprogramming syntax (partially implemented)
 
-This section documents the planned Confetti notation for Lispico’s **TODO**
-`macro-if`, `seq`, `macro-stringify`, `macro-show`, `macro-type`, strict
-literal comparisons, `arg-type-is`, `arg-type-is-not`, `is-defined`,
-`is-not-defined`. These forms are **not yet implemented**. Variadic
-`error` is implemented for literal and substituted string arguments. See
+This section documents Confetti notation for Lispico’s parse-time extensions.
+`macro-stringify`, `macro-show`, `macro-type`, and variadic `error` (including
+string-producing transformations) are implemented. General `macro-if`, `seq`,
+strict literal comparisons, `arg-type-is`, `arg-type-is-not`, `is-defined`,
+and `is-not-defined` remain **TODO**. See
 Lispico’s parse-time extensions design for the shared expression-tree semantics.
 All transformations happen during parsing, never by evaluating Lispico runtime
 functions. Existing `macro`, `expand-macro`, `when-defined`, and
@@ -487,7 +487,7 @@ including bounds checks and numeric formatting; the comparison is then
 strict between two `f32` literal values. Unlike runtime `type`,
 `macro-type` works during parsing and never evaluates runtime expressions.
 
-#### **TODO** — `macro-stringify`, `macro-type`, and `macro-show`
+#### `macro-stringify`, `macro-type`, and `macro-show`
 
 All three forms accept only literal syntax (including unquoted `name` where
 applicable), bound macro arguments that resolve to such literals, or results
@@ -518,16 +518,18 @@ expand-macro "print-number-spelling" 1_000_000
 a real typed literal in the resulting Lispico tree, not a runtime `(type)`
 call. Its conversions, range checks, numeric truncation, and string
 formatting match runtime `(type)`; names are not runtime variable references
-and cannot be converted by `macro-type`. For example:
+and cannot be converted by `macro-type`. `TYPE` is a bare `u32`, `i32`, `f32`,
+or `s` name, optionally substituted from a macro parameter. For example:
 
 ```confetti
 var "signed" { macro-type i32 123 }
 var "text" { macro-type s 1_000_000 }
 # The second initializer becomes "1000000", without underscores.
 
-macro-if { 123 == macro-type u32 123.0 } then {
-  println "Values match after explicit conversion"
-}
+# TODO: macro-if will also support the same literal conversions.
+# macro-if { 123 == macro-type u32 123.0 } then {
+#   println "Values match after explicit conversion"
+# }
 ```
 
 `macro-show ARG` generates a **type-aware string literal**, using the
@@ -555,8 +557,9 @@ literal; after `macro-type i32`, it sees a genuine `i32` literal.
 `error [STRING-EXPR…]` accepts **zero or more** parse-time string expressions.
 Their contents are concatenated **without separators** into one immediate
 parsing diagnostic, rather than a runtime `fail`. With no arguments, `error`
-reports the default message `Parse-time error`. Currently, literal strings
-and substituted string arguments (including nested forwarding) are supported.
+reports the default message `Parse-time error`. Literal strings, substituted
+string arguments (including nested forwarding), and string-producing
+literal transformations are supported.
 Non-string arguments, unbound names, and runtime calls such as `str` or `type`
 are rejected without evaluation.
 
@@ -589,21 +592,38 @@ The diagnostic is bounded by `ERR_MSG_SIZE`, with an embedded NUL terminating
 its visible message, just as in Lispico. All arguments are validated even
 when the message has been truncated.
 
-**TODO — string transformations and `macro-if` integration.** When
-`macro-stringify`, `macro-show`, `macro-type`, and `macro-if` are implemented,
-the following examples will also be supported:
+`error` accepts the string-producing literal transformations now. As with
+ordinary Confetti calls, multiple expression arguments can share one native
+argument block. A trailing block ends the directive; do not interleave
+separate trailing blocks and inline arguments. For example:
+
+```confetti
+error {
+  "Expected at least "
+  macro-type s 100
+  " elements."
+}
+# Parse-time error: Expected at least 100 elements.
+```
+
+**TODO — `macro-if` integration.** Once `macro-if` is implemented, the
+following conditional diagnostic will also be supported:
 
 ```confetti
 macro "require-u32" args value seq {
   macro-if { arg-type-is-not value u32 } then {
-    error "Expected u32, received " { macro-show value } "."
+    error {
+      "Expected u32, received "
+      macro-show value
+      "."
+    }
   }
 }
 
 expand-macro "require-u32" -1_000
 # Parse-time error: Expected u32, received TYPE_I32(-1_000).
 
-error "Expected at least " { macro-type s 100 } " elements."
+error { "Expected at least "; macro-type s 100; " elements." }
 # Parse-time error: Expected at least 100 elements.
 ```
 
@@ -643,13 +663,15 @@ bodies retain their scope-free behavior, and no new implicit scope is added.
       without changing their scope-free default blocks.
 - [ ] Support strict `==`, `!=`, `<`, `<=`, `>`, `>=`, nested `and`/`or`,
       argument-type and definition predicates, and lazy short-circuiting.
-- [ ] Translate `macro-stringify`, `macro-show`, and `macro-type` as
-      literal-only parse-time transformations, usable globally and inside
-      macro conditions; retain numeric spelling until conversion.
+- [x] Translate `macro-stringify`, `macro-show`, and `macro-type` as
+      literal-only parse-time transformations, usable globally and during
+      macro expansion; retain numeric spelling until conversion.
+- [ ] Integrate the literal transformations with `macro-if` conditions.
 - [x] Support multi-part `error` messages from string literals and substituted
       string arguments, with source diagnostics and regression coverage.
-- [ ] Support the planned parse-time string-producing transformations in
-      `error` messages.
+- [x] Support parse-time string-producing transformations in `error` messages.
+- [x] Test literal transformations, conversion parity, forwarding, includes,
+      typed AST output, source spelling, errors, and allocation cleanup.
 - [ ] Allow syntax-level single-expression blocks to splice arbitrary
       expression counts **after** expansion, consistent with includes/macros.
 - [ ] Add positive and negative fixtures for strict mismatches, converted
