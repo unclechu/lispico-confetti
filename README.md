@@ -1565,7 +1565,117 @@ within loop bodies according to their normal control-flow semantics.
 See `examples/while.confetti` and `examples/control-value-blocks.confetti`
 for these forms and a loop inside a function.
 
+## Testing
+
+You can run all the ordinary (non-instrumented) tests:
+
+```console
+# Enter nix-shell first (to supply dependencies)
+$ nix-shell
+
+# Build the interpreter first
+$ ./build.sh
+
+# Run all test suites sequentially
+$ tests/run.sh
+```
+
+Or you can run them individually:
+
+```console
+# Enter nix-shell first (to supply dependencies)
+$ nix-shell
+
+# Build the interpreter first
+$ ./build.sh
+
+$ tests/run-examples.sh
+$ tests/run-c.sh
+```
+
+**TODO:**
+The standalone parser tests are in `tests/c/parse-cli-args.c` and run with
+`tests/run-c.sh`. The executable integration tests in `tests/run-cli.sh` check
+argument parsing, typed scalars and arrays, interpolation, freezing, and
+CLI error behavior. `tests/run-source-highlight.sh` tests the `bat` preset
+with a fake executable, including tab conversion and silent fallback, as well
+as shell execution, context variables, environment overrides, and warnings.
+All are also run in CI.
+
+**TODO:**
+The `tests/c/memory-wiping.c` suite verifies `wipe_memory()` directly and
+uses GNU-compatible linker wrappers (configured in `memory-wiping.env`)
+to inspect the full requested allocation size immediately before `free()`.
+It checks runtime buffers, expression allocations, metadata, temporary parser
+allocations and recursive local snapshots on success and failure, including
+injected parser allocation failures. The wrappers are test-only, require a
+linker supporting `--wrap`, and do not alter the interpreter’s allocator API.
+The tracked scenarios do not exercise `realloc()` or constitute a general
+heap leak check; sanitizer and leak-checking builds are separate.
+
+### Sanitizers and leak checking
+
+On Linux, the nix-shell supplies GCC and Valgrind (`pkgs.valgrind`). Run the
+memory checks in separate configurations:
+
+```sh
+nix-shell --pure --run './tests/run-memory-checks.sh address'
+nix-shell --pure --run './tests/run-memory-checks.sh thread'
+nix-shell --pure --run './tests/run-memory-checks.sh valgrind'
+```
+
+* `address`: AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer.
+  Builds the interpreter and all C tests with `-O1 -g`, frame pointers and
+  `-fsanitize=address,undefined`. Leak detection is enabled, recovery is
+  disabled and diagnostics cause a nonzero exit status. Runs all C tests,
+  example regressions, file I/O, CLI and source highlighting tests against
+  the instrumented builds.
+* `thread`: ThreadSanitizer instruments all interpreter objects and the
+  multithreaded test, independently of the address sanitizer build. Data
+  race reports cause a nonzero exit status.
+* `valgrind`: builds unsanitized test executables with debug information and
+  runs Memcheck on eight representative C suites covering parser failures,
+  macros, control-flow unwinding, evaluation reuse, ownership, storage
+  boundaries and memory wiping. Invalid accesses and definite, indirect
+  or possible leaks fail the run (`--error-exitcode=99`). Still-reachable
+  allocations are reported but do not by themselves constitute a failure.
+  Valgrind is required for this mode, not silently skipped when missing.
+
+The configurations build in temporary output directories, leave the ordinary
+executables untouched, and run sequentially with longer per-test timeouts.
+The ordinary regression tests and their exact-output fixtures are unchanged.
+The CI workflow runs all three configurations in separate Nix-shell jobs;
+no sanitizer or Valgrind packages are installed via the host package manager.
+On the isolated Linux CI runners only, the sanitizer jobs attempt to reduce
+`vm.mmap_rnd_bits` to 28 if necessary to avoid shadow-memory mapping failures.
+If the runner denies this change, the job reports a warning and continues
+with the existing kernel setting.
+
+The C runner can also build a selected set of suites from shared interpreter
+objects, e.g.:
+
+**TODO:**
+```sh
+tests/run-c.sh tests/c/parser-limits.c tests/c/memory-wiping.c
+```
+
+The runner accepts `C_TEST_TIMEOUT` (default `30s`), `C_TEST_OUTPUT_DIR`
+(default `.`), and `C_TEST_VALGRIND=1` to run selected unsanitized tests under
+Memcheck. Do not mix Valgrind with sanitizer compiler flags.
+
+Measure time and memory usage for all examples individually:
+
+```sh
+nix-shell --run './build.sh && tests/measure-examples.sh'
+```
+
 ## Development environment
+
+### Editor support (Confetti syntax highlighting)
+
+- [Confetti Vim syntax plugin](https://github.com/unclechu/confetti-vim-syntax)
+- [Tree-sitter Confetti grammar](https://github.com/unclechu/tree-sitter-confetti)
+- [Confetti syntax for bat and Sublime Text](https://github.com/unclechu/sublime-text-confetti)
 
 ### [direnv](https://direnv.net) example
 

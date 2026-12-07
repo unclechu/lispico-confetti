@@ -11,6 +11,7 @@
 , shellcheck ? pkgs.shellcheck
 , time ? pkgs.time
 , gawk ? pkgs.gawk
+, valgrind ? pkgs.valgrind
 
 , inNixShell ? false
 
@@ -18,9 +19,9 @@
 #   git submodule update --init --recursive
 , useLocalSubmodules ? false
 
-, lispicoSrc ? import nix/lispico-pin.nix
-, confettiSrc ? import nix/confetti-pin.nix
-, sublimeTextConfettiSrc ? import nix/sublime-text-confetti.nix
+, lispicoSrc ? (import nix/lispico-pin.nix).pin
+, confettiSrc ? (import nix/confetti-pin.nix).pin
+, sublimeTextConfettiSrc ? (import nix/sublime-text-confetti-pin.nix).pin
 
 , sublime-text-confetti ? callPackage sublimeTextConfettiSrc {}
 , bat-with-confetti ? sublime-text-confetti.bat-with-confetti
@@ -44,7 +45,10 @@ let
         gawk
       ]
       # Fox syntax highlighting in source location excerpts
-      ++ lib.optional useBundledBat bat-with-confetti;
+      ++ lib.optional useBundledBat bat-with-confetti
+      # For Memcheck leak and invalid-access tests
+      ++ lib.optional stdenv.hostPlatform.isLinux valgrind
+      ;
   };
 
   lispico-confetti = stdenv.mkDerivation (lib.fix (self: {
@@ -132,10 +136,8 @@ let
 in
 
 (if inNixShell then shell else {}) // {
-  inherit
-    shell
-    lispico-confetti
-    lispico-src
-    confetti-src
-    ;
+  inherit shell;
+  inherit lispico-confetti;
+  inherit lispico-src;
+  inherit confetti-src;
 }

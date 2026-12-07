@@ -1,8 +1,6 @@
-let
-  commit = "bc8a69ff7849332ba56a470809033a4beaa8279f";
-  hash = "sha256:1narznrx9kji8g2dv795pb39gv5srqb60c01a72b5vw5q5jxy0an";
-in
-builtins.fetchTarball {
+rec {
+  commit = "8674c90e63949b958ea3e055612d55282ba45996";
+  hash = "sha256:15dhqgiq7clyn88qmkwm004hlinrli04l9glqy5y8swpc6cplgvg";
   url = "https://github.com/unclechu/lispico/archive/${commit}.tar.gz";
-  sha256 = hash;
+  pin = builtins.fetchTarball { inherit url; sha256 = hash; };
 }

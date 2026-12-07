@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  lispico-executable-tests:
     runs-on: ubuntu-latest
 
     steps:
@@ -31,14 +31,85 @@ jobs:
         env:
           LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
 
-      - name: Run C tests
-        run: |
-          nix-shell --run ./tests/run-c.sh
-
       - name: Measure time and memory usage for all examples
         run: nix-shell --run ./tests/measure-examples.sh
         env:
           LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
+
+      # Avoid the CI job finishing with a warning
+      - name: Cleanup Nix-provided sources builds (substitution for Git submodules)
+        run: |
+          rm -v lispico confetti
+          mkdir -v lispico confetti
+
+  c-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+
+      - name: Build Nix-provided sources (substitution for Git submodules)
+        run: |
+          rmdir -v lispico confetti
+          nix-build -A lispico-src -o lispico
+          nix-build -A confetti-src -o confetti
+
+      - name: Run C tests
+        run: nix-shell --run './tests/run-c.sh'
+
+      # Avoid the CI job finishing with a warning
+      - name: Cleanup Nix-provided sources builds (substitution for Git submodules)
+        run: |
+          rm -v lispico confetti
+          mkdir -v lispico confetti
+
+  memory-checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [address, thread, valgrind]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+
+      - name: Build Nix-provided sources (substitution for Git submodules)
+        run: |
+          rmdir -v lispico confetti
+          nix-build -A lispico-src -o lispico
+          nix-build -A confetti-src -o confetti
+
+      # High mmap entropy can prevent sanitizer shadow memory from being mapped.
+      # Limit it only in the isolated hosted sanitizer jobs, not on local hosts.
+      - name: Configure sanitizer address space
+        if: matrix.mode != 'valgrind'
+        run: |
+          (
+            set -o errexit || exit; set -o errtrace; set -o nounset; set -o pipefail
+            MMAP_RND_BITS=$(sudo sysctl -n vm.mmap_rnd_bits)
+            if (( MMAP_RND_BITS > 28 )); then
+              if ! sudo sysctl -w vm.mmap_rnd_bits=28; then
+                >&2 echo \
+                  '::warning::Cannot reduce vm.mmap_rnd_bits;' \
+                  'continuing with the existing setting…'
+              fi
+            fi
+          )
+
+      - name: Run memory checks (${{ matrix.mode }})
+        run: nix-shell --pure --run './tests/run-memory-checks.sh ${{ matrix.mode }}'
 
       # Avoid the CI job finishing with a warning
       - name: Cleanup Nix-provided sources builds (substitution for Git submodules)

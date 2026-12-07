@@ -46,7 +46,7 @@ TMP_DIR="$(mktemp -d)"
 cleanup() { rm -rfv -- "$TMP_DIR"; }
 trap cleanup EXIT
 
-TIMEOUT=30s
+: "${LISPICO_TEST_TIMEOUT:=30s}"
 
 passed=0
 failed=0
@@ -107,10 +107,11 @@ run_test() {
 
   if [[ ${NAME##*/} == shebang.confetti ]]; then
     PATH="$LISPICO_EXECUTABLE_DIR:$PATH" LISPICO_SOURCE_HIGHLIGHT=none \
-      timeout -- "$TIMEOUT" "$PWD/$SOURCE" >"$TMP_DIR/stdout" 2>"$TMP_DIR/stderr" \
+      timeout -- "$LISPICO_TEST_TIMEOUT" \
+      "$PWD/$SOURCE" >"$TMP_DIR/stdout" 2>"$TMP_DIR/stderr" \
       || actual_exit_code=$?
   else
-    timeout -- "$TIMEOUT" \
+    timeout -- "$LISPICO_TEST_TIMEOUT" \
       "$LISPICO_EXECUTABLE" --source-highlight=none -ps \
       "$SOURCE" >"$TMP_DIR/stdout" 2>"$TMP_DIR/stderr" \
       || actual_exit_code=$?

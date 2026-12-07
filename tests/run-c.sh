@@ -39,7 +39,39 @@ if [[ $RUN_IN_PARALLEL != 0 && $RUN_IN_PARALLEL != 1 ]]; then
 fi
 
 TIME_FORMAT='Real: %e s | User: %U s | System: %S s | CPU: %P | RAM: %M KiB'
-TIMEOUT=30s
+
+# Valgrind is intentionally opt-in and must be available (no silent skip).
+: "${C_TEST_VALGRIND:=0}"
+: "${C_TEST_TIMEOUT:=30s}"
+: "${C_TEST_OUTPUT_DIR:=.}"
+if [[ ! -d $C_TEST_OUTPUT_DIR ]]; then
+  >&2 printf \
+    '%s[CRITICAL FAIL]%s C test output directory does not exist: “%s”\n' \
+    "$E_FAIL_COLOR" "$E_RESET_COLOR" "$C_TEST_OUTPUT_DIR"
+  exit 1
+fi
+TEST_RUNNER=()
+case "$C_TEST_VALGRIND" in
+  0) ;;
+  1)
+    >/dev/null type valgrind
+    TEST_RUNNER=(
+      valgrind
+      --tool=memcheck
+      --leak-check=full
+      --show-leak-kinds=all
+      --errors-for-leak-kinds='definite,indirect,possible'
+      --error-exitcode=99
+      --
+    )
+    ;;
+  *)
+    >&2 printf \
+      '%s[CRITICAL FAIL]%s C_TEST_VALGRIND must be either 0 or 1!\n' \
+      "$E_FAIL_COLOR" "$E_RESET_COLOR"
+    exit 1
+    ;;
+esac
 
 passed=0
 failed=0
@@ -60,7 +92,7 @@ set-c-test-variables() {
   fi
 
   NAME=${1##*/}; NAME=${NAME%.c}
-  OUTPUT_EXECUTABLE_NAME="./lispico-confetti-$NAME-tests"
+  OUTPUT_EXECUTABLE_NAME="$C_TEST_OUTPUT_DIR/lispico-confetti-$NAME-tests"
   ENV_FILE=${1%.c}.env
 }
 
@@ -129,7 +161,8 @@ handle-sequential-pid() {
 
   if (( RUN_IN_PARALLEL == 1 )); then return 0; fi
 
-  wait -- "$pid"
+  # Collect the exit status later, after displaying the log.
+  wait -- "$pid" || true
   log=$(<"$log_file")
   printf '%s\n' "$log"
   rm -v -- "$log_file"
@@ -159,7 +192,7 @@ build-c-sources() {
   local log
   local log_file
 
-  CFLAGS="$CFLAGS -r"
+  CFLAGS="$CFLAGS -c"
 
   SOURCES=(
     src/*.c
@@ -184,7 +217,7 @@ build-c-sources() {
     log_file=$(to-log-file-path "$c_source_file")
 
     (
-      trap 'printf "%s\n" "$log_file" >&"$notify_fd"' EXIT
+      trap 'if (( RUN_IN_PARALLEL == 1 )); then printf "%s\n" "$log_file" >&"$notify_fd"; fi' EXIT
 
       (
         set -o xtrace
@@ -205,7 +238,16 @@ build-c-sources() {
   done
 
   render-captured-logs-sequentially
-  wait -- "${pids[@]}"
+  local build_failed=0
+  for pid in "${pids[@]}"; do
+    if ! wait -- "$pid"; then build_failed=1; fi
+  done
+  if (( build_failed != 0 )); then
+    >&2 pritnf \
+      '%s[CRITICAL FAIL]%s build-c-sources: Failed to build C objects!' \
+      "$E_FAIL_COLOR" "$E_RESET_COLOR"
+    return 1
+  fi
 
   printf '%s[OK]%s C objects built successfully\n' "$O_SECONDARY_COLOR" "$O_RESET_COLOR"
 }
@@ -285,109 +327,103 @@ run-c-test() {
     printf 'Running “%s%s%s”…\n' "$O_SECONDARY_COLOR" "$OUTPUT_EXECUTABLE_NAME" "$O_RESET_COLOR"
     set -o xtrace
     /usr/bin/env \
-      FORCE_COLOR=1 time -f "$TIME_FORMAT" timeout -- "$TIMEOUT" "$OUTPUT_EXECUTABLE_NAME"
+      FORCE_COLOR=1 \
+      time -f "$TIME_FORMAT" \
+      timeout -- "$C_TEST_TIMEOUT" \
+      "${TEST_RUNNER[@]}" "$OUTPUT_EXECUTABLE_NAME"
   ) || exit_code=$?
   if (( exit_code != 0 )); then
     >&2 printf '%s[FAIL]%s C test “%s%s%s” did not pass\n' \
-      "$E_FAIL_COLOR" "$E_RESET_COLOR"  "$E_SECONDARY_COLOR" "$MAIN_SOURCE_FILE" "$E_RESET_COLOR"
+      "$E_FAIL_COLOR" "$E_RESET_COLOR" "$E_SECONDARY_COLOR" "$MAIN_SOURCE_FILE" "$E_RESET_COLOR"
     return 1
   fi
 
   printf '%s[PASS]%s C test “%s%s%s” passed\n' \
-    "$O_PASS_COLOR" "$O_RESET_COLOR"  "$O_SECONDARY_COLOR" "$MAIN_SOURCE_FILE" "$O_RESET_COLOR"
+    "$O_PASS_COLOR" "$O_RESET_COLOR" "$O_SECONDARY_COLOR" "$MAIN_SOURCE_FILE" "$O_RESET_COLOR"
 }
 
+# Make sure wildcards are expanded instead of converted into plain text
+shopt -s nullglob
+
+# With no arguments, run all suites. Otherwise build and run the selected
+# test sources using one set of interpreter objects.
 if (( $# == 0 )); then
-  # Make sure wildcards are expanded instead of converted into plain text
-  shopt -s nullglob
-
-  tests=()
-  pids=()
-  built_tests=()
-
-  build-c-sources
-
-  # Build all C tests in parallel
-  for c_test_src in tests/c/*.c; do
-    tests+=("$c_test_src")
-    log_file=$(to-log-file-path "$c_test_src")
-
-    (
-      trap 'printf "%s\n" "$log_file" >&"$notify_fd"' EXIT
-
-      (
-        print-line-separator
-        build-c-test "$c_test_src"
-      ) >"$log_file" 2>&1 {notify_fd}>&-
-
-    ) & pid="$!"
-
-    pids+=("$pid")
-    handle-sequential-pid "$pid"
-  done
-
-  render-captured-logs-sequentially
-
-  # Wait for the build background jobs to finish and register outcome for each
-  for (( i = 0 ; i < "${#tests[@]}" ; ++i )); do
-    if wait -- "${pids[i]}"; then
-      built_tests+=("${tests[i]}") # Successful build
-    else
-      (( failed += 1 ))
-    fi
-  done
-
-  pids=()
-
-  # Run all successfully built C tests in parallel
-  for (( i = 0 ; i < "${#built_tests[@]}" ; ++i )); do
-    log_file=$(to-log-file-path "${built_tests[i]}")
-
-    (
-      trap 'printf "%s\n" "$log_file" >&"$notify_fd"' EXIT
-
-      (
-        print-line-separator
-        run-c-test "${built_tests[i]}"
-      ) >"$log_file" 2>&1 {notify_fd}>&-
-
-    ) & pid="$!"
-
-    pids+=("$pid")
-    handle-sequential-pid "$pid"
-  done
-
-  render-captured-logs-sequentially
-
-  # Wait for the C test running background jobs to finish and register outcome for each
-  for (( i = 0 ; i < "${#pids[@]}" ; ++i )); do
-    if wait -- "${pids[i]}"; then
-      (( passed += 1 )) # Passed
-    else
-      (( failed += 1 ))
-    fi
-  done
-
-elif (( $# == 1 )) && [[ -s $1 ]]; then
-
-  build-c-sources
-
-  print-line-separator
-
-  if ! build-c-test "$1"; then
-    (( failed += 1 ))
-  else
-    if ! run-c-test "$1"; then
-      (( failed += 1 ))
-    else
-      (( passed += 1 ))
-    fi
-  fi
-
+  tests=(tests/c/*.c)
 else
-  >&2 printf '%s[CRITICAL FAIL]%s Unexpected arguments!\n' "$E_FAIL_COLOR" "$E_RESET_COLOR"
-  exit 1
+  tests=("$@")
 fi
+for c_test_src in "${tests[@]}"; do
+  if [[ ! -s $c_test_src || $c_test_src != *.c ]]; then
+    >&2 printf \
+      '%s[CRITICAL FAIL]%s Invalid C test source: %s\n' \
+      "$E_FAIL_COLOR" "$E_RESET_COLOR" "$c_test_src"
+    exit 1
+  fi
+done
+
+pids=()
+built_tests=()
+build-c-sources
+
+# Build all C tests in parallel
+for c_test_src in "${tests[@]}"; do
+  log_file=$(to-log-file-path "$c_test_src")
+
+  (
+    trap 'if (( RUN_IN_PARALLEL == 1 )); then printf "%s\n" "$log_file" >&"$notify_fd"; fi' EXIT
+
+    (
+      print-line-separator
+      build-c-test "$c_test_src"
+    ) >"$log_file" 2>&1 {notify_fd}>&-
+
+  ) & pid="$!"
+
+  pids+=("$pid")
+  handle-sequential-pid "$pid"
+done
+
+render-captured-logs-sequentially
+
+# Wait for the build background jobs to finish and register outcome for each
+for (( i = 0 ; i < "${#tests[@]}" ; ++i )); do
+  if wait -- "${pids[i]}"; then
+    built_tests+=("${tests[i]}") # Successful build
+  else
+    (( failed += 1 ))
+  fi
+done
+
+pids=()
+
+# Run all successfully built C tests in parallel
+for (( i = 0 ; i < "${#built_tests[@]}" ; ++i )); do
+  log_file=$(to-log-file-path "${built_tests[i]}")
+
+  (
+    trap 'if (( RUN_IN_PARALLEL == 1 )); then printf "%s\n" "$log_file" >&"$notify_fd"; fi' EXIT
+
+    (
+      print-line-separator
+      run-c-test "${built_tests[i]}"
+    ) >"$log_file" 2>&1 {notify_fd}>&-
+
+  ) & pid="$!"
+
+  pids+=("$pid")
+  handle-sequential-pid "$pid"
+done
+
+render-captured-logs-sequentially
+
+# Wait for the C test running background jobs to finish and register outcome for each
+for (( i = 0 ; i < "${#pids[@]}" ; ++i )); do
+  if wait -- "${pids[i]}"; then
+    (( passed += 1 )) # Passed
+  else
+    (( failed += 1 ))
+  fi
+done
 
 if (( failed != 0 )); then
   PASS_HL=$O_SECONDARY_COLOR
