@@ -17,8 +17,14 @@ jobs:
         with:
           nix_path: nixpkgs=channel:nixos-unstable
 
-      - name: Build Lispico
-        run: nix-build -A lispico-confetti
+      - name: Build Lispico Confetti and BAT with Confetti support
+        run: |
+          nix-build -A lispico-confetti -o result-lispico-confetti
+          nix-build -A lispico-confetti --arg useBundledBat false -o result-lispico-confetti-no-bat
+          nix-build -E '
+            with import <nixpkgs> {};
+            (callPackage (import nix/sublime-text-confetti-pin.nix).pin {}).bat-with-confetti
+          ' -o result-bat-with-confetti
 
       - name: Build Nix-provided sources (substitution for Git submodules)
         run: |
@@ -29,22 +35,25 @@ jobs:
       - name: Run examples tests
         run: bash tests/run-examples.sh
         env:
-          LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
+          LISPICO_EXECUTABLE: ./result-lispico-confetti/bin/lispico-confetti
 
       - name: Run CLI executable tests
         run: bash tests/run-cli.sh
         env:
-          LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
+          LISPICO_EXECUTABLE: ./result-lispico-confetti/bin/lispico-confetti
 
       - name: Run source highlighting tests
-        run: LISPICO_CONFETTI_TEST_REQUIRE_BAT=1 bash tests/run-source-highlight.sh
+        run: |
+          PATH="$PWD/result-bat-with-confetti/bin:${PATH}" \
+            LISPICO_CONFETTI_TEST_REQUIRE_BAT=1 \
+            bash tests/run-source-highlight.sh
         env:
-          LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
+          LISPICO_EXECUTABLE: ./result-lispico-confetti-no-bat/bin/lispico-confetti
 
       - name: Measure time and memory usage for all examples
         run: nix-shell --run ./tests/measure-examples.sh
         env:
-          LISPICO_EXECUTABLE: ./result/bin/lispico-confetti
+          LISPICO_EXECUTABLE: ./result-lispico-confetti/bin/lispico-confetti
 
       # Avoid the CI job finishing with a warning
       - name: Cleanup Nix-provided sources builds (substitution for Git submodules)
