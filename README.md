@@ -310,14 +310,14 @@ macro-get {macro-str "f" "oo"} # 123
 The operation is usable directly or within restricted expressions.
 Use `descend {id NAME}` to emit a definition’s literal value without
 indirection. Syntax-inspection operations such as `macro-stringify` and
-`macro-show` still accept raw name syntax. The conversion target of
-`macro-type` and operation names remain syntax positions. Both type
-predicate operands are value expressions. Ordinary
+`macro-show` still accept raw name syntax. All macro function operands,
+including the conversion target of `macro-type`, are value expressions.
+Operation names remain syntax positions. Ordinary
 runtime names and raw macro syntax substitution are unaffected.
 
 Presence tests are independent of truth values: a definition containing
-`0` or `""` still satisfies `is-defined` and `when-defined`. Numeric values
-may be tested for truth in restricted boolean expressions.
+`0` or `""` still satisfies `macro-is-defined` and `when-defined`. Numeric
+values may be tested for truth in restricted boolean expressions.
 
 ```confetti
 # Run with `-DDEBUG=i32:42`.
@@ -456,7 +456,7 @@ expressions. Bare operands without a binding or definition remain invalid — us
 for its text.
 
 ```confetti
-descend {is-defined "DEBUG"}
+macro-is-defined "DEBUG"
 descend {10 > 2}
 # Emits 1 (u32).
 descend {macro-type s {10 > 2}}
@@ -466,11 +466,10 @@ descend {or 1 {macro-type-is unknown u32}}
 ```
 
 Ordinary comparisons, `and`/`or`, and `&&`/`||` outside restricted
-expressions retain their runtime semantics. The existing literal functions
-and the new `macro-str` also accept restricted expressions directly;
-`descend` is not required around them for compatibility. Type predicates
-can likewise emit a `u32` literal directly. Neither definition nor type
-predicates are registered runtime functions.
+expressions retain their runtime semantics. All value-producing macro
+functions accept restricted expressions directly and emit their literals
+without `descend`. Both definition and type predicates emit a `u32` literal.
+None of them is registered as a runtime function.
 
 `macro-str` concatenates zero or more parse-time strings, including strings
 produced by other restricted functions. It inserts no separators, preserves
@@ -505,7 +504,7 @@ error {macro-str {"Comparison: "; macro-type s {10 > 2}}}
 #### **TODO** — `macro-if` and explicit branch styles
 
 ```confetti
-macro-if { is-defined "DEBUG" && is-not-defined "RELEASE" } seq {
+macro-if { macro-is-defined "DEBUG" && macro-not-defined "RELEASE" } seq {
   include "debug.confetti"
   println "Debug build"
 } else seq {
@@ -602,29 +601,71 @@ The first condition translates **without `id`** to Lispico:
 ```
 
 The Lispico parser evaluates **only known parse-time operations**.
-The condition operations are `macro-type-is`, `macro-type-is-not`, `is-defined`,
-`is-not-defined`, `and`, `or`, `==`, `!=`, `<`, `<=`, `>`, `>=`,
-`macro-stringify`, `macro-show`, `macro-type`, `macro-str`, `macro-get`, and
-`descend`. Unsupported runtime functions, arbitrary runtime arithmetic, and
-variable lookups are rejected rather than evaluated, except for raw call syntax
-in type classification. `and`/`or` are lazy and short-circuit, including nested
-groups. Numeric zero is false and nonzero is true; empty `and` is true and empty
-`or` is false. A predicate or conversion in a skipped operand is not executed.
+Macro functions resolve their operands during parsing and emit one literal
+when used directly, without `descend`. They can also be nested inside other
+restricted expressions.
 
-`macro-type-is` and `macro-type-is-not` resolve both operands using the
-ordinary encounter-order lookup rules, including definitions that shadow
-macro parameters. They can also be used outside macros, emitting a `u32`
-boolean (`0` or `1`) directly without `descend`.
+| Macro function                 | Meaning                               |
+| ---                            | ---                                   |
+| `macro-get KEY`                | Look up a name or string key.         |
+| `macro-is-defined KEY`         | Test whether a string key is defined. |
+| `macro-not-defined KEY`        | Test whether a string key is absent.  |
+| `macro-type TYPE VALUE`        | Convert a literal to a resolved type. |
+| `macro-type-is VALUE TYPE`     | Test the resolved literal type.       |
+| `macro-type-is-not VALUE TYPE` | Complement the type test.             |
+| `macro-stringify ARG`          | Convert literal syntax to a string.   |
+| `macro-show ARG`               | Render a literal with its type.       |
+| `macro-str STRING-EXPR…`       | Concatenate string expressions.       |
+
+`macro-assert` is a parse-time assertion, not a value-producing function.
+Structural directives (`include`, `instruction`, `macro`, `expand-macro`,
+`when-defined`, and `when-not-defined`) retain their syntax-specific operands.
+
+Internal parse-time functions share their spelling with runtime operations.
+They are restricted only inside a macro function operand, `descend`, or
+another restricted expression:
+
+| Internal parse-time function            | Meaning                             |
+| ---                                     | ---                                 |
+| `==`, `!=`                              | Strict literal equality/inequality. |
+| `<`, `<=`, `>`, `>=`                    | Strict literal ordering.            |
+| `and`, `&&`                             | Lazy, left-to-right conjunction.    |
+| `or`, `\|\|`                            | Lazy, left-to-right disjunction.    |
+| **TODO** `+`, `-`, and other arithmetic | Design pending.                     |
+
+Unsupported runtime functions and arbitrary runtime arithmetic are rejected,
+except for raw call syntax in type classification. Numeric zero is false
+and nonzero is true; empty `and` is true and empty `or` is false. A predicate
+or conversion in a skipped operand is not executed.
+
+Both definition predicates accept a dynamically resolved, nonempty string
+key without NUL bytes and test global definition presence, not the stored
+value or the presence of a macro parameter. The type predicates and
+`macro-type` resolve their type operands using ordinary encounter-order
+lookup. All predicates produce `u32` booleans.
+
+```confetti
+define "FLAG" false
+2 + macro-is-defined {macro-str "FL" "AG"} # 3
+macro-not-defined "FLAG" # 0
+define "TYPE" i32
+macro-type TYPE 42
+macro-type {macro-get "s"; 42} # "42"
+descend true # 1
+descend false # 0
+```
 
 The parser initially defines these ordinary compile-time values:
 
-| Name   | `u32` value           |
-| ---    | ---:                  |
-| `u32`  | 1 (`TYPE_U32`)        |
-| `i32`  | 2 (`TYPE_I32`)        |
-| `f32`  | 3 (`TYPE_F32`)        |
-| `s`    | 4 (`TYPE_STRING`)     |
-| `name` | 100 (parse-time only) |
+| Name    | `u32` value           |
+| ---     | ---:                  |
+| `u32`   | 1 (`TYPE_U32`)        |
+| `i32`   | 2 (`TYPE_I32`)        |
+| `f32`   | 3 (`TYPE_F32`)        |
+| `s`     | 4 (`TYPE_STRING`)     |
+| `name`  | 100 (parse-time only) |
+| `true`  | 1                     |
+| `false` | 0                     |
 
 CLI and host definitions override these initial values. Source `define`
 and `undefine` can replace or remove them; they are not reserved names.
@@ -633,8 +674,9 @@ numbers. Overriding a definition does not change the numeric identity of
 its type. `name` means literal name syntax, not a runtime value. Unresolved
 bare value operands are raw names; ordinary runtime calls match none of
 these types and are never executed. There is no aggregate `number` type:
-combine the numeric predicates with `or`. The conversion target of
-`macro-type` retains its existing syntax rules.
+combine the numeric predicates with `or`. The initial definitions are
+independent of their runtime counterparts. Use `macro-type name "true"`
+to produce literal name syntax instead of the defined value.
 
 ```confetti
 define "TYPE" u32
@@ -730,8 +772,9 @@ expand-macro "print-number-spelling" 1_000_000
 **everywhere**, including outside macros and in included files. It produces
 a real typed literal in the resulting Lispico tree, not a runtime `(type)`
 call. Its conversions, range checks, numeric truncation, and string
-formatting match runtime `(type)` for scalar types. `TYPE` is a bare `u32`,
-`i32`, `f32`, `s`, or `name`, optionally substituted from a macro parameter.
+formatting match runtime `(type)` for scalar types. `TYPE` is a restricted
+expression resolving to a supported `u32` type number. Initial type
+definitions, macro parameters, and computed type identifiers all work.
 The `name` target is parse-time only and converts strings into name
 expressions. Unquoted names are not runtime variable references and cannot
 be converted to scalar values; use `macro-stringify` for their text. For
@@ -963,6 +1006,8 @@ supplied as a bare literal name in an ordinary argument list.
 - [x] Support computed definition keys, ordered parameter shadowing, and
       explicit name or string indirection with `macro-get`.
 - [x] Add `macro-assert` for parse-time assertions.
+- [x] Resolve all macro function operands dynamically, emit definition
+      predicates directly, and provide overridable initial booleans.
 - [ ] Design and add `macro-defer` for cleanup after macro expansion.
 - [ ] Add `macro-env-var-has` and `macro-env-var-read` for parse-time access
       to environment variables (including an optional default for reads).

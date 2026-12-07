@@ -334,25 +334,25 @@ int main(void) {
   for (int mapped = 0; mapped <= 1; ++mapped) {
     check_program(
       &interpreter,
-      "assert {descend {is-defined \"DEBUG\"}}\n"
+      "assert {descend {macro-is-defined \"DEBUG\"}}\n"
       "undefine \"DEBUG\"\n"
       "undefine \"DEBUG\"\n"
-      "assert {descend {is-not-defined \"DEBUG\"}}\n"
+      "assert {descend {macro-not-defined \"DEBUG\"}}\n"
       "when-defined \"DEBUG\" {error \"unexpected DEBUG\"}\n"
       "when-not-defined \"DEBUG\" {define \"LOCAL\"}\n"
       "when-defined \"MISSING\" {undefine \"LOCAL\"}\n"
-      "assert {descend {is-defined \"LOCAL\"}}\n"
+      "assert {descend {macro-is-defined \"LOCAL\"}}\n"
       "macro \"disable\" args flag {undefine flag}\n"
       "macro \"forward\" args flag {expand-macro \"disable\" flag}\n"
       "expand-macro \"forward\" \"LOCAL\"\n"
-      "assert {descend {is-not-defined \"LOCAL\"}}\n"
+      "assert {descend {macro-not-defined \"LOCAL\"}}\n"
       "define \"DEBUG\"\n"
-      "assert {descend {is-defined \"DEBUG\"}}\n"
+      "assert {descend {macro-is-defined \"DEBUG\"}}\n"
       "when-defined \"DEBUG\" {undefine \"DEBUG\"}\n"
-      "assert {descend {is-not-defined \"DEBUG\"}}\n"
-      "assert {descend {is-defined \"OTHER\"}}\n"
+      "assert {descend {macro-not-defined \"DEBUG\"}}\n"
+      "assert {descend {macro-is-defined \"OTHER\"}}\n"
       "assert {descend {or 1 {undefine \"OTHER\"}}}\n"
-      "assert {descend {is-defined \"OTHER\"}}\n"
+      "assert {descend {macro-is-defined \"OTHER\"}}\n"
       "42\n",
       &host,
       42,
@@ -366,7 +366,7 @@ int main(void) {
     assert(other.next == NULL);
     check_program(
       &interpreter,
-      "descend {is-defined \"DEBUG\"}",
+      "descend {macro-is-defined \"DEBUG\"}",
       &host,
       1,
       0,
@@ -448,11 +448,11 @@ int main(void) {
       "define \"HOST\" HOST\n"
       "assert {id {macro-show HOST} == \"TYPE_I32(42)\"}\n"
       "undefine \"HOST\"\n"
-      "assert {descend {is-not-defined \"HOST\"}}\n"
+      "assert {descend {macro-not-defined \"HOST\"}}\n"
       "define \"HOST\"\n"
       "assert {descend {id HOST}}\n"
       "define \"ZERO\" 0\n"
-      "assert {descend {is-defined \"ZERO\"}}\n"
+      "assert {descend {macro-is-defined \"ZERO\"}}\n"
       "assert {id {descend {or ZERO}} == 0}\n"
       "when-defined \"ZERO\" {define \"TEXT\" \"a\\\\0b\"}\n"
       "assert {descend {TEXT == \"a\\\\0b\"}}\n"
@@ -462,7 +462,7 @@ int main(void) {
       "undefine \"TEXT\"\n"
       "assert {descend {COPY == \"a\\\\0bc\"}}\n"
       "define \"EMPTY\" \"\"\n"
-      "assert {descend {is-defined \"EMPTY\"}}\n"
+      "assert {descend {macro-is-defined \"EMPTY\"}}\n"
       "define \"N\" 1_000\n"
       "assert {id {macro-stringify N} == \"1_000\"}\n"
       "define \"N\" 1000\n"
@@ -711,9 +711,9 @@ int main(void) {
       "define \"self\" \"self\"; define self 8\n"
       "assert {descend {self == 8}}\n"
       "define \"self\" \"self\"; undefine self\n"
-      "assert {descend {is-not-defined \"self\"}}\n"
+      "assert {descend {macro-not-defined \"self\"}}\n"
       "undefine {macro-str \"some-\" \"name\"}\n"
-      "assert {descend {is-not-defined \"some-name\"}}\n"
+      "assert {descend {macro-not-defined \"some-name\"}}\n"
       "assert {descend {or 1 {macro-get {macro-type name \"missing\"}}}}\n"
       "42",
       NULL,
@@ -1036,7 +1036,7 @@ int main(void) {
     check_program(&interpreter, "42", NULL, 42, 0, mapped);
   }
 
-  // Only the six resulting literals survive the parse. No restricted
+  // Only the eight resulting literals survive the parse. No restricted
   // operation, wrapper, function name, or intermediate string reaches the AST.
   const char *descended_ast =
     "descend {and 1 2}\n"
@@ -1044,14 +1044,16 @@ int main(void) {
     "descend {macro-str \"a\\\\0\" \"b\"}\n"
     "descend {macro-type i32 42}\n"
     "macro-type-is {1 < 2; id u32}\n"
-    "macro-type-is-not 1 u32";
+    "macro-type-is-not 1 u32\n"
+    "macro-is-defined {macro-str \"tr\" \"ue\"}\n"
+    "macro-not-defined \"false\"";
   assert(parse_confetti_source(
     &interpreter,
     descended_ast,
     strlen(descended_ast),
     &literal_error
   ));
-  assert(interpreter.expression_count == 6);
+  assert(interpreter.expression_count == 8);
   assert(interpreter.expression_allocation_count == 1);
   assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 1);
   assert(expressions[1].kind == EXPR_U32 && expressions[1].data == 0);
@@ -1061,10 +1063,12 @@ int main(void) {
   assert(expressions[3].kind == EXPR_I32 && expressions[3].data == 42);
   assert(expressions[4].kind == EXPR_U32 && expressions[4].data == 1);
   assert(expressions[5].kind == EXPR_U32 && expressions[5].data == 0);
-  for (uint32_t j = 0; j < 6; ++j) {
+  assert(expressions[6].kind == EXPR_U32 && expressions[6].data == 1);
+  assert(expressions[7].kind == EXPR_U32 && expressions[7].data == 0);
+  for (uint32_t j = 0; j < 8; ++j) {
     assert(expressions[j].first_child == EXPR_NONE);
-    // The following literal is the next sibling; the sixth terminates the list.
-    assert(expressions[j].next == (j == 5 ? EXPR_NONE : (j + 1u)));
+    // The following literal is the next sibling; the eighth terminates the list.
+    assert(expressions[j].next == (j == 7 ? EXPR_NONE : (j + 1u)));
   }
   clean_expressions(&interpreter);
 
@@ -1081,12 +1085,12 @@ int main(void) {
       "assert {descend {or 1 {1 == 1.0; + 1 2}}}\n"
       "assert {descend {and 0 {macro-type u32 -1}} == 0}\n"
       "assert {descend {or 1 {define \"UNREACHABLE\"}}}\n"
-      "assert {descend {is-not-defined \"UNREACHABLE\"}}\n"
-      "assert {descend {is-not-defined \"LATER\"}}\n"
+      "assert {descend {macro-not-defined \"UNREACHABLE\"}}\n"
+      "assert {descend {macro-not-defined \"LATER\"}}\n"
       "define \"LATER\"\n"
-      "assert {descend {is-defined \"LATER\"}}\n"
-      "assert {descend {is-defined {macro-str \"LA\" \"TER\"}}}\n"
-      "assert {descend {is-not-defined \"LATER\"} == 0}\n"
+      "assert {descend {macro-is-defined \"LATER\"}}\n"
+      "assert {descend {macro-is-defined {macro-str \"LA\" \"TER\"}}}\n"
+      "assert {descend {macro-not-defined \"LATER\"} == 0}\n"
       "42",
       NULL,
       42,
@@ -1137,7 +1141,7 @@ int main(void) {
     );
     check_program(
       &interpreter,
-      "undefine \"u32\"; descend {is-not-defined \"u32\"}",
+      "undefine \"u32\"; descend {macro-not-defined \"u32\"}",
       &type_override,
       1,
       0,
@@ -1169,7 +1173,7 @@ int main(void) {
       "macro \"not-kind\" args x t {descend {macro-type-is-not x t}}\n"
       "macro \"forward-kind\" args x {expand-macro \"kind\" {macro-type i32 x; id i32}}\n"
       "assert {expand-macro \"kind\" foo name}\n"
-      "assert {expand-macro \"kind\" true name}\n"
+      "assert {expand-macro \"kind\" true u32}\n"
       "assert {expand-macro \"kind\" \"foo\" s}\n"
       "assert {expand-macro \"kind\" 10 u32}\n"
       "assert {expand-macro \"kind\" 1 u32}\n"
@@ -1227,7 +1231,7 @@ int main(void) {
     );
     check_program(
       &interpreter,
-      "descend {is-defined \"DEBUG\"}",
+      "descend {macro-is-defined \"DEBUG\"}",
       &debug,
       1,
       0,
@@ -1235,10 +1239,69 @@ int main(void) {
     );
     check_program(
       &interpreter,
-      "descend {is-defined \"DEBUG\"}",
+      "descend {macro-is-defined \"DEBUG\"}",
       NULL,
       0,
       0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "define \"LATER\"\n"
+      "assert {id {2 + macro-is-defined {macro-str \"LA\" \"TER\"}} == 3}\n"
+      "assert {macro-not-defined \"ABSENT\"}\n"
+      "define \"KEY\" \"LATER\"\n"
+      "macro-assert {macro-is-defined KEY}\n"
+      "macro-assert {macro-type-is true u32}\n"
+      "macro-assert {false == 0}\n"
+      "define \"CONVERSION\" i32\n"
+      "macro-assert {macro-type-is {macro-type CONVERSION 42; id i32}}\n"
+      "macro-assert {macro-type-is {macro-type {macro-get \"f32\"; 42}; id f32}}\n"
+      "macro-assert {macro-type 4 42 == \"42\"}\n"
+      "macro-assert {macro-type-is {macro-type {1 < 2; 42}; id u32}}\n"
+      "define \"T\" u32\n"
+      "macro \"convert\" args T {\n"
+      "  macro-assert {macro-type-is {macro-type T 42; id i32}}\n"
+      "  define \"T\" s\n"
+      "  macro-assert {macro-type T 42 == \"42\"}\n"
+      "  undefine \"T\"\n"
+      "  macro-assert {macro-type-is {macro-type T 42; id i32}}\n"
+      "}\n"
+      "expand-macro \"convert\" i32\n"
+      "define \"true\" 0\n"
+      "macro-assert {true == 0}\n"
+      "undefine \"false\"\n"
+      "macro-assert {macro-not-defined \"false\"}\n"
+      "define \"false\" 0\n"
+      "define \"true\" 1\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {is-defined \"true\"}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {is-not-defined \"true\"}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-type 99 1",
+      "expects target type",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "undefine \"u32\"; macro-type u32 1",
+      "expects target type",
       mapped
     );
     // Forty string fragments exceed the runtime call argument limit.
@@ -1311,25 +1374,25 @@ int main(void) {
     );
     check_parse_failure(
       &interpreter,
-      "instruction \"partial\" \"data\"; \"partial\"; descend {is-defined \"\"}",
+      "instruction \"partial\" \"data\"; \"partial\"; descend {macro-is-defined \"\"}",
       "nonempty string",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "instruction \"partial\" \"data\"; \"partial\"; descend {is-defined 1}",
+      "instruction \"partial\" \"data\"; \"partial\"; descend {macro-is-defined 1}",
       "nonempty string",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "instruction \"partial\" \"data\"; \"partial\"; descend {is-defined \"a\\\\0b\"}",
+      "instruction \"partial\" \"data\"; \"partial\"; descend {macro-is-defined \"a\\\\0b\"}",
       "without NUL bytes",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "instruction \"partial\" \"data\"; \"partial\"; descend {is-not-defined}",
+      "instruction \"partial\" \"data\"; \"partial\"; descend {macro-not-defined}",
       "expects exactly one string",
       mapped
     );
@@ -1945,13 +2008,13 @@ int main(void) {
   write_file(
     include_path,
     "define \"FROM_INCLUDE\" FROM_PARENT; descend {FROM_INCLUDE == \"shared\"}; "
-    "undefine \"FROM_PARENT\"; undefine \"HOST\"; descend {is-not-defined \"HOST\"}"
+    "undefine \"FROM_PARENT\"; undefine \"HOST\"; descend {macro-not-defined \"HOST\"}"
   );
   const char *included_condition =
     "define \"FROM_PARENT\" \"shared\"; "
-    "+ {descend {is-not-defined \"FROM_INCLUDE\"}; include \"included.confetti\"; "
-    "descend {FROM_INCLUDE == \"shared\"}; descend {is-not-defined \"FROM_PARENT\"}; "
-    "descend {is-not-defined \"HOST\"}}";
+    "+ {descend {macro-not-defined \"FROM_INCLUDE\"}; include \"included.confetti\"; "
+    "descend {FROM_INCLUDE == \"shared\"}; descend {macro-not-defined \"FROM_PARENT\"}; "
+    "descend {macro-not-defined \"HOST\"}}";
   for (int mapped = 0; mapped <= 1; ++mapped) {
     interpreter.storage.expression_source_locations = mapped ? locations : NULL;
     interpreter.storage.expression_source_location_capacity = mapped ? 1024 : 0;

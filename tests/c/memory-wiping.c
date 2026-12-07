@@ -578,6 +578,12 @@ int main(void) {
       "instruction \"partial\" \"secret\"; macro-type name {macro-str \"a\\\\0\" \"b\"}",
       "nonempty name"
     },
+    {
+      "define \"KEY\" {macro-str \"tr\" \"ue\"}; "
+      "macro-assert {macro-is-defined KEY}; "
+      "macro-type {macro-get {macro-str \"K\" \"EY\"}; 42}",
+      "expects target type"
+    },
   };
   size_t error_attempts = 0;
   for (size_t i = 0; i < sizeof(error_sources) / sizeof(error_sources[0]); ++i) {

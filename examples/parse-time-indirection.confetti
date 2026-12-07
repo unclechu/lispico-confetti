@@ -11,4 +11,4 @@ macro "test" args foo {
 }
 expand-macro "test" {descend {1 < 2}}
 undefine {id key}
-assert {descend {is-not-defined "some-name"}}
+assert {descend {macro-not-defined "some-name"}}
