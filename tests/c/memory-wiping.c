@@ -345,6 +345,8 @@ static void check_saved_locals(Interpreter *interpreter, bool fail) {
 // This is parsed but not evaluated, so the evaluator’s argument limit is
 // deliberately irrelevant. Repeated text keeps the final literal count small.
 static const char metadata_source[] =
+  "undefine \"HOST\"; define \"HOST\"; undefine \"HOST\"; "
+  "define \"TEMP\"; undefine \"TEMP\"; "
   "define \"FLAG\"; "
   "macro \"emit\" args \"x\" {instruction \"macro-meta\" x}; "
   "expand-macro \"emit\" \"m\\\\0eta\"; "
@@ -360,9 +362,16 @@ static size_t check_metadata(Interpreter *interpreter, size_t failing_attempt) {
   begin_tracking(failing_attempt);
   ProgramMetadata metadata = {0};
   char error[ERR_MSG_SIZE] = {0};
-  bool success = parse_confetti_source_with_metadata(
-    interpreter, metadata_source, sizeof(metadata_source) - 1, &metadata, &error
+  ParseTimeDefinition host = { .name = "HOST" };
+  bool success = parse_confetti_source_with_definitions(
+    interpreter,
+    metadata_source,
+    sizeof(metadata_source) - 1u, // -1 excludes the terminating `\0`.
+    &host,
+    &metadata,
+    &error
   );
+  assert(strcmp(host.name, "HOST") == 0 && host.next == NULL);
   if (failing_attempt == 0) {
     if (!success) fprintf(stderr, "%s\n", error);
     assert(success);

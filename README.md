@@ -220,14 +220,32 @@ when-not-defined "ASSERTIONS" { define "ASSERTIONS" }
 when-defined "DEBUG" { define "LOGGING" }
 ```
 
-`define "NAME"` is equivalent to Lispico’s `(define "NAME")`. It expects one
-nonempty literal string without embedded NUL bytes, a leading dash or an `=`
-assignment. Source flags and CLI flags form one presence-only set; duplicates
-are harmless. Flags become visible in encounter order, across includes and
-macro expansions, and are discarded at the end of each parse. They consume
-no runtime expressions, symbols or program instruction metadata.
+`define "NAME"` and `undefine "NAME"` are equivalent to Lispico’s
+`(define "NAME")` and `(undefine "NAME")`. Both expect one nonempty literal
+string without embedded NUL bytes, a leading dash or an `=` assignment.
+Macro-generated forms may use a parameter bound to a literal string.
 
-Unselected branches have no parse-time or runtime effects: their flag and
+Source and CLI flags form one presence-only set. Defining an existing flag or
+undefining an absent flag has no effect. Changes take effect in encounter
+order, across includes, selected conditions and macro expansions. They do
+not retroactively change earlier conditions or affect runtime variables.
+
+```confetti
+# Run with `-DDEBUG`.
+when-defined "DEBUG" { println "Before" }
+undefine "DEBUG"
+when-not-defined "DEBUG" { println "After" }
+define "DEBUG"
+when-defined "DEBUG" { println "Defined again" }
+```
+
+Both forms are allowed before `include-once` and consume no runtime
+expressions, symbols, expression allocations or program instruction metadata.
+Source changes are stored separately from the borrowed host definitions and
+released at the end of each parse, including on failure. A new parse starts
+with the original host flags, even if an earlier parse undefined them.
+
+Unselected branches have no parse-time or runtime effects: their flag changes,
 macro definitions, includes, instructions and expressions do not take effect.
 Confetti still checks the structural syntax of the entire source. Its syntax
 normalizer retains conditional bodies and defers lowering errors in those
@@ -389,10 +407,10 @@ macro-if { is-defined "DEBUG" && is-not-defined "RELEASE" } seq {
 `macro-if` will work at top level, **in included files from its first
 implementation**, inside macros, and inside other selected parse-time
 conditions. It uses the same presence-only definitions as `-D`, `define`,
-`when-defined`, and `when-not-defined`. Only the selected branch is translated
-and expanded; the other branch has no parse-time or runtime effects beyond
-Confetti’s obligatory structural parsing. Existing conditional directives
-remain available as shorter alternatives.
+`undefine`, `when-defined`, and `when-not-defined`. Only the selected branch
+is translated and expanded; the other branch has no parse-time or runtime
+effects beyond Confetti’s obligatory structural parsing. Existing conditional
+directives remain available as shorter alternatives.
 
 | Branch syntax      | Planned translation and behavior                                  |
 | ---                | ---                                                               |

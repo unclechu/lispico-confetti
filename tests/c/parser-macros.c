@@ -308,6 +308,109 @@ int main(void) {
     true
   );
 
+  // Duplicate host flags must all be masked without changing the borrowed list.
+  char host_name[] = "DEBUG";
+  ParseTimeDefinition other = { .name = "OTHER" };
+  ParseTimeDefinition duplicate = { .name = "DEBUG", .next = &other };
+  ParseTimeDefinition host = { .name = host_name, .next = &duplicate };
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "assert {descend {is-defined \"DEBUG\"}}\n"
+      "undefine \"DEBUG\"\n"
+      "undefine \"DEBUG\"\n"
+      "assert {descend {is-not-defined \"DEBUG\"}}\n"
+      "when-defined \"DEBUG\" {error \"unexpected DEBUG\"}\n"
+      "when-not-defined \"DEBUG\" {define \"LOCAL\"}\n"
+      "when-defined \"MISSING\" {undefine \"LOCAL\"}\n"
+      "assert {descend {is-defined \"LOCAL\"}}\n"
+      "macro \"disable\" args flag {undefine flag}\n"
+      "macro \"forward\" args flag {expand-macro \"disable\" flag}\n"
+      "expand-macro \"forward\" \"LOCAL\"\n"
+      "assert {descend {is-not-defined \"LOCAL\"}}\n"
+      "define \"DEBUG\"\n"
+      "assert {descend {is-defined \"DEBUG\"}}\n"
+      "when-defined \"DEBUG\" {undefine \"DEBUG\"}\n"
+      "assert {descend {is-not-defined \"DEBUG\"}}\n"
+      "assert {descend {is-defined \"OTHER\"}}\n"
+      "assert {descend {or 1 {undefine \"OTHER\"}}}\n"
+      "assert {descend {is-defined \"OTHER\"}}\n"
+      "42\n",
+      &host,
+      42,
+      0,
+      mapped
+    );
+    // The host list must survive both flag changes and subsequent parses.
+    assert(host.name == host_name && strcmp(host_name, "DEBUG") == 0);
+    assert(host.next == &duplicate && duplicate.next == &other);
+    assert(strcmp(duplicate.name, "DEBUG") == 0 && strcmp(other.name, "OTHER") == 0);
+    assert(other.next == NULL);
+    check_program(
+      &interpreter,
+      "descend {is-defined \"DEBUG\"}",
+      &host,
+      1,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; undefine",
+      "(undefine) expects exactly one literal string flag name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; undefine 1",
+      "(undefine) expects exactly one literal string flag name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; undefine \"A\" \"B\"",
+      "(undefine) expects exactly one literal string flag name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; undefine {macro-str \"A\"}",
+      "(undefine) expects exactly one literal string flag name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; undefine \"\"",
+      "must be nonempty",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; undefine \"a\\\\0b\"",
+      "contain no null bytes",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; undefine \"-A\"",
+      "cannot start with a dash",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; undefine \"A=B\"",
+      "do not accept values",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "\"partial\"; macro \"disable\" args flag {undefine flag};"
+      " expand-macro \"disable\" 1",
+      "(undefine) expects exactly one literal string flag name",
+      mapped
+    );
+  }
+
   ParseTimeDefinition debug = { .name = "DEBUG" };
   const char *conditional =
     "when-defined \"DEBUG\" {macro \"choice\" args {id 41}}; "
@@ -1320,7 +1423,7 @@ int main(void) {
   // remains visible to later siblings in the parent splice.
   write_file(
     include_path,
-    "seq {seq {}; instruction \"include-once\"; define \"FROM_SEQ\"; 20; 21}"
+    "seq {seq {}; undefine \"ABSENT\"; instruction \"include-once\"; define \"FROM_SEQ\"; 20; 21}"
   );
   const char *include_splice =
     "1 + {seq {include \"included.confetti\"; include \"included.confetti\"; "
@@ -1363,15 +1466,19 @@ int main(void) {
   interpreter.storage.expression_source_locations = locations;
   interpreter.storage.expression_source_location_capacity = 1024;
 
-  // The included file observes its own flag and the parent observes it only
-  // after the include. The three resulting booleans therefore sum to three.
+  // Observe the flag changes on both sides of the include boundary. All six
+  // predicates are true, including the host flag removed by the included file.
+  ParseTimeDefinition include_host = { .name = "HOST" };
   write_file(
     include_path,
-    "define \"FROM_INCLUDE\"; descend {is-defined \"FROM_INCLUDE\"}"
+    "define \"FROM_INCLUDE\"; descend {is-defined \"FROM_INCLUDE\"}; "
+    "undefine \"FROM_PARENT\"; undefine \"HOST\"; descend {is-not-defined \"HOST\"}"
   );
   const char *included_condition =
-    "+ {descend {is-not-defined \"FROM_INCLUDE\"}; include \"included.con"
-    "fetti\"; descend {is-defined \"FROM_INCLUDE\"}}";
+    "define \"FROM_PARENT\"; "
+    "+ {descend {is-not-defined \"FROM_INCLUDE\"}; include \"included.confetti\"; "
+    "descend {is-defined \"FROM_INCLUDE\"}; descend {is-not-defined \"FROM_PARENT\"}; "
+    "descend {is-not-defined \"HOST\"}}";
   for (int mapped = 0; mapped <= 1; ++mapped) {
     interpreter.storage.expression_source_locations = mapped ? locations : NULL;
     interpreter.storage.expression_source_location_capacity = mapped ? 1024 : 0;
@@ -1385,21 +1492,22 @@ int main(void) {
         &main_id
       ));
     }
-    assert(parse_confetti_source_with_includes_diagnostic_metadata(
+    assert(parse_confetti_source_with_includes_diagnostic_metadata_definitions(
       &interpreter,
       included_condition,
       strlen(included_condition),
       source_path,
       mapped ? &registry : NULL,
+      &include_host,
       &metadata,
       &error,
       &diagnostic
     ));
-    // One call, its name, and the three descended u32 literals.
-    assert(interpreter.expression_count == 5);
+    // One call, its name, and the six descended u32 literals.
+    assert(interpreter.expression_count == 8);
     result = evaluate(&interpreter, NULL, NULL);
     assert(result.kind == EVAL_OK);
-    assert(result.result.as.value.as.u32 == 3);
+    assert(result.result.as.value.as.u32 == 6);
     clean_evaluation(&interpreter);
     clean_symbols(&interpreter);
     clean_expressions(&interpreter);

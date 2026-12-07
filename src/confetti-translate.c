@@ -2960,11 +2960,17 @@ static bool emit_confetti_syntax(
       free_macro_nodes(raw);
       return success;
     }
-    if (strcmp(name, "define") == 0) {
+    if (strcmp(name, "define") == 0 || strcmp(name, "undefine") == 0) {
+      bool defined = strcmp(name, "define") == 0;
       const ExpressionAllocation *flag = syntax_text(syntax, first, EXPR_STRING);
       if (flag == NULL || syntax->expressions[first].next != EXPR_NONE)
-        return parser_fail(parser, "(define) expects exactly one literal string flag name");
-      return define_parse_time_flag(parser, flag->data, flag->length);
+        return parser_fail(
+          parser,
+          defined
+            ? "(define) expects exactly one literal string flag name"
+            : "(undefine) expects exactly one literal string flag name"
+        );
+      return set_parse_time_flag(parser, flag->data, flag->length, defined);
     }
     if (strcmp(name, "include") == 0 && parser->includes != NULL) {
       parser->has_source_expressions = true;

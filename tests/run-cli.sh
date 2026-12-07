@@ -162,6 +162,20 @@ run_case 'equals --define flag' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
   -p --define=DEBUG "$TMP_DIR/condition.confetti"
 run_case 'duplicate compile-time flag' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
   -p -DDEBUG --define DEBUG "$TMP_DIR/condition.confetti"
+# Source changes affect CLI flags without changing runtime variables.
+cat > "$TMP_DIR/undefine.confetti" <<'SOURCE'
+when-defined "DEBUG" {println "before"}
+undefine "DEBUG"
+when-not-defined "DEBUG" {println "after"}
+assert {DEBUG == 9}
+define "DEBUG"
+when-defined "DEBUG" {println "redefined"}
+42
+SOURCE
+run_case 'undefine and redefine CLI flags in source order' 0 \
+  $'before\nafter\nredefined\nSYM_VARIABLE(TYPE_U32(42))\n' '' \
+  -p -DDEBUG --define DEBUG --var DEBUG u32:9 "$TMP_DIR/undefine.confetti"
+
 run_case 'compile-time flags do not create runtime symbols' 0 \
   $'SYM_VARIABLE(TYPE_U32(42))\n' '' -p -DDEBUG "$TMP_DIR/condition-no-runtime-symbol.confetti"
 run_case 'runtime --var does not define a compile-time flag' 0 \

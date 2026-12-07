@@ -1,0 +1,9 @@
+define "FEATURE"
+when-defined "FEATURE" {println "Defined"}
+undefine "FEATURE"
+undefine "FEATURE"
+when-not-defined "FEATURE" {println "Undefined"}
+macro "enable" args flag {define flag}
+expand-macro "enable" "FEATURE"
+assert {descend {is-defined "FEATURE"}}
+println "Defined again"
