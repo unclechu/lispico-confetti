@@ -1076,6 +1076,138 @@ int main(void) {
   }
   clean_expressions(&interpreter);
 
+  // Establish a deterministic process environment before parsing either form.
+  assert(setenv("LISPICO_MACRO_TEST_PRESENT", "original", 1) == 0);
+  assert(setenv("LISPICO_MACRO_TEST_EMPTY", "", 1) == 0);
+  assert(unsetenv("LISPICO_MACRO_TEST_MISSING") == 0);
+  const char *environment_ast =
+    "macro-env-var-has \"LISPICO_MACRO_TEST_PRESENT\"\n"
+    "macro-env-var-has \"LISPICO_MACRO_TEST_MISSING\"\n"
+    "macro-env-var-read \"LISPICO_MACRO_TEST_PRESENT\"\n"
+    "macro-env-var-read \"LISPICO_MACRO_TEST_EMPTY\" \"a\\\\0b\"";
+  assert(parse_confetti_source(
+    &interpreter,
+    environment_ast,
+    strlen(environment_ast),
+    &literal_error
+  ));
+  // The result is four literal entries, not environment function calls.
+  assert(interpreter.expression_count == 4);
+  assert(interpreter.expression_allocation_count == 2);
+  assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 1);
+  assert(expressions[1].kind == EXPR_U32 && expressions[1].data == 0);
+  assert(expressions[2].kind == EXPR_STRING);
+  assert(expressions[3].kind == EXPR_STRING);
+  // Changing the environment after parsing cannot alter the emitted string.
+  assert(setenv("LISPICO_MACRO_TEST_PRESENT", "changed", 1) == 0);
+  assert(allocations[expressions[2].data].length == 8);
+  assert(memcmp(allocations[expressions[2].data].data, "original", 8) == 0);
+  assert(allocations[expressions[3].data].length == 3);
+  assert(memcmp(allocations[expressions[3].data].data, "a\0b", 4) == 0);
+  for (uint32_t j = 0; j < 4; ++j) {
+    assert(expressions[j].first_child == EXPR_NONE);
+    // Each literal is followed by the next sibling, except the final one.
+    assert(expressions[j].next == (j == 3 ? EXPR_NONE : (j + 1u)));
+  }
+  clean_expressions(&interpreter);
+  assert(setenv("LISPICO_MACRO_TEST_PRESENT", "original", 1) == 0);
+
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "define \"KEY\" {macro-str \"LISPICO_MACRO_TEST_\" \"PRESENT\"}\n"
+      "macro-assert {macro-env-var-has KEY}\n"
+      "macro-assert {macro-env-var-has \"LISPICO_MACRO_TEST_EMPTY\"}\n"
+      "macro-assert {macro-env-var-read KEY \"unused\" == \"original\"}\n"
+      "macro-assert {macro-env-var-read \"LISPICO_MACRO_TEST_EMPTY\" == \"\"}\n"
+      "macro-assert {macro-env-var-read {\"LISPICO_MACRO_TEST_MISSING\";\n"
+      "  macro-str \"fall\" \"back\"} == \"fallback\"}\n"
+      "macro-assert {macro-type-is {macro-env-var-read KEY; id s}}\n"
+      "macro-assert {or {id true; macro-env-var-read \"LISPICO_MACRO_TEST_MISSING\"}}\n"
+      "macro \"read\" args key {macro-env-var-read key}\n"
+      "assert {expand-macro \"read\" \"LISPICO_MACRO_TEST_PRESENT\" == \"original\"}\n"
+      "2 + macro-env-var-has KEY",
+      NULL,
+      3,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-has",
+      "expects exactly one",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-has \"x\" \"y\"",
+      "expects exactly one",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-read",
+      "expects 1 or 2",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-read \"x\" \"y\" \"z\"",
+      "expects 1 or 2",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-has 1",
+      "must be a parse-time string",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-has \"\"",
+      "Invalid environment variable name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-read \"a=b\"",
+      "Invalid environment variable name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-read \"a\\\\0b\"",
+      "Invalid environment variable name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-read \"LISPICO_MACRO_TEST_PRESENT\" 1",
+      "default must be a parse-time string",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-read \"LISPICO_MACRO_TEST_MISSING\"",
+      "is not set",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-has {macro-type name \"foo\"}",
+      "must be a parse-time string",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-env-var-read {str \"a\" \"b\"}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+  }
+  assert(unsetenv("LISPICO_MACRO_TEST_PRESENT") == 0);
+  assert(unsetenv("LISPICO_MACRO_TEST_EMPTY") == 0);
+
   // Exercise the restricted evaluator with and without source maps. Every
   // failed parse must discard any emitted expressions and partial metadata.
   for (int mapped = 0; mapped <= 1; ++mapped) {

@@ -605,17 +605,36 @@ Macro functions resolve their operands during parsing and emit one literal
 when used directly, without `descend`. They can also be nested inside other
 restricted expressions.
 
-| Macro function                 | Meaning                                |
-| ---                            | ---                                    |
-| `macro-get KEY`                | Look up a name or string key.          |
-| `macro-is-defined KEY`         | Test presence of a name or string key. |
-| `macro-not-defined KEY`        | Test absence of a name or string key.  |
-| `macro-type TYPE VALUE`        | Convert a literal to a resolved type.  |
-| `macro-type-is VALUE TYPE`     | Test the resolved literal type.        |
-| `macro-type-is-not VALUE TYPE` | Complement the type test.              |
-| `macro-stringify ARG`          | Convert literal syntax to a string.    |
-| `macro-show ARG`               | Render a literal with its type.        |
-| `macro-str STRING-EXPR…`       | Concatenate string expressions.        |
+| Macro function                     | Meaning                                |
+| ---                                | ---                                    |
+| `macro-get KEY`                    | Look up a name or string key.          |
+| `macro-is-defined KEY`             | Test presence of a name or string key. |
+| `macro-not-defined KEY`            | Test absence of a name or string key.  |
+| `macro-type TYPE VALUE`            | Convert a literal to a resolved type.  |
+| `macro-type-is VALUE TYPE`         | Test the resolved literal type.        |
+| `macro-type-is-not VALUE TYPE`     | Complement the type test.              |
+| `macro-stringify ARG`              | Convert literal syntax to a string.    |
+| `macro-show ARG`                   | Render a literal with its type.        |
+| `macro-str STRING-EXPR…`           | Concatenate string expressions.        |
+| `macro-env-var-has KEY`            | Test environment variable presence.    |
+| `macro-env-var-read KEY [DEFAULT]` | Read an environment string.            |
+
+Both environment functions resolve their operands during parsing and emit a
+literal directly. The key must be a nonempty string without `=` or embedded
+NUL bytes. `macro-env-var-has` returns a `u32` boolean, including true for an
+existing empty value. `macro-env-var-read` returns a string snapshot; its
+optional string default is used for absent or empty values. Without a default,
+an absent variable fails parsing, whereas an existing empty value returns
+`""`. A supplied default is resolved and validated even when it is not used.
+Default strings preserve embedded NUL bytes. Neither function changes the
+process environment. The emitted values do not read the environment again
+at runtime.
+
+```confetti
+define "KEY" {macro-str "HO" "ME"}
+macro-env-var-has KEY
+macro-env-var-read KEY "/"
+```
 
 `macro-assert` is a parse-time assertion, not a value-producing function.
 Structural directives (`include`, `instruction`, `macro`, `expand-macro`,
@@ -1012,7 +1031,7 @@ supplied as a bare literal name in an ordinary argument list.
 - [x] Resolve all macro function operands dynamically, emit definition
       predicates directly, and provide overridable initial booleans.
 - [ ] Design and add `macro-defer` for cleanup after macro expansion.
-- [ ] Add `macro-env-var-has` and `macro-env-var-read` for parse-time access
+- [x] Add `macro-env-var-has` and `macro-env-var-read` for parse-time access
       to environment variables (including an optional default for reads).
 - [ ] Design and add restricted parse-time arithmetic.
 - [ ] Integrate the literal transformations with `macro-if` conditions.

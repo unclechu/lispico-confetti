@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -517,6 +519,9 @@ int main(void) {
   size_t attempts = check_metadata(&interpreter, 0);
   for (size_t i = 1; i <= attempts; ++i) check_metadata(&interpreter, i);
   check_parse_failure(&interpreter);
+  assert(setenv("LISPICO_MACRO_TEST_PRESENT", "owned", 1) == 0);
+  assert(setenv("LISPICO_MACRO_TEST_EMPTY", "", 1) == 0);
+  assert(unsetenv("LISPICO_MACRO_TEST_MISSING") == 0);
   const struct {
     const char *source;
     const char *expected;
@@ -585,6 +590,23 @@ int main(void) {
       "macro-type {macro-get {macro-str \"K\" \"EY\"}; 42}",
       "expects target type"
     },
+    {
+      "instruction \"partial\" \"secret\"; "
+      "macro-env-var-has {macro-str \"LISPICO_MACRO_TEST_\" \"PRESENT\"}; "
+      "macro-env-var-read \"LISPICO_MACRO_TEST_PRESENT\"; "
+      "macro-env-var-read {\"LISPICO_MACRO_TEST_EMPTY\"; macro-str \"fall\" \"back\"}; "
+      "error \"environment cleanup\"",
+      "environment cleanup"
+    },
+    {
+      "macro-env-var-read {macro-str \"LISPICO_MACRO_TEST_\" \"PRESENT\"; "
+      "macro-type i32 1}",
+      "default must be a parse-time string"
+    },
+    {
+      "macro-env-var-read {macro-str \"LISPICO_MACRO_TEST_\" \"MISSING\"}",
+      "is not set"
+    },
   };
   size_t error_attempts = 0;
   for (size_t i = 0; i < sizeof(error_sources) / sizeof(error_sources[0]); ++i) {
@@ -593,6 +615,8 @@ int main(void) {
       check_error_cleanup(&interpreter, error_sources[i].source, error_sources[i].expected, j);
     error_attempts += count;
   }
+  assert(unsetenv("LISPICO_MACRO_TEST_PRESENT") == 0);
+  assert(unsetenv("LISPICO_MACRO_TEST_EMPTY") == 0);
   check_c_string();
   clear_program(&interpreter);
   printf("Memory wiping and freeing tests passed (%zu parser allocation failure points)\n", attempts + error_attempts);
