@@ -370,6 +370,218 @@ int main(void) {
     check_program(&interpreter, "42", NULL, 42, 0, mapped);
   }
 
+  // Only the six emitted literals survive; loop control operands and
+  // definition updates must not occupy runtime expression slots.
+  const char *loop_source =
+    "define \"i\" 1; macro-repeat 2 seq {descend i; define \"i\" {i + 1}; "
+    "descend i; define \"i\" {i + 1}}; "
+    "macro-while i <= 6 seq {descend i; define \"i\" {i + 1}}";
+  assert(parse_confetti_source(
+    &interpreter,
+    loop_source,
+    strlen(loop_source),
+    &assertion_error
+  ));
+  assert(interpreter.expression_count == 6);
+  assert(interpreter.expression_allocation_count == 0);
+  uint32_t loop_index = 0;
+  for (uint32_t expected = 1; expected <= 6; ++expected) {
+    assert(loop_index != EXPR_NONE);
+    assert(expressions[loop_index].kind == EXPR_U32);
+    assert(expressions[loop_index].data == expected);
+    assert(expressions[loop_index].first_child == EXPR_NONE);
+    loop_index = expressions[loop_index].next;
+  }
+  assert(loop_index == EXPR_NONE);
+  clean_expressions(&interpreter);
+
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "define \"n\" 3; 30 + {macro-repeat n seq {descend n; define \"n\" {n + 1}}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "define \"i\" 0; macro-repeat 5000 {define \"i\" {i + 1}}; macro-assert {i == "
+      "5000}; 42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "define \"i\" 0; 30 + {macro-repeat 2 seq {macro-while i < 3 seq {2; define \"i\" "
+      "{i + 1}}; define \"i\" 0}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro-repeat 0 seq {error \"unreached\"; include \"missing.confetti\"}; "
+      "macro-while false {error \"unreached\"}; instruction \"include-once\"; 42",
+      NULL,
+      42,
+      1,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro-repeat 3 seq {}; macro-while 0.0 seq {}; macro-repeat 1 then {instruction "
+      "\"include-once\"}; 42",
+      NULL,
+      42,
+      1,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "2 + {macro-repeat 2 do {100; 20}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"loop\" args n {macro-defer {undefine \"i\"}; define \"i\" 0; macro-repeat "
+      "n seq {macro-defer {descend i}; descend i; define \"i\" {i + 1}}}; 30 + "
+      "{expand-macro \"loop\" 3}; macro-assert {macro-not-defined \"i\"}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "define \"cond\" -1; macro-while cond {define \"cond\" 0}; define \"cond\" 0.5; "
+      "macro-while {id cond} then {define \"cond\" 0.0}; 42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "define \"i\" 0; macro-while i < 2 seq {macro-if i == 1 {42}; define \"i\" {i + 1}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pair\" args seq {10; 11}; + {macro-repeat {1 + 1} then {expand-macro "
+      "\"pair\"}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro-repeat 0 seq {1 + 2 * 3}; macro-while false {1 + 2 * 3}; 42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-repeat 1",
+      "requires a branch block",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-while true",
+      "requires a branch block",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-repeat -1 {42}",
+      "count must be a u32 value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-repeat 1.0 {42}",
+      "count must be a u32 value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-repeat \"1\" {42}",
+      "count must be a u32 value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-while \"1\" {42}",
+      "condition must be a numeric value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"cond\" true; macro-while cond {define \"cond\" \"invalid\"}",
+      "condition must be a numeric value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-repeat 1025 {1}",
+      "Expression capacity exceeded",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-repeat 1 {1}; instruction \"include-once\"",
+      "must precede source expressions",
+      mapped
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "define \"i\" 0; macro-repeat 3 seq {define \"i\" {i + 1}; macro-if i == 2 {error "
+      "\"later iteration\"}}; error \"after loop\"",
+      "later iteration",
+      mapped,
+      true
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-repeat 1 {1; 2}",
+      "Block contains multiple expressions",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-while false {}",
+      "Empty expression block",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-repeat {1 + 1}",
+      "requires a branch block",
+      mapped
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro-repeat 1 seq {error \"first\"; 1 + 2 * 3}",
+      "first",
+      mapped,
+      true
+    );
+    check_program(&interpreter, "42", NULL, 42, 0, mapped);
+  }
+
   // Every deferred block is one LIFO entry. Its children retain source order,
   // and only the five emitted literals occupy runtime expression slots.
   const char *defer_source =
@@ -2402,7 +2614,7 @@ int main(void) {
     "define \"FROM_SEQ\"; 20; 21} else {error \"excluded\"}"
   );
   const char *include_splice =
-    "1 + {macro-if true seq {include \"included.confetti\"; include \"included.confetti\"; "
+    "1 + {macro-if true seq {macro-repeat 2 {include \"included.confetti\"}; "
     "when-not-defined \"FROM_SEQ\" {error}} else {include \"missing.confetti\"}}";
   for (int mapped = 0; mapped <= 1; ++mapped) {
     interpreter.storage.expression_source_locations = mapped ? locations : NULL;

@@ -2143,10 +2143,10 @@ static bool defer_branch_error(
   );
 }
 
-// Lower a parse-time branch (or a grouped condition) without evaluating it.
+// Lower a parse-time body or grouped control operand without evaluating it.
 // `then` and plain `else` require one source expression, not one emitted node.
 // `seq` and `do` explicitly select transparent and scoped lists respectively.
-static bool translate_macro_if_block(
+static bool translate_macro_control_block(
   ConfettiTranslator *translator,
   const conf_directive *directive,
   const char *style,
@@ -2186,7 +2186,7 @@ static bool translate_macro_if_block(
     return true;
   }
 
-  // A grouped condition or a `then`/plain `else` body has one logical
+  // A grouped control operand or a `then`/plain `else` body has one logical
   // expression, which may span multiple native directives.
   if (count == 0) {
     snprintf(*translator->error, ERR_MSG_SIZE, "Empty expression block; use `seq {}`");
@@ -2213,7 +2213,7 @@ static bool translate_macro_if_block(
 }
 
 // Branch markers are structural syntax, not arguments of the condition.
-static const char *macro_if_branch_style(
+static const char *macro_control_branch_style(
   ConfettiTranslator *translator,
   const conf_argument *argument
 ) {
@@ -2223,33 +2223,34 @@ static const char *macro_if_branch_style(
   return NULL;
 }
 
-static bool translate_macro_if_clause(
+static bool translate_macro_control_clause(
   ConfettiTranslator *translator,
   const conf_directive *container,
   long *position,
   long condition_start,
+  const char *name,
   uint32_t *condition,
   uint32_t *branch
 ) {
   const conf_directive *clause = conf_get_directive(container, *position);
   long argc = conf_get_argument_count(clause);
   if (!has_directive_block(translator, clause)) {
-    snprintf(*translator->error, ERR_MSG_SIZE, "`macro-if` requires a branch block");
+    snprintf(*translator->error, ERR_MSG_SIZE, "`%s` requires a branch block", name);
     return false;
   }
 
-  // A grouped condition and its body are separate native directives.
+  // A grouped condition or count and its body are separate native directives.
   // An inline condition may omit `then`, just like a runtime `if`.
   const char *style;
   if (argc == condition_start) {
-    if (!translate_macro_if_block(translator, clause, "then", condition)) return false;
+    if (!translate_macro_control_block(translator, clause, "then", condition)) return false;
     ++*position;
     if (*position >= conf_get_directive_count(container)) {
-      snprintf(*translator->error, ERR_MSG_SIZE, "`macro-if` requires a branch block");
+      snprintf(*translator->error, ERR_MSG_SIZE, "`%s` requires a branch block", name);
       return false;
     }
     clause = conf_get_directive(container, *position);
-    style = macro_if_branch_style(translator, conf_get_argument(clause, 0));
+    style = macro_control_branch_style(translator, conf_get_argument(clause, 0));
     if (conf_get_argument_count(clause) != 1 || style == NULL) {
       snprintf(*translator->error, ERR_MSG_SIZE, "Expected `then`, `seq`, or `do` branch");
       return false;
@@ -2258,15 +2259,15 @@ static bool translate_macro_if_clause(
     long end = argc;
     // Inspect the last argument for an optional explicit branch marker.
     // If absent, every argument belongs to the inline condition.
-    style = macro_if_branch_style(translator, conf_get_argument(clause, end - 1));
+    style = macro_control_branch_style(translator, conf_get_argument(clause, end - 1));
     if (style == NULL) style = "then";
     else --end;
     if (end == condition_start) {
-      snprintf(*translator->error, ERR_MSG_SIZE, "`macro-if` requires a condition");
+      snprintf(*translator->error, ERR_MSG_SIZE, "`%s` requires a condition", name);
       return false;
     }
-    // A later else-macro-if condition may itself never be reached. Preserve
-    // its semantic lowering errors just like those in a grouped condition.
+    // A nested loop or later else-macro-if condition may never be reached.
+    // Preserve semantic lowering errors as for a grouped condition.
     char error[ERR_MSG_SIZE] = {0};
     ParseDiagnostic diagnostic = {0};
     ConfettiTranslator restricted = *translator;
@@ -2277,15 +2278,49 @@ static bool translate_macro_if_clause(
       clause,
       condition_start,
       end,
-      "macro-if",
+      name,
       condition
     )) {
       size_t offset = argument_offset(conf_get_argument(clause, condition_start));
       if (!defer_branch_error(translator, error, &diagnostic, offset, condition)) return false;
     }
   }
-  if (!translate_macro_if_block(translator, clause, style, branch)) return false;
+  if (!translate_macro_control_block(translator, clause, style, branch)) return false;
   ++*position;
+  return true;
+}
+
+// Loops use the same body styles as macro-if, without consuming an `else`
+// continuation. A `seq` body remains a transparent list in the raw syntax.
+static bool translate_macro_loop(
+  ConfettiTranslator *translator,
+  const conf_directive *container,
+  long *position,
+  const char *name,
+  uint32_t *index
+) {
+  ConditionalCall call;
+  if (!start_conditional_call(
+    translator,
+    &call,
+    name,
+    directive_offset(conf_get_directive(container, *position))
+  )) return false;
+  *index = call.expression;
+
+  uint32_t condition = EXPR_NONE;
+  uint32_t body = EXPR_NONE;
+  if (!translate_macro_control_clause(
+    translator,
+    container,
+    position,
+    1, // The first argument is the directive name, not the condition or count.
+    name,
+    &condition,
+    &body
+  )) return false;
+  append_child(translator, call.expression, &call.previous_child, condition);
+  append_child(translator, call.expression, &call.previous_child, body);
   return true;
 }
 
@@ -2317,7 +2352,15 @@ static bool translate_if_chain(
   uint32_t branch = EXPR_NONE;
   bool success =
     parse_time
-      ? translate_macro_if_clause(translator, container, position, 1, &condition, &branch)
+      ? translate_macro_control_clause(
+        translator,
+        container,
+        position,
+        1,
+        name,
+        &condition,
+        &branch
+      )
       : translate_if_clause(translator, container, position, 1, &condition, &branch);
   if (!success) return false;
   append_child(translator, current.expression, &current.previous_child, condition);
@@ -2348,7 +2391,15 @@ static bool translate_if_chain(
       current = nested;
       success =
         parse_time
-          ? translate_macro_if_clause(translator, container, position, 2, &condition, &branch)
+          ? translate_macro_control_clause(
+            translator,
+            container,
+            position,
+            2,
+            name,
+            &condition,
+            &branch
+          )
           : translate_if_clause(translator, container, position, 2, &condition, &branch);
       if (!success) return false;
       append_child(translator, current.expression, &current.previous_child, condition);
@@ -2359,12 +2410,12 @@ static bool translate_if_chain(
     if (parse_time) {
       const char *style = "then";
       if (argc == 2)
-        style = macro_if_branch_style(translator, conf_get_argument(next, 1));
+        style = macro_control_branch_style(translator, conf_get_argument(next, 1));
       if (argc > 2 || style == NULL || (argc == 2 && strcmp(style, "then") == 0)) {
         snprintf(*translator->error, ERR_MSG_SIZE, "Expected `else`, `else seq`, or `else do`");
         return false;
       }
-      if (!translate_macro_if_block(translator, next, style, &branch)) return false;
+      if (!translate_macro_control_block(translator, next, style, &branch)) return false;
       append_child(translator, current.expression, &current.previous_child, branch);
       ++*position;
       break;
@@ -2734,6 +2785,10 @@ static bool translate_sequence_item_one(
     return translate_if_chain(translator, container, position, "if", index);
   if (is_bare_argument(translator, first, "macro-if"))
     return translate_if_chain(translator, container, position, "macro-if", index);
+  if (is_bare_argument(translator, first, "macro-repeat"))
+    return translate_macro_loop(translator, container, position, "macro-repeat", index);
+  if (is_bare_argument(translator, first, "macro-while"))
+    return translate_macro_loop(translator, container, position, "macro-while", index);
 
   long count = conf_get_directive_count(container);
   const conf_directive *next =
@@ -3147,6 +3202,8 @@ static bool emit_confetti_syntax(
       strcmp(name, "macro-assert") == 0 ||
       strcmp(name, "macro-defer") == 0 ||
       strcmp(name, "macro-if") == 0 ||
+      strcmp(name, "macro-repeat") == 0 ||
+      strcmp(name, "macro-while") == 0 ||
       literal_form ||
       strcmp(name, "expand-macro") == 0
     ) {

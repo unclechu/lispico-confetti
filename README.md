@@ -439,11 +439,11 @@ source registry. Existing parser entry points remain available.
 This section documents Confetti notation for Lispico’s parse-time extensions.
 `macro-stringify`, `macro-show`, `macro-type`, `macro-str`, `macro-get`,
 variadic `error`, `macro-assert`, `macro-defer`, `seq`, `descend`, and the
-restricted evaluator, including `macro-if` branch selection, are implemented.
-See Lispico’s parse-time extensions design for the shared expression-tree
-semantics. All transformations happen during parsing, never by evaluating
-Lispico runtime functions. Existing `macro`, `expand-macro`, `when-defined`,
-and `when-not-defined` retain their current behavior.
+restricted evaluator, including `macro-if`, `macro-repeat`, and `macro-while`,
+are implemented. See Lispico’s parse-time extensions design for the shared
+expression-tree semantics. All transformations happen during parsing, never by
+evaluating Lispico runtime functions. Existing `macro`, `expand-macro`,
+`when-defined`, and `when-not-defined` retain their current behavior.
 
 #### `descend` and `macro-str`
 
@@ -569,6 +569,48 @@ explicit `then`, `seq`, or `do` marker before the branch block. A condition
 must resolve to a numeric value. If it is false and no `else` is present,
 nothing is emitted. The wrapper itself does not affect `include-once` placement;
 only the chosen branch can change it or register `macro-defer` expressions.
+
+#### `macro-repeat` and `macro-while`
+
+Both loop directives accept the same body styles as `macro-if`. An inline
+count or condition may omit `then`; a grouped operand requires an explicit
+`then`, `seq`, or `do` marker. The implicit or explicit `then` body must
+contain one source expression, which may expand into any number of siblings.
+Use `seq` for multiple source expressions or an empty body, and `do` only
+when an explicit runtime scope is intended.
+
+```confetti
+define "i" 0
+macro-repeat 5 seq {
+  descend i
+  define "i" {i + 1}
+}
+undefine "i"
+# Emits five sibling literals: 0 1 2 3 4.
+
+define "i" 0
+macro-while i < 5 seq {
+  descend i
+  define "i" {i + 1}
+}
+undefine "i"
+# Emits the same five literals.
+
+macro-repeat {2 + 1} then {println "Hello"}
+macro-repeat 3 {println "Hello"}
+```
+
+`macro-repeat` resolves a `u32` count once. `macro-while` reevaluates its
+numeric condition before each iteration, stopping when it is zero. Bodies
+are expanded anew in source order and splice their output directly into the
+surrounding expression list, without introducing an implicit scope or
+counter. Definitions remain global and defers belong to the current macro
+invocation rather than individual iterations. A zero-iteration loop has no
+body effects, including no changes to `include-once` placement. Failures
+immediately abort parsing. Existing parser limits apply, but there is no
+iteration limit, indefinite one-argument repeat form, or parse-time break
+or continue operation. A nonterminating loop can prevent parsing from
+finishing.
 
 #### Nested, short-circuit conditions and strict comparisons
 
@@ -1128,48 +1170,6 @@ its own defers. Unselected branches do not register defers. If the body or a
 deferred expression fails, parsing stops immediately, remaining defers are
 not expanded, and all owned temporary storage is wiped and freed. No runtime
 defer entries or runtime scopes are created by registration.
-
-#### **TODO** — Implementation and regression coverage
-
-- [x] Translate `macro-if` with nested condition blocks, `then`, `seq`,
-      `do`, `else`, and `else macro-if` continuations, retaining Confetti’s
-      ordinary infix restrictions and erasing the `id` helper.
-- [x] Implement general `seq`, including explicit macro and conditional
-      bodies, without changing their scope-free default blocks; test nested
-      splicing, includes, AST output, and failure cleanup.
-- [x] Support strict `==`, `!=`, `<`, `<=`, `>`, `>=`, nested `and`/`or`,
-      type and definition predicates, and lazy short-circuiting.
-- [x] Support `descend` and `macro-str`, including nested argument blocks,
-      true typed AST literals, composition, and allocation cleanup.
-- [x] Translate `macro-stringify`, `macro-show`, and `macro-type` as
-      literal-only parse-time transformations, usable globally and during
-      macro expansion; retain numeric spelling until conversion.
-- [x] Support computed definition keys, ordered parameter shadowing, and
-      explicit name or string indirection with `macro-get`.
-- [x] Add `macro-assert` for parse-time assertions.
-- [x] Resolve all macro function operands dynamically, emit definition
-      predicates directly, and provide overridable initial booleans.
-- [x] Implement `macro-defer` with invocation-local LIFO ordering, late
-      resolution, appended expressions, and failure cleanup.
-- [x] Add `macro-env-var-has` and `macro-env-var-read` for parse-time access
-      to environment variables (including an optional default for reads).
-- [x] Restricted parse-time arithmetic and initial numeric constants.
-- [x] Share runtime `not` and `xor` with the restricted evaluator.
-- [x] Share runtime string queries `macro-str-len`, `macro-str-size`, and
-      `macro-str-char`.
-- [ ] Design and implement `macro-repeat` and `macro-while`.
-- [x] Integrate the literal transformations with `macro-if` conditions.
-- [x] Support multi-part `error` messages from string literals and substituted
-      string arguments, with source diagnostics and regression coverage.
-- [x] Support parse-time string-producing transformations in `error` messages.
-- [x] Test literal transformations, conversion parity, forwarding, includes,
-      typed AST output, source spelling, errors, and allocation cleanup.
-- [x] Allow syntax-level single-expression blocks to splice arbitrary
-      expression counts **after** expansion, consistent with includes/macros.
-- [x] Test strict mismatches, converted values, names versus strings, numeric
-      lexemes, short-circuit behavior, multi-part errors, includes, nested
-      forwarding, and arbitrary `seq` splicing.
-- [x] Test these operations together with `macro-if` branch selection.
 
 ## Translation rules
 
