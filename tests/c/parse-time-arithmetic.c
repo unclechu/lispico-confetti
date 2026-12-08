@@ -53,6 +53,52 @@ int main(void) {
     const char *parse_time;
     bool success;
   } cases[] = {
+    // String queries emit numeric literals and preserve the runtime diagnostics.
+    { "str-len \"\"", "macro-str-len \"\"", true },
+    { "str-size \"\"", "macro-str-size \"\"", true },
+    { "str-len \"abc\"", "macro-str-len \"abc\"", true },
+    { "str-size \"abc\"", "macro-str-size \"abc\"", true },
+    { "str-len \"a\\\\0bc\"", "macro-str-len \"a\\\\0bc\"", true },
+    { "str-size \"a\\\\0bc\"", "macro-str-size \"a\\\\0bc\"", true },
+    { "str-len \"\\\\0abc\"", "macro-str-len \"\\\\0abc\"", true },
+    { "str-size \"\\\\0abc\"", "macro-str-size \"\\\\0abc\"", true },
+    { "str-len \"é\"", "macro-str-len \"é\"", true },
+    { "str-size \"é\"", "macro-str-size \"é\"", true },
+    { "str-char \"A\"", "macro-str-char \"A\"", true },
+    { "str-char \"\\\\0\"", "macro-str-char \"\\\\0\"", true },
+    { "str-char \"a\\\\0b\" 1", "macro-str-char \"a\\\\0b\" 1", true },
+    { "str-char \"a\\\\0b\" 2", "macro-str-char \"a\\\\0b\" 2", true },
+    { "str-char \"é\" 0", "macro-str-char \"é\" 0", true },
+    { "str-char \"é\" 1", "macro-str-char \"é\" 1", true },
+    { "str-len", "macro-str-len", false },
+    { "str-size 1", "macro-str-size 1", false },
+    { "str-len \"a\" \"b\"", "macro-str-len \"a\" \"b\"", false },
+    { "str-size \"a\" \"b\" \"c\"", "macro-str-size \"a\" \"b\" \"c\"", false },
+    { "str-char", "macro-str-char", false },
+    { "str-char \"\"", "macro-str-char \"\"", false },
+    { "str-char \"AB\"", "macro-str-char \"AB\"", false },
+    { "str-char \"é\"", "macro-str-char \"é\"", false },
+    { "str-char \"A\" 1", "macro-str-char \"A\" 1", false },
+    { "str-char \"A\" -1", "macro-str-char \"A\" -1", false },
+    { "str-char \"A\" 0.0", "macro-str-char \"A\" 0.0", false },
+    { "str-char \"A\" \"0\"", "macro-str-char \"A\" \"0\"", false },
+    { "str-char 1 0", "macro-str-char 1 0", false },
+    { "str-char \"A\" 0 0", "macro-str-char \"A\" 0 0", false },
+    {
+      "str-char {str \"a\" \"b\"; 0 + 1}",
+      "macro-str-char {macro-str \"a\" \"b\"; 0 + 1}",
+      true
+    },
+    {
+      "str-len {str \"a\" \"b\"}",
+      "macro-str-len {macro-str \"a\" \"b\"}",
+      true
+    },
+    {
+      "str-size {str \"a\" \"b\"}",
+      "macro-str-size {macro-str \"a\" \"b\"}",
+      true
+    },
     // Shared eager boolean operations use the same numeric literal adapter.
     { "not 0", "descend {not 0}", true },
     { "not 12", "descend {not 12}", true },

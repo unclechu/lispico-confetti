@@ -347,6 +347,7 @@ static void check_saved_locals(Interpreter *interpreter, bool fail) {
 // This is parsed but not evaluated, so the evaluator’s argument limit is
 // deliberately irrelevant. Repeated text keeps the final literal count small.
 static const char metadata_source[] =
+  "macro-assert {macro-str-char {macro-str \"a\" \"b\"; 0 + 1} == 98}; "
   "macro-assert {xor {not 0; 0}}; "
   "undefine \"HOST\"; define \"HOST\"; undefine \"HOST\"; "
   "define \"TEMP\" \"a\\\\0b\"; define \"TEMP\" {macro-str TEMP \"c\"}; "
@@ -527,6 +528,18 @@ int main(void) {
     const char *source;
     const char *expected;
   } error_sources[] = {
+    {
+      "macro-str-char {macro-str \"owned\" \" string\"; 99}",
+      "string index is out of bounds"
+    },
+    {
+      "macro-str-char {macro-str \"owned\" \" string\"; macro-get \"missing\"}",
+      "references an undefined compile-time name"
+    },
+    {
+      "macro-str-size {macro-type name \"foo\"}",
+      "expects a string"
+    },
     {
       "instruction \"partial\" \"secret\"; id \"allocated\"; "
       "define \"key\" {macro-str \"some-\" \"name\"}; define key 42; "

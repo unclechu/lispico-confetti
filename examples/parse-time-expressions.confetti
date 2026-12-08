@@ -126,4 +126,20 @@ assert {expand-macro "describe" 20 1_000 == "20 is greater than 1_000: 0"}
 var "runtime-value" 3
 assert {runtime-value > 2}
 assert {and runtime-value 1}
+define "TEXT" {macro-str "a\\0" "bc"}
+macro-assert {macro-str-len TEXT == 1}
+macro-assert {macro-str-size TEXT == 4}
+assert {macro-str-char "A" == 65}
+assert {macro-str-char TEXT 1 == 0}
+assert {id {macro-str-char {id TEXT; 1 + 1}} == 98}
+macro "query-text" args TEXT {
+  macro-assert {macro-str-size TEXT == 1}
+  define "TEXT" "xy"
+  macro-assert {macro-str-char TEXT 1 == 121}
+  undefine "TEXT"
+  macro-assert {macro-str-char TEXT == 90}
+}
+expand-macro "query-text" "Z"
+macro-assert {or {id true; macro-str-char ""}}
+
 println "Parse-time expressions passed"

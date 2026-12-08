@@ -616,8 +616,21 @@ restricted expressions.
 | `macro-stringify ARG`              | Convert literal syntax to a string.    |
 | `macro-show ARG`                   | Render a literal with its type.        |
 | `macro-str STRING-EXPR…`           | Concatenate string expressions.        |
+| `macro-str-len STRING`             | Byte count before the first NUL.       |
+| `macro-str-size STRING`            | Full byte count, including NULs.       |
+| `macro-str-char STRING [INDEX]`    | Read a byte as a `u32`.                |
 | `macro-env-var-has KEY`            | Test environment variable presence.    |
 | `macro-env-var-read KEY [DEFAULT]` | Read an environment string.            |
+
+The three string queries share their runtime counterparts’ implementations
+and return `u32` literals directly. `macro-str-len` counts bytes before the
+first NUL (or all bytes when there is no NUL); `macro-str-size` counts all
+bytes, including embedded NULs. `macro-str-char` reads an unsigned byte at a
+zero-based `u32` index, including NUL bytes and bytes after them. As with
+`str-char`, the index may be omitted only for a one-byte string, in which
+case it defaults to zero. An out-of-bounds index fails parsing. These are
+byte operations, not Unicode code-point operations. All operands are
+resolved dynamically.
 
 Both environment functions resolve their operands during parsing and emit a
 literal directly. The key must be a nonempty string without `=` or embedded
@@ -1093,7 +1106,7 @@ supplied as a bare literal name in an ordinary argument list.
       to environment variables (including an optional default for reads).
 - [x] Restricted parse-time arithmetic and initial numeric constants.
 - [x] Share runtime `not` and `xor` with the restricted evaluator.
-- [ ] Design and implement `macro-str-len`, `macro-str-size`, and
+- [x] Share runtime string queries `macro-str-len`, `macro-str-size`, and
       `macro-str-char`.
 - [ ] Design and implement `macro-repeat` and `macro-while`.
 - [ ] Integrate the literal transformations with `macro-if` conditions.
