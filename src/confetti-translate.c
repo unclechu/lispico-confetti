@@ -12,6 +12,7 @@
 #include "../confetti/confetti.h"
 #include "../lispico/src/expression.h"
 #include "../lispico/src/number.h"
+#include "../lispico/src/hex-byte.h"
 #include "../lispico/src/wipe-memory.h"
 #include "confetti-translate.h"
 #include "../lispico/src/parse-fragment-definitions.h"
@@ -434,11 +435,6 @@ static bool decode_confetti_string(
   char (*text)[EXPR_TEXT_SIZE],
   size_t *length
 ) {
-  if (value_length >= EXPR_TEXT_SIZE) {
-    snprintf(*translator->error, ERR_MSG_SIZE, "String literal is too long");
-    return false;
-  }
-
   *length = 0;
 
   for (size_t i = 0; i < value_length; ++i) {
@@ -463,6 +459,15 @@ static bool decode_confetti_string(
         case 'r': c = '\r'; break;
         case 't': c = '\t'; break;
         case '0': c = '\0'; break;
+        case 'x': {
+          // Decode the Lispico layer after Confetti has removed its own escapes.
+          if ((value_length - i) < 3u || !decode_hex_byte(value + i + 1u, &c)) {
+            snprintf(*translator->error, ERR_MSG_SIZE, "Invalid hexadecimal byte escape");
+            return false;
+          }
+          i += 2u; // Skip the two hexadecimal digits.
+          break;
+        }
         // Unsupported escaped char
         default:
           snprintf(
@@ -474,6 +479,11 @@ static bool decode_confetti_string(
           );
           return false;
       }
+    }
+    // Limit decoded bytes, reserving one byte for the terminating NUL.
+    if (*length >= (EXPR_TEXT_SIZE - 1u)) {
+      snprintf(*translator->error, ERR_MSG_SIZE, "String literal is too long");
+      return false;
     }
     (*text)[*length] = c;
     (*length)++;
@@ -3026,6 +3036,28 @@ static bool translate_directive(
       return translate_argument(translator, first, index);
   }
 
+  // `expr` constructs a list without interpreting its head as a parser directive.
+  if (is_bare_argument(translator, first, "expr")) {
+    if (count != 1 || !has_block) {
+      snprintf(*translator->error, ERR_MSG_SIZE, "`expr` expects an expression block");
+      return false;
+    }
+    if (!new_translation_expression(
+      translator,
+      MACRO_NODE_RAW_LIST,
+      directive_offset(directive),
+      index
+    )) return false;
+    uint32_t previous = EXPR_NONE;
+    long children = conf_get_directive_count(directive);
+    for (long i = 0; i < children;) {
+      ConfettiExpressions added = { .first = EXPR_NONE, .last = EXPR_NONE };
+      if (!translate_sequence_item(translator, directive, &i, &added)) return false;
+      append_confetti_children(translator, *index, &previous, added);
+    }
+    return true;
+  }
+
   if (is_bare_argument(translator, first, "id"))
     return translate_id_directive(translator, directive, index);
   if (is_bare_argument(translator, first, "operator"))
@@ -3271,7 +3303,7 @@ static bool emit_confetti_syntax(
   // Ordinary (non-template) targets need no macro binding lookup. Unwrap the
   // name and emit it as a string directly, without allocating a runtime node
   // for the private wrapper or its name child.
-  uint32_t kind = node->kind;
+  uint32_t kind = node->kind == MACRO_NODE_RAW_LIST ? EXPR_LIST : node->kind;
   if (kind == MACRO_NODE_QUOTED_NAME) {
     node = &syntax->expressions[node->first_child];
     kind = EXPR_STRING;
@@ -3301,7 +3333,9 @@ static bool emit_confetti_syntax(
       return parser_fail(parser, "Unable to record macro expression trace");
   }
   *result = (ConfettiExpressions) { .first = runtime, .last = runtime };
-  if (node->kind == EXPR_LIST) {
+  if (kind == EXPR_LIST) {
+    if (parser->depth >= (PARSER_MAX_DEPTH - parser->splice_depth))
+      return parser_fail(parser, "Maximum nesting depth exceeded");
     parser->depth++;
     ConfettiExpressions children = { .first = EXPR_NONE, .last = EXPR_NONE };
     for (

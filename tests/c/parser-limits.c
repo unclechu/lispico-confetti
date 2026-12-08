@@ -210,11 +210,10 @@ static void check_limits(bool mapped) {
   plain[EXPR_TEXT_SIZE + 2u] = '\0';
   check_failure(&interpreter, &metadata, plain, "String literal is too long");
 
-  // Confetti removes its own escape layer before applying the Lispico
-  // string limit to the intermediate spelling (two bytes per escape).
+  // Both escaping layers are decoded before applying the literal byte limit.
   char text[4u * EXPR_TEXT_SIZE + 3u];
   text[0] = '"';
-  const size_t escape_count = (EXPR_TEXT_SIZE - 1u) / 2u;
+  const size_t escape_count = EXPR_TEXT_SIZE - 1u;
   for (size_t i = 0; i <= escape_count; ++i) {
     text[1u + 3u * i] = '\\';
     text[2u + 3u * i] = '\\';
@@ -303,7 +302,10 @@ static void check_limits(bool mapped) {
     { "\"first\"; \"raw\nnewline\"", "unclosed quoted" },
     { "\"first\"; \"bad\\\\q\"", "Unknown Lispico string escape" },
     { "instruction \"partial\" \"argument\"; id first; expand-macro \"unknown\"", "not defined before expansion" },
-    { "macro \"temp\" args {id 7}; expand-macro \"temp\"; instruction \"bad\" variable", "literal strings or numbers" },
+    {
+      "macro \"temp\" args {id 7}; expand-macro \"temp\"; instruction \"bad\" variable",
+      "strings or numbers"
+    },
     { "expand-macro \"temp\"", "not defined before expansion" },
   };
   for (size_t i = 0; i < sizeof(failures) / sizeof(*failures); ++i)

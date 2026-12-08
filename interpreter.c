@@ -5,6 +5,7 @@
 
 #include "lispico/src/evaluate.h"
 #include "lispico/src/expression.h"
+#include "lispico/src/expression-render.h"
 #include "lispico/src/read-file.h"
 #include "lispico/src/storage.h"
 #include "lispico/src/stdlib-print.h"
@@ -465,6 +466,22 @@ int main(int argc, char **argv) {
       fprintf(stderr, "[FAIL] Parsing failed: %s\n", parse_error);
     }
     exit_code = 1;
+    goto done;
+  }
+
+  // Render before interpreting host instructions or allocating runtime symbols.
+  if (cli.debug_expressions) {
+    ExpressionRenderer renderer = EXPRESSION_RENDER_CONFETTI;
+    if (cli.debug_expressions_renderer != NULL) {
+      renderer =
+        strcmp(cli.debug_expressions_renderer, "lispico") == 0
+          ? EXPRESSION_RENDER_LISPICO
+          : EXPRESSION_RENDER_CONFETTI;
+    }
+    if (!render_expressions(&interpreter, &program_metadata, renderer, stdout, &parse_error)) {
+      fprintf(stderr, "[FAIL] Expression rendering failed: %s\n", parse_error);
+      exit_code = 1;
+    }
     goto done;
   }
 

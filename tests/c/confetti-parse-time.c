@@ -450,7 +450,7 @@ int main(void) {
     "macro \"y\" args {expand-macro \"x\"}\n"
     "expand-macro \"x\"\n", "Recursive macro expansion");
   check_failure(&interpreter, "when-defined DEBUG {id 1}\n", "literal string flag");
-  check_failure(&interpreter, "instruction \"custom\" variable\n", "literal strings or numbers");
+  check_failure(&interpreter, "instruction \"custom\" variable\n", "strings or numbers");
   check_failure(&interpreter, "instruction \"include-once\" 1\n", "takes no arguments");
   check_failure(&interpreter, "id 1\ninstruction \"include-once\"\n", "must precede source expressions");
   check_failure(&interpreter, "do {instruction \"include-once\"}\n", "must precede source expressions");

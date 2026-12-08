@@ -639,6 +639,28 @@ CONFETTI
 run_case 'macro expansion preserves runtime error locations' 1 '' \
   'Expanded from' "$TMP_DIR/macro-runtime-failure.confetti"
 
+# Debug rendering skips runtime execution and host instruction validation.
+cat > "$TMP_DIR/debug.confetti" <<'SOURCE'
+instruction "symbols-capacity" 0
+println "never"
+exit 7
+SOURCE
+run_case 'debug expressions skips evaluation' 0 \
+  $'instruction "symbols-capacity" 0\n\nprintln "never"\nexit 7\n' '' \
+  --debug-expressions -p "$TMP_DIR/debug.confetti"
+run_case 'explicit native expression renderer' 0 \
+  $'instruction "symbols-capacity" 0\n\nprintln "never"\nexit 7\n' '' \
+  --debug-expressions --debug-expressions-renderer lispico-confetti "$TMP_DIR/debug.confetti"
+run_case 'renderer selection requires debug mode' 1 '' 'requires --debug-expressions' \
+  --debug-expressions-renderer=lispico "$TMP_DIR/debug.confetti"
+run_case 'unknown renderer rejected' 1 '' 'unknown expression renderer' \
+  --debug-expressions --debug-expressions-renderer=unknown "$TMP_DIR/debug.confetti"
+run_case 'missing renderer rejected' 1 '' 'requires a name' \
+  --debug-expressions --debug-expressions-renderer
+run_case 'explicit Lispico renderer' 0 \
+  $'(instruction "symbols-capacity" 0)\n\n(println "never")\n(exit 7)\n' '' \
+  --debug-expressions --debug-expressions-renderer=lispico "$TMP_DIR/debug.confetti"
+
 if (( failed != 0 )); then
   PASS_HL=$O_SECONDARY_COLOR
   FAIL_HL=$O_FAIL_COLOR

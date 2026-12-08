@@ -1,0 +1,286 @@
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../../lispico/src/expression-render.h"
+#include "../../lispico/src/storage.h"
+#include "../../src/confetti-translate.h"
+
+#define PARSE parse_confetti_source_with_metadata
+#define RENDERER EXPRESSION_RENDER_CONFETTI
+#define SOURCE "define \"KEY\" \"custom\"\n" \
+  "instruction {macro-str \"include-\" \"once\"}\n" \
+  "instruction {id KEY; macro-type i32 123; descend {* f32-max 2.0}; \"A\\\\x00B\"}\n" \
+  "instruction \"custom\" 2.0\n" \
+  "instruction \"include-once\"\n" \
+  "macro \"generate\" args n {\n" \
+  "  macro-defer {99}\n" \
+  "  macro-repeat n {macro-type i32 42}\n" \
+  "}\n" \
+  "expand-macro \"generate\" 2\n" \
+  "macro-if true {10 + {2 * 3}} else {error \"unreachable\"}\n" \
+  "expr {macro-type name \"macro-if\"; id true; 123}\n" \
+  "expr {macro-type name \"123\"; 42}\n" \
+  "macro-type name \"some name\"\n" \
+  "expr {}\n" \
+  "\"A\\\\x4142\\\\n\\\\t\\\\r\\\\\\\"\\\\\\\\\"\n"
+#define LONG_STRING_START "macro-str {\""
+#define FRAGMENT_SEPARATOR "\"; \""
+#define LONG_STRING_END "\"}\n"
+#define HEX_ESCAPE "\\\\x"
+#define BAD_HEX_1 "\"\\\\x\""
+#define BAD_HEX_2 "\"\\\\x4\""
+#define BAD_HEX_3 "\"\\\\xGG\""
+#define BAD_HEX_4 "\"\\\\x4G\""
+#define BAD_INSTRUCTION "instruction \"bad\" {macro-type name \"value\"}"
+
+// The renderer must work without symbols or source locations.
+#define TEST_CAPACITY 1024u
+
+typedef struct {
+  Interpreter interpreter;
+  ProgramMetadata metadata;
+  Expression expressions[TEST_CAPACITY];
+  ExpressionAllocation allocations[TEST_CAPACITY];
+  EvalRuntimeAllocation runtime[1];
+  uint32_t deferred[1];
+} TestProgram;
+
+static void configure(TestProgram *program) {
+  InterpreterStorage storage = {
+    .expressions = program->expressions,
+    .expression_capacity = TEST_CAPACITY,
+    .expression_allocations = program->allocations,
+    .expression_allocation_capacity = TEST_CAPACITY,
+    .runtime_allocations = program->runtime,
+    .runtime_allocation_capacity = 1,
+    .deferred_expression_indices = program->deferred,
+    .deferred_expression_capacity = 1,
+  };
+  assert(configure_interpreter_storage(&program->interpreter, &storage));
+}
+
+static void parse(TestProgram *program, const char *source) {
+  char error[ERR_MSG_SIZE] = {0};
+  if (!PARSE(
+    &program->interpreter,
+    source,
+    strlen(source),
+    &program->metadata,
+    &error
+  )) {
+    fprintf(stderr, "%s\n%s\n", error, source);
+    assert(false);
+  }
+}
+
+static void compare_bits(uint32_t a, uint32_t b, uint32_t kind) {
+  if (kind == EXPR_F32) {
+    float x = 0.0f;
+    float y = 0.0f;
+    memcpy(&x, &a, sizeof(x));
+    memcpy(&y, &b, sizeof(y));
+    // Arithmetic reconstruction preserves NaN, but not arbitrary payload bits.
+    if (isnan(x)) {
+      assert(isnan(y));
+      return;
+    }
+  }
+  assert(a == b);
+}
+
+static void compare_tree(
+  const TestProgram *a,
+  const TestProgram *b,
+  uint32_t left,
+  uint32_t right
+) {
+  while (left != EXPR_NONE && right != EXPR_NONE) {
+    const Expression *x = &a->expressions[left];
+    const Expression *y = &b->expressions[right];
+    assert(x->kind == y->kind);
+    if (x->kind == EXPR_LIST) {
+      compare_tree(a, b, x->first_child, y->first_child);
+    } else if (x->kind == EXPR_NAME || x->kind == EXPR_STRING) {
+      const ExpressionAllocation *p = get_expression_allocation(&a->interpreter, x->data);
+      const ExpressionAllocation *q = get_expression_allocation(&b->interpreter, y->data);
+      assert(p != NULL && q != NULL);
+      assert(p->length == q->length);
+      assert(memcmp(p->data, q->data, p->length) == 0);
+    } else {
+      compare_bits(x->data, y->data, x->kind);
+    }
+    left = x->next;
+    right = y->next;
+  }
+  assert(left == EXPR_NONE && right == EXPR_NONE);
+}
+
+static void compare_metadata(const ProgramMetadata *a, const ProgramMetadata *b) {
+  assert(a->instructions_count == b->instructions_count);
+  const ProgramInstruction *x = a->instructions;
+  const ProgramInstruction *y = b->instructions;
+  while (x != NULL && y != NULL) {
+    assert(strcmp(x->name, y->name) == 0);
+    assert(x->argc == y->argc);
+    const ProgramMetadataArg *p = x->args;
+    const ProgramMetadataArg *q = y->args;
+    while (p != NULL && q != NULL) {
+      assert(p->value.type == q->value.type);
+      switch (p->value.type) {
+        case TYPE_U32: assert(p->value.as.u32 == q->value.as.u32); break;
+        case TYPE_I32: assert(p->value.as.i32 == q->value.as.i32); break;
+        case TYPE_F32: {
+          uint32_t u = 0;
+          uint32_t v = 0;
+          memcpy(&u, &p->value.as.f32, sizeof(u));
+          memcpy(&v, &q->value.as.f32, sizeof(v));
+          compare_bits(u, v, EXPR_F32);
+          break;
+        }
+        case TYPE_STRING:
+          assert(p->value.as.string.length == q->value.as.string.length);
+          assert(memcmp(
+            p->value.as.string.data,
+            q->value.as.string.data,
+            p->value.as.string.length
+          ) == 0);
+          break;
+        default: assert(false); break;
+      }
+      p = p->next;
+      q = q->next;
+    }
+    assert(p == NULL && q == NULL);
+    x = x->next;
+    y = y->next;
+  }
+  assert(x == NULL && y == NULL);
+}
+
+static char* read_stream(FILE *stream) {
+  assert(fflush(stream) == 0);
+  long length = ftell(stream);
+  assert(length >= 0);
+  rewind(stream);
+  char *result = malloc((size_t)length + 1u); // Include the terminating NUL.
+  assert(result != NULL);
+  assert(fread(result, 1, (size_t)length, stream) == (size_t)length);
+  result[length] = '\0';
+  return result;
+}
+
+static void round_trip(TestProgram *original, TestProgram *reparsed) {
+  FILE *output = tmpfile();
+  assert(output != NULL);
+  char error[ERR_MSG_SIZE] = {0};
+  // Rendering must not mutate even the interpreter’s evaluation state.
+  unsigned char snapshot[sizeof(Interpreter)];
+  memcpy(snapshot, &original->interpreter, sizeof(snapshot));
+  assert(render_expressions(&original->interpreter, &original->metadata, RENDERER, output, &error));
+  assert(memcmp(snapshot, &original->interpreter, sizeof(snapshot)) == 0);
+  char *source = read_stream(output);
+  assert(fclose(output) == 0);
+  parse(reparsed, source);
+  free(source);
+  assert(original->interpreter.expression_count == reparsed->interpreter.expression_count);
+  uint32_t root = original->interpreter.expression_count == 0 ? EXPR_NONE : 0u;
+  compare_tree(original, reparsed, root, root);
+  compare_metadata(&original->metadata, &reparsed->metadata);
+}
+
+static void cleanup(TestProgram *program) {
+  free_program_metadata(&program->metadata);
+  clean_expressions(&program->interpreter);
+}
+
+int main(void) {
+  static TestProgram original = {0};
+  static TestProgram reparsed = {0};
+  configure(&original);
+  configure(&reparsed);
+  parse(&original, "");
+  round_trip(&original, &reparsed);
+
+  // Generate all 256 possible byte values, split into source literals. This
+  // checks hexadecimal decoding, long strings and both escaping layers.
+  FILE *input = tmpfile();
+  assert(input != NULL);
+  fputs(SOURCE, input);
+  fputs(LONG_STRING_START, input);
+  for (unsigned int i = 0; i < 256u; ++i) {
+    if (i == 128u) fputs(FRAGMENT_SEPARATOR, input);
+    fprintf(input, HEX_ESCAPE "%02X", i);
+  }
+  fputs(LONG_STRING_END, input);
+  char *source = read_stream(input);
+  assert(fclose(input) == 0);
+  parse(&original, source);
+  free(source);
+  assert(original.metadata.instructions_count == 4);
+  assert(original.metadata.instructions->next->args->value.type == TYPE_I32);
+  assert(original.metadata.instructions->next->args->value.as.i32 == 123);
+  // Check that the generated bytes were not already lost during initial parsing.
+  const Expression *last = &original.expressions[0];
+  while (last->next != EXPR_NONE) last = &original.expressions[last->next];
+  assert(last->kind == EXPR_STRING);
+  const ExpressionAllocation *bytes = get_expression_allocation(&original.interpreter, last->data);
+  assert(bytes != NULL && bytes->length == 256u);
+  for (unsigned int i = 0; i < 256u; ++i) assert(((unsigned char*)bytes->data)[i] == i);
+  round_trip(&original, &reparsed);
+
+  // Exercise every exceptional float category, including arbitrary NaN bits.
+  // These are host-constructed scalar payloads, not decimal reparsings.
+  parse(&original, "0.0");
+  static const uint32_t patterns[] = {
+    0u, 0x80000000u, 1u, 0x80000001u, 0x007fffffu, 0x807fffffu,
+    0x00800000u, 0x80800000u, 0x7f7fffffu, 0xff7fffffu, 0x3f800001u,
+    0x7f800000u, 0xff800000u, 0x7fc12345u, 0xffc12345u,
+  };
+  for (size_t i = 0; i < sizeof(patterns) / sizeof(*patterns); ++i) {
+    original.expressions[0].data = patterns[i];
+    round_trip(&original, &reparsed);
+  }
+
+  // Invalid hexadecimal escapes and name-valued metadata must fail atomically.
+  static const char *const invalid[] = {
+    BAD_HEX_1, BAD_HEX_2, BAD_HEX_3, BAD_HEX_4, BAD_INSTRUCTION,
+  };
+  for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+    char error[ERR_MSG_SIZE] = {0};
+    assert(!PARSE(
+      &original.interpreter,
+      invalid[i],
+      strlen(invalid[i]),
+      &original.metadata,
+      &error
+    ));
+    assert(error[0] != '\0');
+    assert(original.metadata.instructions_count == 0);
+    assert(original.interpreter.expression_count == 0);
+    assert(original.interpreter.expression_allocation_count == 0);
+  }
+
+  // A malformed host tree must fail rather than follow a cycle indefinitely.
+  parse(&original, "1");
+  original.expressions[0].next = 0;
+  FILE *output = tmpfile();
+  assert(output != NULL);
+  char error[ERR_MSG_SIZE] = {0};
+  assert(!render_expressions(&original.interpreter, NULL, RENDERER, output, &error));
+  assert(error[0] != '\0');
+  assert(fclose(output) == 0);
+  original.expressions[0].next = EXPR_NONE;
+
+  // Buffered output failures must be detected at the final flush.
+  output = fopen("/dev/full", "w");
+  if (output != NULL) {
+    assert(!render_expressions(&original.interpreter, NULL, RENDERER, output, &error));
+    fclose(output);
+  }
+  cleanup(&original);
+  cleanup(&reparsed);
+  puts("Expression rendering round trips passed");
+  return 0;
+}

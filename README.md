@@ -69,6 +69,66 @@ See for details: https://github.com/unclechu/lispico#command-line-interface
 lispico-confetti --help
 ```
 
+### Debugging expanded expressions
+
+```sh
+lispico-confetti --debug-expressions program.confetti
+lispico-confetti --debug-expressions \
+  --debug-expressions-renderer lispico-confetti program.confetti
+lispico-confetti --debug-expressions \
+  --debug-expressions-renderer=lispico program.confetti
+```
+
+Debug mode parses the complete program and writes the expanded expression
+tree and all collected instructions to stdout, without runtime evaluation
+or host instruction validation. The default renderer is `lispico-confetti`;
+`lispico` renders the same expression table in Lispico syntax. Either renderer
+option spelling is supported, and selecting a renderer requires debug mode.
+
+Confetti output is desugared: assignments, indexing, infix operations and
+special control syntax are not reconstructed. Ordinary prefix calls and `id`
+references are used wherever unambiguous. For ambiguous lists the renderer
+uses the `expr` helper, described below. All instructions, including repeated
+`include-once`, remain in encounter order at the beginning of the program.
+
+Reconstruction is intended to be reparsable. Typed values and arbitrary byte
+strings use the same reconstruction rules as Lispico, including `macro-type`,
+`macro-str`, and exceptional float arithmetic. Comments identify exceptional
+values; NaN sign and payload are best effort. Expanded output may exceed the
+frontend’s source or native block nesting limits. Runtime inputs and original
+source provenance are not serialized. See Lispico’s `expression-render.h`
+for the shared read-only C interface.
+
+Future extensions: compact renderers, instruction filtering and deduplication,
+source annotations, bitwise operations and `macro-bitcast TYPE VALUE` for
+bit reinterpretation and exact NaN payload reconstruction.
+
+### Explicit expression lists (`expr`)
+
+`expr { … }` constructs one raw Lispico list from its block’s expressions.
+Unlike `seq`, it retains the list wrapper. Unlike `do`, it adds no implicit
+function name. The children undergo normal expansion in source order; the
+list itself does not dispatch its head as a parse-time or Confetti syntax
+operation. An empty `expr {}` represents `()`.
+
+```confetti
+expr {
+  macro-type name "macro-if"
+  id true
+  123
+}
+```
+
+This produces the same final expression tree as Lispico:
+
+```lisp
+((macro-type name "macro-if") true 123)
+```
+
+This is a low-level syntax helper like `id`, not a runtime function. It can
+also represent non-name list heads or generated names. Runtime evaluation
+still requires a valid function name and arguments.
+
 ### Immutable command-line references
 
 The interpreter uses the same **immutable-reference** behavior as Lispico.
@@ -361,8 +421,12 @@ normalizer retains conditional bodies and defers lowering errors in those
 bodies until the corresponding branch is selected. This lets a condition in
 a macro template observe flags defined *after* the macro was declared, and a
 nested condition observe definitions in earlier siblings of the same block.
-Instructions take literal arguments and are collected for the host, including
-custom instruction names. The CLI interprets `symbols-capacity` and
+Instructions take restricted parse-time name and argument expressions and are
+collected for the host, including custom instruction names. The name must
+resolve to a nonempty string without embedded NUL bytes. Arguments must resolve
+to `u32`, `i32`, `f32`, or string values; `name` values are rejected. For
+example, `instruction {macro-str "symbols-" "capacity"; 1024 * 4}` registers a
+capacity instruction with value 4096. The CLI interprets `symbols-capacity` and
 `print-result` (explicit CLI options take precedence); the parser handles
 `include-once`.
 
@@ -1874,6 +1938,7 @@ var "literal" "hello\\\\nworld"
 | `\\r`           | Carriage return (CR)              |
 | `\\t`           | Tab                               |
 | `\\0`           | NUL byte                          |
+| `\\xNN`         | One hexadecimal byte              |
 | `\\\\`          | Literal backslash                 |
 | `\\\\n`         | Literal backslash followed by `n` |
 | `\\\\0`         | Literal backslash followed by `0` |
@@ -1881,6 +1946,9 @@ var "literal" "hello\\\\nworld"
 Confetti handles ordinary escaped quotes such as `\"`. The second decoder
 also recognizes Lispico’s quote escape when it survives Confetti’s first
 pass. Unknown or incomplete surviving escapes cause translation errors.
+A hexadecimal byte escape consumes exactly two hexadecimal digits, in either
+case. The literal length limit applies to decoded bytes, not the intermediate
+escaped spelling.
 
 For example, Confetti decodes `"\n"` to just `"n"`, which is **not** a
 newline. Conversely, `"\\q"` fails during Lispico decoding, while
