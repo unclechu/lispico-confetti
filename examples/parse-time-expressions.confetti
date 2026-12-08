@@ -3,7 +3,7 @@ assert {descend {or} == 0}
 assert {descend {and 2 -1 0.5}}
 assert {descend {and 1 0 {error "unreachable"}} == 0}
 assert {descend {or 0 -1 {macro-type-is unknown u32}}}
-assert {descend {or 1 {1 == 1.0; + 1 2}}}
+assert {descend {or 1 {1 == 1.0; str-len "abc"}}}
 assert {descend {and 0 {macro-type u32 -1}} == 0}
 assert {descend {or 1 {define "UNREACHABLE"}}}
 assert {descend {macro-not-defined "UNREACHABLE"}}
@@ -90,7 +90,7 @@ assert {expand-macro "kind" 1 u32}
 assert {expand-macro "kind" -1 i32}
 assert {expand-macro "kind" 0.5 f32}
 assert {expand-macro "not-kind" foo u32}
-assert {expand-macro "not-kind" {+ 1 2; id u32}}
+assert {expand-macro "not-kind" {str-len "abc"; id u32}}
 assert {expand-macro "kind" {descend {1 == 1}; id u32}}
 assert {expand-macro "forward-kind" 1000}
 macro "equal" args a b {descend {a == b}}

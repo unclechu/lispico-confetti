@@ -80,6 +80,7 @@ case "$1" in
       tests/c/parser-limits.c
       tests/c/parser-include-robustness.c
       tests/c/parser-macros.c
+      tests/c/parse-time-arithmetic.c
       tests/c/control-flow-interactions.c
       tests/c/evaluation-reuse.c
       tests/c/returned-value-lifetime.c

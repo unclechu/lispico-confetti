@@ -251,6 +251,18 @@ run_case 'CLI overrides initial boolean and conversion type definitions' 0 \
   $'SYM_VARIABLE(TYPE_U32(1))\n' '' \
   -p -Dtrue=u32:7 -Du32=u32:4 "$TMP_DIR/initial-definitions.confetti"
 
+# Numeric constants are likewise overridable without changing runtime symbols.
+cat > "$TMP_DIR/numeric-definitions.confetti" <<'SOURCE'
+macro-assert {id {pi + 1} == 43}
+assert {pi > 3.0}
+undefine "pi"
+macro-assert {macro-not-defined "pi"}
+descend {u32-max + 1}
+SOURCE
+run_case 'CLI override of a numeric constant leaves runtime unchanged' 0 \
+  $'SYM_VARIABLE(TYPE_U32(0))\n' '' \
+  -p -Dpi=u32:42 "$TMP_DIR/numeric-definitions.confetti"
+
 # Symbol storage is allocated after parsing, using host-facing metadata.
 printf 'instruction "symbols-capacity" 1024\nid 42\n' > "$TMP_DIR/symbol-capacity.confetti"
 printf 'instruction "symbols-capacity" 0\nid 42\n' > "$TMP_DIR/symbol-capacity-zero.confetti"

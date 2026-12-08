@@ -1,1 +1,1 @@
-descend {+ 1 2}
+descend {str-len "abc"}

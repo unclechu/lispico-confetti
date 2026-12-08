@@ -607,6 +607,19 @@ int main(void) {
       "macro-env-var-read {macro-str \"LISPICO_MACRO_TEST_\" \"MISSING\"}",
       "is not set"
     },
+    {
+      "instruction \"partial\" \"secret\"; descend {+ {* 2 3; 4}}; "
+      "descend {/ {10; - 1 1}}",
+      "(/) division by zero"
+    },
+    {
+      "descend {+ {1; macro-str \"owned\" \" string\"}}",
+      "expects all arguments to be of the same type"
+    },
+    {
+      "descend {+ {pow 2 5; macro-get \"missing\"}}",
+      "references an undefined compile-time name"
+    },
   };
   size_t error_attempts = 0;
   for (size_t i = 0; i < sizeof(error_sources) / sizeof(error_sources[0]); ++i) {
