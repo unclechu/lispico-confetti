@@ -16,13 +16,13 @@ assert {id {& -1 -2} == -2}
 assert {id {1 | 2 | 4 | 8} == 15}
 assert {id {| -8 -2} == -2}
 assert {id {12 ^ 10} == 6}
-assert {id {^ -1 -2} == {macro-type i32 1}}
+assert {id {^ -1 -2} == {descend {type i32 1}}}
 assert {id {~ 0} == u32-max}
-assert {id {~ -1} == {macro-type i32 0}}
+assert {id {~ -1} == {descend {type i32 0}}}
 assert {id {1 << 2 << 3} == 32}
 assert {id {0x80000000 >> 2 >> 3} == 0x04000000}
 assert {id {<< 1 31} == 0x80000000}
-assert {id {>> -8 1} == {macro-type i32 2147483644}}
+assert {id {>> -8 1} == {descend {type i32 2147483644}}}
 assert {bit-sar -8 1 == -4}
 assert {bit-sar -1 31 == -1}
 assert {bit-sar -8 0 == -8}
@@ -31,12 +31,12 @@ assert {bit-ror 1 1 == 0x80000000}
 assert {bit-ror -2 31 == -3}
 assert {bit-rol 123 0 == 123}
 assert {bit-ror 123 0 == 123}
-assert {macro-show {operator {&}} == "TYPE_NAME(bit-and)"}
-assert {macro-show {operator {|}} == "TYPE_NAME(bit-or)"}
-assert {macro-show {operator {^}} == "TYPE_NAME(bit-xor)"}
-assert {macro-show {operator {~}} == "TYPE_NAME(bit-not)"}
-assert {macro-show {operator {<<}} == "TYPE_NAME(bit-shl)"}
-assert {macro-show {operator {>>}} == "TYPE_NAME(bit-shr)"}
+assert {descend {show {operator {&}}} == "TYPE_NAME(bit-and)"}
+assert {descend {show {operator {|}}} == "TYPE_NAME(bit-or)"}
+assert {descend {show {operator {^}}} == "TYPE_NAME(bit-xor)"}
+assert {descend {show {operator {~}}} == "TYPE_NAME(bit-not)"}
+assert {descend {show {operator {<<}}} == "TYPE_NAME(bit-shl)"}
+assert {descend {show {operator {>>}}} == "TYPE_NAME(bit-shr)"}
 
 # Compound assignments on variables, arrays and byte strings.
 var "flags" 1
@@ -70,7 +70,7 @@ assert {bit-cast i32 0xFFFFFFFF == -1}
 assert {bit-cast f32 0x3F800000 == 1.0}
 assert {bit-cast u32 -0.0 == 0x80000000}
 assert {id {bit-cast u32 {bit-cast f32 0x7F812345}} == 0x7F812345}
-assert {id {bit-cast u32 {macro-bit-cast f32 0xFF812345}} == 0xFF812345}
+assert {id {bit-cast u32 {descend {bit-cast f32 0xFF812345}}} == 0xFF812345}
 
 # Optional extras are registered by the desktop host.
 assert {bit-count -1 == 32}
@@ -86,17 +86,17 @@ assert {bit-set i32-min 0 == -2147483647}
 assert {bit-clear 15 3 == 7}
 assert {bit-toggle 8 3 == 0}
 assert {bit-reverse 1 == 0x80000000}
-assert {bit-reverse i32-min == {macro-type i32 1}}
+assert {bit-reverse i32-min == {descend {type i32 1}}}
 
 # Identical restricted operations and original prefixed numeric spellings.
 define "MASK" 0x00FF_FF00
-macro-assert {macro-stringify MASK == "0x00FF_FF00"}
-macro-assert {macro-show -0xFF == "TYPE_I32(-0xFF)"}
+macro-assert {stringify MASK == "0x00FF_FF00"}
+macro-assert {show -0xFF == "TYPE_I32(-0xFF)"}
 macro-assert {bit-count MASK == 16}
 macro-assert {id {MASK & 0xFF} == 0}
-macro-assert {id {bit-cast u32 {macro-bit-cast f32 0x7FC12345}} == 0x7FC12345}
-macro-assert {macro-bit-cast i32 0xFFFFFFFF == -1}
-macro "cast" args bits {macro-bit-cast f32 bits}
+macro-assert {id {bit-cast u32 {bit-cast f32 0x7FC12345}} == 0x7FC12345}
+macro-assert {bit-cast i32 0xFFFFFFFF == -1}
+macro "cast" args bits {descend {bit-cast f32 bits}}
 assert {id {bit-cast u32 {expand-macro "cast" 0xFF812345}} == 0xFF812345}
 undefine "MASK"
 println "Bitwise operations OK"

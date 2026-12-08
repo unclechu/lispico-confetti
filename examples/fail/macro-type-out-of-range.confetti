@@ -1,1 +1,1 @@
-macro-type u32 -1
+descend {type u32 -1}

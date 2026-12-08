@@ -1,1 +1,1 @@
-error {str "runtime"}
+error {println "runtime"}

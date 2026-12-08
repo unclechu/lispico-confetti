@@ -1,3 +1,3 @@
-[FAIL] Parsing failed: examples/fail/macro-str-non-string.confetti:1:1: (macro-str) all arguments must be parse-time strings
-1 | macro-str "a" 1
+[FAIL] Parsing failed: examples/fail/macro-str-non-string.confetti:1:1: (str) all arguments must be parse-time strings
+1 | descend {str "a" 1}
   | ↑

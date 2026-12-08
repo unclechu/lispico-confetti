@@ -1,3 +1,3 @@
 define "limit" 0
 println "This never executes"
-macro-assert {limit > 0; "Expected a positive limit, got "; macro-show limit}
+macro-assert {limit > 0; "Expected a positive limit, got "; show limit}

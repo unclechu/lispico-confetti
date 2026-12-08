@@ -1,1 +1,1 @@
-error {macro-str {"greater: "; macro-type s {1 > 0}}}
+error {str {"greater: "; type s {1 > 0}}}

@@ -1,1 +1,1 @@
-macro-stringify { str-len "abc" }
+descend {stringify { println "abc" }}

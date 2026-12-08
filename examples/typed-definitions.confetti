@@ -1,17 +1,17 @@
 define "amount" 1_000
-println {macro-show amount}
-define "amount" {macro-type i32 amount}
-println {macro-show amount}
+println {descend {show amount}}
+define "amount" {type i32 amount}
+println {descend {show amount}}
 define "greeting" "hello"
 define "suffix" "there"
 macro "greet" args greeting {
-  println {macro-str greeting " " suffix}
+  println {descend {str greeting " " suffix}}
 }
 expand-macro "greet" "hi"
-define "target" {macro-type name {macro-str "some-" "name"}}
+define "target" {type name {str "some-" "name"}}
 var "some-name" 42
 assert {id {descend {id target}} == 42}
 undefine "amount"
-assert {descend {macro-not-defined "amount"}}
+assert {descend {not-defined "amount"}}
 define "amount"
 assert {descend {id amount}}

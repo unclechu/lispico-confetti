@@ -3261,10 +3261,9 @@ static bool emit_confetti_syntax(
     // Detect effects by the normalized list head, never by the native
     // directive that happened to contain it. For example `42 == expand-macro
     // "answer"` and `expand-macro "answer" == 42` reach this same branch.
-    // `descend` and the literal functions use the shared restricted evaluator.
-    // Ordinary `and`, `or`, and comparisons must remain runtime calls unless
-    // they are consumed as operands by that evaluator.
-    bool literal_form = is_macro_literal_form(name);
+    // Only `descend` emits a restricted value. Internal function names
+    // remain ordinary runtime calls outside restricted evaluation.
+    bool descend = strcmp(name, "descend") == 0;
     if (
       strcmp(name, "macro") == 0 ||
       strcmp(name, "instruction") == 0 ||
@@ -3276,10 +3275,10 @@ static bool emit_confetti_syntax(
       strcmp(name, "macro-if") == 0 ||
       strcmp(name, "macro-repeat") == 0 ||
       strcmp(name, "macro-while") == 0 ||
-      literal_form ||
+      descend ||
       strcmp(name, "expand-macro") == 0
     ) {
-      if (strcmp(name, "expand-macro") == 0 || literal_form)
+      if (strcmp(name, "expand-macro") == 0 || descend)
         parser->has_source_expressions = true;
       MacroNode *raw = NULL;
       bool success = copy_confetti_macro_node(translator, index, 0, &raw);

@@ -3,8 +3,8 @@ macro "calculate" args a b {
   macro-defer {undefine "temporary"}
   macro-defer {println "Deferred A"; println "Deferred B"}
   macro-defer {println "Deferred C"}
-  println {macro-type s {temporary * 2}}
+  println {descend {type s {temporary * 2}}}
 }
 
 expand-macro "calculate" 10 20
-macro-assert {macro-not-defined "temporary"}
+macro-assert {not-defined "temporary"}

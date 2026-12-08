@@ -1,14 +1,14 @@
-define "key" {macro-str "some-" "name"}
+define "key" {str "some-" "name"}
 define {id key; 123}
-define "target" {macro-type name key}
-println {type s {100 + macro-get target}}
-println {type s {macro-get {macro-type name "some-name"}}}
-define {macro-str "b" "ar"; 321}
+define "target" {type name key}
+println {type s {100 + descend {get target}}}
+println {type s {descend {get {type name "some-name"}}}}
+define {str "b" "ar"; 321}
 println {type s {descend {id bar}}}
 macro "test" args foo {
-  define "foo" {macro-show foo}
-  println {macro-show foo}
+  define "foo" {show foo}
+  println {descend {show foo}}
 }
 expand-macro "test" {descend {1 < 2}}
 undefine {id key}
-assert {descend {macro-not-defined "some-name"}}
+assert {descend {not-defined "some-name"}}

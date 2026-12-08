@@ -1,3 +1,3 @@
-[FAIL] Parsing failed: examples/fail/macro-type-out-of-range.confetti:1:1: (macro-type) value is out of range for TYPE_U32
-1 | macro-type u32 -1
+[FAIL] Parsing failed: examples/fail/macro-type-out-of-range.confetti:1:1: (type) value is out of range for TYPE_U32
+1 | descend {type u32 -1}
   | ↑

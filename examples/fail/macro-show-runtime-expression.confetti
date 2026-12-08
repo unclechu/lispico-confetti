@@ -1,1 +1,1 @@
-macro-show { str "x" }
+descend {show { println "x" }}
