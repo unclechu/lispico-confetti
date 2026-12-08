@@ -6,6 +6,20 @@
 #include "../../lispico/src/storage.h"
 #include "../../src/confetti-translate.h"
 
+#include "../../lispico/src/stdlib-bitwise-extras.h"
+
+// The extras are a host opt-in, unlike core standard-library functions.
+static void register_bitwise_extras(EvalSettingsInterface *interface) {
+  Interpreter *interpreter = interface->interpreter;
+  const char *symbol_name;
+  POPULATE_STDLIB_BITWISE_EXTRAS();
+  return;
+
+  symbol_define_fail:
+    interface->report_failure(interface, "Unable to register bitwise extras");
+    return;
+}
+
 // Compare exact numeric bits, including signed zero, subnormals and infinity.
 static uint32_t numeric_bits(Value value, ExpressionKind *kind) {
   uint32_t bits = 0;
@@ -48,11 +62,104 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Core population alone deliberately does not register runtime extras.
+  const char *optional = "bit-count 1";
+  char optional_error[ERR_MSG_SIZE] = {0};
+  assert(parse_confetti_source(&interpreter, optional, strlen(optional), &optional_error));
+  assert(evaluate(&interpreter, NULL, NULL).kind != EVAL_OK);
+  clean_evaluation(&interpreter);
+  clean_symbols(&interpreter);
+  clean_expressions(&interpreter);
+
+
   static const struct {
     const char *runtime;
     const char *parse_time;
     bool success;
   } cases[] = {
+    // The integer type, exact representation and validation agree at both stages.
+    { "bit-and 0xFF 0b1111 0o7", "descend {bit-and 0xFF 0b1111 0o7}", true },
+    { "bit-and -1 -2", "descend {bit-and -1 -2}", true },
+    { "bit-or 1 2 4 8", "descend {bit-or 1 2 4 8}", true },
+    { "bit-or -8 -2", "descend {bit-or -8 -2}", true },
+    { "bit-xor 1 2 3", "descend {bit-xor 1 2 3}", true },
+    { "bit-xor -1 -2", "descend {bit-xor -1 -2}", true },
+    { "bit-not 0", "descend {bit-not 0}", true },
+    { "bit-not -1", "descend {bit-not -1}", true },
+    { "bit-shl 1 31", "descend {bit-shl 1 31}", true },
+    { "bit-shl -1 31", "descend {bit-shl -1 31}", true },
+    { "bit-shl 0x80000000 1", "descend {bit-shl 0x80000000 1}", true },
+    { "bit-shl 0xFFFFFFFF 0", "descend {bit-shl 0xFFFFFFFF 0}", true },
+    { "bit-shr -8 1", "descend {bit-shr -8 1}", true },
+    { "bit-shr 0xFFFFFFFF 31", "descend {bit-shr 0xFFFFFFFF 31}", true },
+    { "bit-sar -8 1", "descend {bit-sar -8 1}", true },
+    { "bit-sar -1 31", "descend {bit-sar -1 31}", true },
+    { "bit-sar -1 0", "descend {bit-sar -1 0}", true },
+    { "bit-rol 0x80000000 1", "descend {bit-rol 0x80000000 1}", true },
+    { "bit-rol -1 0", "descend {bit-rol -1 0}", true },
+    { "bit-ror 1 1", "descend {bit-ror 1 1}", true },
+    { "bit-ror -2 31", "descend {bit-ror -2 31}", true },
+    { "bit-ror 1 0", "descend {bit-ror 1 0}", true },
+    { "bit-cast u32 -1", "descend {bit-cast u32 -1}", true },
+    { "bit-cast i32 0xFFFFFFFF", "descend {bit-cast i32 0xFFFFFFFF}", true },
+    { "bit-cast f32 0x3F800000", "descend {bit-cast f32 0x3F800000}", true },
+    { "bit-cast u32 -0.0", "descend {bit-cast u32 -0.0}", true },
+    { "bit-cast f32 0x7F812345", "descend {bit-cast f32 0x7F812345}", true },
+    { "bit-cast f32 0xFF812345", "descend {bit-cast f32 0xFF812345}", true },
+    { "bit-cast f32 0x7FC12345", "descend {bit-cast f32 0x7FC12345}", true },
+    { "bit-cast f32 1", "descend {bit-cast f32 1}", true },
+    { "bit-cast f32 0x80000000", "descend {bit-cast f32 0x80000000}", true },
+    { "bit-cast u32 123", "descend {bit-cast u32 123}", true },
+    { "bit-cast i32 -1", "descend {bit-cast i32 -1}", true },
+    { "bit-cast f32 -0.0", "descend {bit-cast f32 -0.0}", true },
+    { "bit-and", "descend {bit-and}", false },
+    { "bit-and 1", "descend {bit-and 1}", false },
+    { "bit-and -1 1", "descend {bit-and -1 1}", false },
+    { "bit-or 1.0 2.0", "descend {bit-or 1.0 2.0}", false },
+    { "bit-xor 1 \"x\"", "descend {bit-xor 1 \"x\"}", false },
+    { "bit-not", "descend {bit-not}", false },
+    { "bit-not 1 2", "descend {bit-not 1 2}", false },
+    { "bit-not 1.0", "descend {bit-not 1.0}", false },
+    { "bit-shl 1 32", "descend {bit-shl 1 32}", false },
+    { "bit-shl 1 -1", "descend {bit-shl 1 -1}", false },
+    { "bit-shr 1 1.0", "descend {bit-shr 1 1.0}", false },
+    { "bit-sar 1 1", "descend {bit-sar 1 1}", false },
+    { "bit-sar -1 32", "descend {bit-sar -1 32}", false },
+    { "bit-rol 1 32", "descend {bit-rol 1 32}", false },
+    { "bit-ror -1 -1", "descend {bit-ror -1 -1}", false },
+    { "bit-cast", "descend {bit-cast}", false },
+    { "bit-cast s 1", "descend {bit-cast s 1}", false },
+    { "bit-cast 1 \"x\"", "descend {bit-cast 1 \"x\"}", false },
+    { "bit-cast -1 1", "descend {bit-cast -1 1}", false },
+    { "bit-cast 1 2 3", "descend {bit-cast 1 2 3}", false },
+    { "bit-count 0", "descend {bit-count 0}", true },
+    { "bit-count -1", "descend {bit-count -1}", true },
+    { "bit-count 0xAAAAAAAA", "descend {bit-count 0xAAAAAAAA}", true },
+    { "bit-clz 0", "descend {bit-clz 0}", true },
+    { "bit-clz -1", "descend {bit-clz -1}", true },
+    { "bit-clz 1", "descend {bit-clz 1}", true },
+    { "bit-ctz 0", "descend {bit-ctz 0}", true },
+    { "bit-ctz 0x80000000", "descend {bit-ctz 0x80000000}", true },
+    { "bit-ctz -8", "descend {bit-ctz -8}", true },
+    { "bit-test 8 3", "descend {bit-test 8 3}", true },
+    { "bit-test 8 2", "descend {bit-test 8 2}", true },
+    { "bit-test -1 31", "descend {bit-test -1 31}", true },
+    { "bit-set 0 31", "descend {bit-set 0 31}", true },
+    { "bit-set -2147483648 0", "descend {bit-set -2147483648 0}", true },
+    { "bit-clear 0xFFFFFFFF 31", "descend {bit-clear 0xFFFFFFFF 31}", true },
+    { "bit-clear -1 31", "descend {bit-clear -1 31}", true },
+    { "bit-toggle 8 3", "descend {bit-toggle 8 3}", true },
+    { "bit-toggle -1 31", "descend {bit-toggle -1 31}", true },
+    { "bit-reverse 1", "descend {bit-reverse 1}", true },
+    { "bit-reverse -2147483648", "descend {bit-reverse -2147483648}", true },
+    { "bit-count 1.0", "descend {bit-count 1.0}", false },
+    { "bit-clz", "descend {bit-clz}", false },
+    { "bit-ctz 1 2", "descend {bit-ctz 1 2}", false },
+    { "bit-test 1 32", "descend {bit-test 1 32}", false },
+    { "bit-set 1 -1", "descend {bit-set 1 -1}", false },
+    { "bit-clear 1 0.0", "descend {bit-clear 1 0.0}", false },
+    { "bit-toggle 1 \"x\"", "descend {bit-toggle 1 \"x\"}", false },
+    { "bit-reverse \"x\"", "descend {bit-reverse \"x\"}", false },
     // String queries emit numeric literals and preserve the runtime diagnostics.
     { "str-len \"\"", "macro-str-len \"\"", true },
     { "str-size \"\"", "macro-str-size \"\"", true },
@@ -259,7 +366,7 @@ int main(void) {
       fprintf(stderr, "Runtime source %s: %s\n", source, error);
       assert(false);
     }
-    EvalOutcome outcome = evaluate(&interpreter, NULL, NULL);
+    EvalOutcome outcome = evaluate(&interpreter, register_bitwise_extras, NULL);
     if ((outcome.kind == EVAL_OK) != cases[i].success) {
       fprintf(stderr, "Unexpected runtime outcome: %s\n", source);
       assert(false);

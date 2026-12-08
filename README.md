@@ -93,15 +93,14 @@ uses the `expr` helper, described below. All instructions, including repeated
 
 Reconstruction is intended to be reparsable. Typed values and arbitrary byte
 strings use the same reconstruction rules as Lispico, including `macro-type`,
-`macro-str`, and exceptional float arithmetic. Comments identify exceptional
-values; NaN sign and payload are best effort. Expanded output may exceed the
-frontend’s source or native block nesting limits. Runtime inputs and original
-source provenance are not serialized. See Lispico’s `expression-render.h`
-for the shared read-only C interface.
+`macro-str`, and `macro-bit-cast`. Comments identify exceptional floats; all 32
+stored bits, including NaN sign and payload, are preserved. Expanded output may
+exceed the frontend’s source or native block nesting limits. Runtime inputs and
+original source provenance are not serialized. See Lispico’s
+`expression-render.h` for the shared read-only C interface.
 
 Future extensions: compact renderers, instruction filtering and deduplication,
-source annotations, bitwise operations and `macro-bitcast TYPE VALUE` for
-bit reinterpretation and exact NaN payload reconstruction.
+and source annotations.
 
 ### Explicit expression lists (`expr`)
 
@@ -501,12 +500,12 @@ source registry. Existing parser entry points remain available.
 ### Parse-time metaprogramming syntax (partially implemented)
 
 This section documents Confetti notation for Lispico’s parse-time extensions.
-`macro-stringify`, `macro-show`, `macro-type`, `macro-str`, `macro-get`,
-variadic `error`, `macro-assert`, `macro-defer`, `seq`, `descend`, and the
-restricted evaluator, including `macro-if`, `macro-repeat`, and `macro-while`,
-are implemented. See Lispico’s parse-time extensions design for the shared
-expression-tree semantics. All transformations happen during parsing, never by
-evaluating Lispico runtime functions. Existing `macro`, `expand-macro`,
+`macro-stringify`, `macro-show`, `macro-type`, `macro-bit-cast`, `macro-str`,
+`macro-get`, variadic `error`, `macro-assert`, `macro-defer`, `seq`, `descend`,
+and the restricted evaluator, including `macro-if`, `macro-repeat`, and
+`macro-while`, are implemented. See Lispico’s parse-time extensions design for
+the shared expression-tree semantics. All transformations happen during parsing,
+never by evaluating Lispico runtime functions. Existing `macro`, `expand-macro`,
 `when-defined`, and `when-not-defined` retain their current behavior.
 
 #### `descend` and `macro-str`
@@ -726,6 +725,7 @@ restricted expressions.
 | `macro-is-defined KEY`             | Test presence of a name or string key. |
 | `macro-not-defined KEY`            | Test absence of a name or string key.  |
 | `macro-type TYPE VALUE`            | Convert a literal to a resolved type.  |
+| `macro-bit-cast TYPE VALUE`        | Reinterpret all 32 numeric bits.       |
 | `macro-type-is VALUE TYPE`         | Test the resolved literal type.        |
 | `macro-type-is-not VALUE TYPE`     | Complement the type test.              |
 | `macro-stringify ARG`              | Convert literal syntax to a string.    |
@@ -810,6 +810,18 @@ permit them during parsing. No runtime argument capacity limit applies to
 restricted arithmetic. The arguments are resolved eagerly from left to right.
 Generated numeric results have canonical spelling and retain their exact
 typed bits; they are not reparsed from decimal text.
+
+The [bitwise operations](#bitwise-operators) also use the shared restricted
+numeric evaluator. `macro-bit-cast` emits a literal directly; ordinary
+`bit-cast` and other bitwise functions remain runtime calls outside a
+restricted expression.
+
+```confetti
+define "MASK" {1 << 7}
+macro-assert {MASK == 128}
+descend {MASK | 15}
+macro-bit-cast f32 0x3F800000
+```
 
 ```confetti
 define "CAPACITY" {80 * 25}
@@ -1435,6 +1447,11 @@ variables, array elements, and indexed string bytes:
 | `**=`    | `pow`             |
 | `&&=`    | `and`             |
 | `\|\|=`  | `or`              |
+| `&=`     | `bit-and`         |
+| `\|=`    | `bit-or`          |
+| `^=`     | `bit-xor`         |
+| `<<=`    | `bit-shl`         |
+| `>>=`    | `bit-shr`         |
 
 For example:
 
@@ -1661,6 +1678,53 @@ Other long chains are split into left-associated Lispico calls when they
 exceed Lispico’s native argument capacity. Modulo and exponentiation use
 Lispico’s existing strict operand types and range checks; neither introduces
 C-style numeric coercions.
+
+### Bitwise operators
+
+These operators map directly to Lispico’s core bitwise functions:
+
+| Confetti | Lispico         | Meaning                  |
+| ---      | ---             | ---                      |
+| `a & b`  | `(bit-and a b)` | AND                      |
+| `a \| b` | `(bit-or a b)`  | OR                       |
+| `a ^ b`  | `(bit-xor a b)` | XOR                      |
+| `~ a`    | `(bit-not a)`   | Complement (prefix only) |
+| `a << n` | `(bit-shl a n)` | Left shift               |
+| `a >> n` | `(bit-shr a n)` | Logical right shift      |
+
+Named calls `bit-sar`, `bit-rol`, `bit-ror`, and `bit-cast` are also
+available. There is intentionally no `>>>` operator. AND, OR and XOR
+accept homogeneous variadic chains; shift chains are binary and
+left-associated. Prefix spellings (`& a b`, `<< a n`, etc.) and
+`operator {&}`, `operator {~}`, and other operator references are supported.
+There is no implicit precedence. For example, `a & {b << 4}` is valid,
+whereas an ungrouped mixed infix chain is not. Complement is never an
+infix continuation of the previous directive.
+
+```confetti
+var "flags" 0b0000_0011
+flags |= 0x80
+flags &= {~ 0b0010}
+flags <<= 1
+assert {flags == 258}
+macro-bit-cast f32 0x3F800000
+```
+
+Integer literals accept `0x`, `0b`, and `0o` with lowercase prefixes,
+uppercase hexadecimal digits `A`–`F`, and underscores between digits.
+Examples include `0xFFFF_FFFF`, `0b1010_1100`, `0o377`, and `-0xFF`.
+Without a minus sign the type is `u32`; with a minus sign it is `i32`.
+Leading zeros alone do not select octal. `0XFF`, `0xff`, `0B10`, and `0O7`
+are invalid. Decimal floating-point syntax is unchanged. The shared
+Lispico numeric parser also applies these rules to CLI integer values
+and string-to-integer conversions.
+
+Both desktop interpreters register the optional `stdlib-bitwise-extras`
+module (`bit-count`, `bit-clz`, `bit-ctz`, `bit-test`, `bit-set`,
+`bit-clear`, `bit-toggle`, and `bit-reverse`). Other hosts can omit runtime
+registration, or exclude the module entirely by compiling with
+`-DLISPICO_NO_BITWISE_EXTRAS` and omitting its C file. See Lispico’s
+bitwise operations documentation for precise operand and result types.
 
 ### Logical operators and short-circuiting
 

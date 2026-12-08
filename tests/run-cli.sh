@@ -620,6 +620,23 @@ run_case 'cannot modify array after --freeze' 1 '' 'is frozen' \
   --arr-new numbers u32 2 --freeze numbers --arr-set numbers 0 1 \
   "$TMP_DIR/numbers.confetti"
 
+# Prefixed integer values use the same casing and range rules as source.
+printf '%s\n' 'descend MASK' > "$TMP_DIR/prefixed-definition.confetti"
+run_case 'prefixed compile-time definition' 0 $'SYM_VARIABLE(TYPE_U32(255))\n' '' \
+  -p -DMASK=u32:0xFF "$TMP_DIR/prefixed-definition.confetti"
+run_case 'reject lowercase hexadecimal digit in definition' 1 '' 'invalid compile-time value' \
+  -DMASK=u32:0xff "$TMP_DIR/prefixed-definition.confetti"
+run_case 'prefixed runtime scalar' 0 $'SYM_VARIABLE(TYPE_I32(-255))\n' '' \
+  -p --var answer i32:-0xFF "$TMP_DIR/answer.confetti"
+run_case 'prefixed runtime array elements' 0 $'SYM_ARRAY(ARRAY(TYPE_U32, [255, 15, 63]))\n' '' \
+  -p --arr numbers u32 3 0xFF 0b1111 0o77 "$TMP_DIR/numbers.confetti"
+run_case 'reject uppercase integer prefix' 1 '' 'invalid or out-of-range numeric value' \
+  --var answer u32:0XFF "$TMP_DIR/answer.confetti"
+printf '%s\n' 'macro-bit-cast 3 0x7F812345' > "$TMP_DIR/bitcast.confetti"
+run_case 'debug renderer preserves exact NaN bits' 0 \
+  $'# Recreating exact f32 bits.\nmacro-bit-cast 3 0x7F812345\n' '' \
+  --debug-expressions "$TMP_DIR/bitcast.confetti"
+
 printf '\nTesting parse-time AST macros with CLI definitions…\n'
 cat > "$TMP_DIR/macro-flags.confetti" <<'CONFETTI'
 when-defined "ALTERNATIVE" {macro "choice" args {id 123}}

@@ -249,9 +249,11 @@ int main(void) {
 
   const char *operators[] = {
     "+=", "-=", "*=", "/=", "%=", "**=", "&&=", "||=",
+    "&=", "|=", "^=", "<<=", ">>=",
   };
   const char *functions[] = {
     "+", "-", "*", "/", "mod", "pow", "and", "or",
+    "bit-and", "bit-or", "bit-xor", "bit-shl", "bit-shr",
   };
   for (size_t i = 0; i < sizeof(operators) / sizeof(operators[0]); ++i) {
     char source[80] = {'\0'};

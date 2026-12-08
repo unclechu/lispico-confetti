@@ -742,30 +742,61 @@ static void append_child(
 // Detect an operator argument
 static bool is_operator(const char *name) {
   return (
-    strcmp(name, "+") == 0 || strcmp(name, "-") == 0 ||
-    strcmp(name, "*") == 0 || strcmp(name, "/") == 0 ||
-    strcmp(name, "%") == 0 || strcmp(name, "**") == 0 ||
-    strcmp(name, "<") == 0 || strcmp(name, "<=") == 0 ||
-    strcmp(name, ">") == 0 || strcmp(name, ">=") == 0 ||
-    strcmp(name, "==") == 0 || strcmp(name, "!=") == 0 ||
-    strcmp(name, "&&") == 0 || strcmp(name, "||") == 0
+    strcmp(name, "+") == 0 ||
+    strcmp(name, "-") == 0 ||
+    strcmp(name, "*") == 0 ||
+    strcmp(name, "/") == 0 ||
+    strcmp(name, "%") == 0 ||
+    strcmp(name, "**") == 0 ||
+    strcmp(name, "<") == 0 ||
+    strcmp(name, "<=") == 0 ||
+    strcmp(name, ">") == 0 ||
+    strcmp(name, ">=") == 0 ||
+    strcmp(name, "==") == 0 ||
+    strcmp(name, "!=") == 0 ||
+    strcmp(name, "&&") == 0 ||
+    strcmp(name, "||") == 0 ||
+    strcmp(name, "&") == 0 ||
+    strcmp(name, "|") == 0 ||
+    strcmp(name, "^") == 0 ||
+    strcmp(name, "<<") == 0 ||
+    strcmp(name, ">>") == 0
   );
 }
 
-// Detect operators that allow repeated infix use. `%` and `**` are binary:
-// unlike `+` and `&&`, their calls are nested left-to-right.
+// Complement is a unary prefix operator, not an infix continuation.
+static bool is_prefix_operator(const char *name) {
+  return is_operator(name) || strcmp(name, "~") == 0;
+}
+
+// Detect operators that allow repeated infix use. Binary operators are
+// nested left-to-right, whereas variadic operators share one call.
 static bool is_chainable_operator(const char *name) {
   return (
-    strcmp(name, "+") == 0 || strcmp(name, "-") == 0 ||
-    strcmp(name, "*") == 0 || strcmp(name, "/") == 0 ||
-    strcmp(name, "%") == 0 || strcmp(name, "**") == 0 ||
-    strcmp(name, "&&") == 0 || strcmp(name, "||") == 0
+    strcmp(name, "+") == 0 ||
+    strcmp(name, "-") == 0 ||
+    strcmp(name, "*") == 0 ||
+    strcmp(name, "/") == 0 ||
+    strcmp(name, "%") == 0 ||
+    strcmp(name, "**") == 0 ||
+    strcmp(name, "&&") == 0 ||
+    strcmp(name, "||") == 0 ||
+    strcmp(name, "&") == 0 ||
+    strcmp(name, "|") == 0 ||
+    strcmp(name, "^") == 0 ||
+    strcmp(name, "<<") == 0 ||
+    strcmp(name, ">>") == 0
   );
 }
 
 // These operators require two operands per call, even when chained.
 static bool is_binary_chained_operator(const char *name) {
-  return strcmp(name, "%") == 0 || strcmp(name, "**") == 0;
+  return (
+    strcmp(name, "%") == 0 ||
+    strcmp(name, "**") == 0 ||
+    strcmp(name, "<<") == 0 ||
+    strcmp(name, ">>") == 0
+  );
 }
 
 // Translate Confetti operator spellings into Lispico function names.
@@ -775,6 +806,12 @@ static const char *lispico_operator_name(const char *name) {
   if (strcmp(name, "**") == 0) return "pow";
   if (strcmp(name, "&&") == 0) return "and";
   if (strcmp(name, "||") == 0) return "or";
+  if (strcmp(name, "&") == 0) return "bit-and";
+  if (strcmp(name, "|") == 0) return "bit-or";
+  if (strcmp(name, "^") == 0) return "bit-xor";
+  if (strcmp(name, "~") == 0) return "bit-not";
+  if (strcmp(name, "<<") == 0) return "bit-shl";
+  if (strcmp(name, ">>") == 0) return "bit-shr";
   return name;
 }
 
@@ -946,7 +983,7 @@ static bool translate_operator_reference(
       name != NULL &&
       name->value != NULL &&
       is_bare_argument(translator, name, name->value) &&
-      is_operator(name->value)
+      is_prefix_operator(name->value)
     )
       return new_name(
         translator,
@@ -1062,12 +1099,10 @@ static bool translate_call_span(
     const conf_argument *item = conf_get_argument(directive, i);
     if (
       i == first &&
-      (
-        is_bare_argument(translator, item, "&&") ||
-        is_bare_argument(translator, item, "||") ||
-        is_bare_argument(translator, item, "%") ||
-        is_bare_argument(translator, item, "**")
-      )
+      item != NULL &&
+      item->value != NULL &&
+      is_prefix_operator(item->value) &&
+      is_bare_argument(translator, item, item->value)
     ) {
       if (!new_name(
         translator,
@@ -1191,6 +1226,11 @@ static const char* compound_assignment_function(const char *operator_name) {
   if (strcmp(operator_name, "**=") == 0) return "pow";
   if (strcmp(operator_name, "&&=") == 0) return "and";
   if (strcmp(operator_name, "||=") == 0) return "or";
+  if (strcmp(operator_name, "&=") == 0) return "bit-and";
+  if (strcmp(operator_name, "|=") == 0) return "bit-or";
+  if (strcmp(operator_name, "^=") == 0) return "bit-xor";
+  if (strcmp(operator_name, "<<=") == 0) return "bit-shl";
+  if (strcmp(operator_name, ">>=") == 0) return "bit-shr";
   return NULL;
 }
 
@@ -1617,7 +1657,7 @@ static bool has_named_call_operand(
     argument->is_expression ||
     argument->lexeme_offset >= translator->source_length ||
     translator->source[argument->lexeme_offset] == '"' ||
-    is_operator(argument->value)
+    is_prefix_operator(argument->value)
   ) return false;
 
   String atom = {
@@ -3105,7 +3145,7 @@ static bool translate_directive(
   // A named call followed by an operator in the same directive uses the
   // completed call as the operator’s left operand. Keep prefix operators
   // themselves separate: mixed operators still require explicit grouping.
-  if (first != NULL && first->value != NULL && !is_operator(first->value)) {
+  if (first != NULL && first->value != NULL && !is_prefix_operator(first->value)) {
     for (long i = 2; i < count; ++i) {
       const conf_argument *argument = conf_get_argument(directive, i);
       if (

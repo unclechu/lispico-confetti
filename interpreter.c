@@ -9,6 +9,7 @@
 #include "lispico/src/read-file.h"
 #include "lispico/src/storage.h"
 #include "lispico/src/stdlib-print.h"
+#include "lispico/src/stdlib-bitwise-extras.h"
 #include "lispico/src/stdlib-sleep.h"
 #include "lispico/src/stdlib-env-var.h"
 #include "lispico/src/stdlib-file-io.h"
@@ -49,6 +50,9 @@ static void eval_settings_cb(EvalSettingsInterface *interface) {
   args_sym->as.array = state->args;
 
   const char *symbol_name;
+#ifndef LISPICO_NO_BITWISE_EXTRAS
+  POPULATE_STDLIB_BITWISE_EXTRAS();
+#endif
   POPULATE_STDLIB_PRINT();
   POPULATE_STDLIB_SLEEP();
   POPULATE_STDLIB_TIME();

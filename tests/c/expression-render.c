@@ -75,21 +75,6 @@ static void parse(TestProgram *program, const char *source) {
   }
 }
 
-static void compare_bits(uint32_t a, uint32_t b, uint32_t kind) {
-  if (kind == EXPR_F32) {
-    float x = 0.0f;
-    float y = 0.0f;
-    memcpy(&x, &a, sizeof(x));
-    memcpy(&y, &b, sizeof(y));
-    // Arithmetic reconstruction preserves NaN, but not arbitrary payload bits.
-    if (isnan(x)) {
-      assert(isnan(y));
-      return;
-    }
-  }
-  assert(a == b);
-}
-
 static void compare_tree(
   const TestProgram *a,
   const TestProgram *b,
@@ -109,7 +94,7 @@ static void compare_tree(
       assert(p->length == q->length);
       assert(memcmp(p->data, q->data, p->length) == 0);
     } else {
-      compare_bits(x->data, y->data, x->kind);
+      assert(x->data == y->data);
     }
     left = x->next;
     right = y->next;
@@ -136,7 +121,7 @@ static void compare_metadata(const ProgramMetadata *a, const ProgramMetadata *b)
           uint32_t v = 0;
           memcpy(&u, &p->value.as.f32, sizeof(u));
           memcpy(&v, &q->value.as.f32, sizeof(v));
-          compare_bits(u, v, EXPR_F32);
+          assert(u == v);
           break;
         }
         case TYPE_STRING:
@@ -237,11 +222,20 @@ int main(void) {
     0u, 0x80000000u, 1u, 0x80000001u, 0x007fffffu, 0x807fffffu,
     0x00800000u, 0x80800000u, 0x7f7fffffu, 0xff7fffffu, 0x3f800001u,
     0x7f800000u, 0xff800000u, 0x7fc12345u, 0xffc12345u,
+    0x7f812345u, 0xff812345u, 0x7fffffffu, 0xffffffffu,
   };
   for (size_t i = 0; i < sizeof(patterns) / sizeof(*patterns); ++i) {
     original.expressions[0].data = patterns[i];
     round_trip(&original, &reparsed);
   }
+
+  // Check metadata’s floating-point payloads independently of AST literals.
+  parse(&original, "instruction \"bits\" {macro-bit-cast f32 0x7F812345}\n");
+  assert(original.metadata.instructions_count == 1);
+  uint32_t bits = 0;
+  memcpy(&bits, &original.metadata.instructions->args->value.as.f32, sizeof(bits));
+  assert(bits == UINT32_C(0x7F812345));
+  round_trip(&original, &reparsed);
 
   // Invalid hexadecimal escapes and name-valued metadata must fail atomically.
   static const char *const invalid[] = {
