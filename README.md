@@ -439,11 +439,11 @@ source registry. Existing parser entry points remain available.
 This section documents Confetti notation for Lispico’s parse-time extensions.
 `macro-stringify`, `macro-show`, `macro-type`, `macro-str`, `macro-get`,
 variadic `error`, `macro-assert`, `macro-defer`, `seq`, `descend`, and the
-restricted evaluator are implemented. `macro-if` branch selection remains
-**TODO**. See Lispico’s parse-time extensions design for the shared
-expression-tree semantics. All transformations happen during parsing, never by
-evaluating Lispico runtime functions. Existing `macro`, `expand-macro`,
-`when-defined`, and `when-not-defined` retain their current behavior.
+restricted evaluator, including `macro-if` branch selection, are implemented.
+See Lispico’s parse-time extensions design for the shared expression-tree
+semantics. All transformations happen during parsing, never by evaluating
+Lispico runtime functions. Existing `macro`, `expand-macro`, `when-defined`,
+and `when-not-defined` retain their current behavior.
 
 #### `descend` and `macro-str`
 
@@ -501,7 +501,7 @@ error {macro-str {"Comparison: "; macro-type s {10 > 2}}}
 # Parsing fails with “Comparison: 1”.
 ```
 
-#### **TODO** — `macro-if` and explicit branch styles
+#### `macro-if` and branch styles
 
 ```confetti
 macro-if { macro-is-defined "DEBUG" && macro-not-defined "RELEASE" } seq {
@@ -513,17 +513,19 @@ macro-if { macro-is-defined "DEBUG" && macro-not-defined "RELEASE" } seq {
 }
 ```
 
-`macro-if` will work at top level, **in included files from its first
-implementation**, inside macros, and inside other selected parse-time
-conditions. It uses the same typed compile-time definitions as `-D`, `define`,
-`undefine`, `when-defined`, and `when-not-defined`. Only the selected branch
-is translated and expanded; the other branch has no parse-time or runtime
-effects beyond Confetti’s obligatory structural parsing. Existing conditional
-directives remain available as shorter alternatives.
+`macro-if` works at top level, in included files, inside macros, and inside
+other selected parse-time conditions. It uses the same typed compile-time
+definitions as `-D`, `define`, `undefine`, `when-defined`, and
+`when-not-defined`. Only the selected branch is expanded. Confetti normalizes
+branch syntax without evaluating it; semantic lowering diagnostics are deferred
+until the branch is selected. Native structural parsing and allocation
+failures remain fatal. Existing conditional directives remain available as
+shorter alternatives.
 
-| Branch syntax      | Planned translation and behavior                                  |
+| Branch syntax      | Translation and behavior                                          |
 | ---                | ---                                                               |
 | `then {EXPR}`      | One source expression, without a new scope.                       |
+| `{EXPR}`           | Implicit `then` after an inline condition.                        |
 | `seq {EXPR…}`      | `(seq EXPR…)`: splice zero or more sibling expressions, no scope. |
 | `do {EXPR…}`       | `(do EXPR…)`: emit one explicitly scoped runtime expression.      |
 | `else {EXPR}`      | One source expression without a new scope.                        |
@@ -531,9 +533,9 @@ directives remain available as shorter alternatives.
 | `else do {EXPR…}`  | One explicit runtime `(do)` expression.                           |
 | `else macro-if …`  | Continue with another lazy parse-time conditional.                |
 
-`then { … }` (or plain `else { … }`) requires exactly **one source
-expression**, whereas `seq { … }` accepts any number. The parser **must not**
-impose a second one-expression restriction *after* parse-time expansion: that
+`then { … }` (explicit or implicit), or plain `else { … }`, requires exactly
+**one source expression**, whereas `seq { … }` accepts any number. The parser
+**must not** impose a second one-expression restriction *after* expansion: that
 single expression may itself emit zero, one, or multiple expressions. `seq`
 expands inside **any** surrounding argument list, just as `(include)` and
 `expand-macro` already do. The generated list is not inspected for runtime
@@ -559,7 +561,14 @@ macro "choose" args value {
 ```
 
 A selected `seq` is not an implicit `do`; `do` is reserved for cases where
-the author deliberately wants one scoped runtime expression.
+the author deliberately wants one scoped runtime expression. An inline
+condition may omit `then`, just like runtime `if`: `macro-if true {42}`
+is equivalent to `macro-if true then {42}`. This also applies to
+`else macro-if` continuations. A grouped condition still requires an
+explicit `then`, `seq`, or `do` marker before the branch block. A condition
+must resolve to a numeric value. If it is false and no `else` is present,
+nothing is emitted. The wrapper itself does not affect `include-once` placement;
+only the chosen branch can change it or register `macro-defer` expressions.
 
 #### Nested, short-circuit conditions and strict comparisons
 
@@ -878,10 +887,9 @@ var "signed" { macro-type i32 123 }
 var "text" { macro-type s 1_000_000 }
 # The second initializer becomes "1000000", without underscores.
 
-# TODO: macro-if will also support the same literal conversions.
-# macro-if { 123 == macro-type u32 123.0 } then {
-#   println "Values match after explicit conversion"
-# }
+macro-if { 123 == macro-type u32 123.0 } then {
+  println "Values match after explicit conversion"
+}
 ```
 
 The `name` target produces an ordinary `EXPR_NAME` from a string, without
@@ -1009,8 +1017,7 @@ failure cleanup as `error`. Unexpanded macros and unselected parse-time
 branches do not trigger assertions; a runtime `if` does not suppress them.
 `macro-assert` is not a literal-producing expression or a runtime function.
 
-**TODO — `macro-if` integration.** Once `macro-if` is implemented, the
-following conditional diagnostic will also be supported:
+A conditional diagnostic can use `macro-if`:
 
 ```confetti
 macro "require-u32" args value seq {
@@ -1124,7 +1131,7 @@ defer entries or runtime scopes are created by registration.
 
 #### **TODO** — Implementation and regression coverage
 
-- [ ] Translate `macro-if` with nested condition blocks, `then`, `seq`,
+- [x] Translate `macro-if` with nested condition blocks, `then`, `seq`,
       `do`, `else`, and `else macro-if` continuations, retaining Confetti’s
       ordinary infix restrictions and erasing the `id` helper.
 - [x] Implement general `seq`, including explicit macro and conditional
@@ -1151,7 +1158,7 @@ defer entries or runtime scopes are created by registration.
 - [x] Share runtime string queries `macro-str-len`, `macro-str-size`, and
       `macro-str-char`.
 - [ ] Design and implement `macro-repeat` and `macro-while`.
-- [ ] Integrate the literal transformations with `macro-if` conditions.
+- [x] Integrate the literal transformations with `macro-if` conditions.
 - [x] Support multi-part `error` messages from string literals and substituted
       string arguments, with source diagnostics and regression coverage.
 - [x] Support parse-time string-producing transformations in `error` messages.
@@ -1162,7 +1169,7 @@ defer entries or runtime scopes are created by registration.
 - [x] Test strict mismatches, converted values, names versus strings, numeric
       lexemes, short-circuit behavior, multi-part errors, includes, nested
       forwarding, and arbitrary `seq` splicing.
-- [ ] Test these operations together with `macro-if` branch selection.
+- [x] Test these operations together with `macro-if` branch selection.
 
 ## Translation rules
 

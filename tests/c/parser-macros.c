@@ -184,6 +184,192 @@ int main(void) {
   assert(expressions[0].next == EXPR_NONE);
   clean_expressions(&interpreter);
 
+  // The condition and excluded branch must not occupy runtime slots.
+  const char *conditional_source =
+    "macro-if false {error \"excluded\"}; "
+    "macro-if {true || macro-get \"missing\"} seq {1; 2} else {error}; "
+    "macro-if false seq {99; 100} else macro-if true then {3}";
+  assert(parse_confetti_source(
+    &interpreter,
+    conditional_source,
+    strlen(conditional_source),
+    &assertion_error
+  ));
+  assert(interpreter.expression_count == 3);
+  assert(interpreter.expression_allocation_count == 0);
+  uint32_t conditional_index = 0;
+  for (uint32_t expected = 1; expected <= 3; ++expected) {
+    assert(conditional_index != EXPR_NONE);
+    assert(expressions[conditional_index].kind == EXPR_U32);
+    assert(expressions[conditional_index].data == expected);
+    assert(expressions[conditional_index].first_child == EXPR_NONE);
+    conditional_index = expressions[conditional_index].next;
+  }
+  assert(conditional_index == EXPR_NONE);
+  clean_expressions(&interpreter);
+
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "macro-if true seq {instruction \"include-once\"; define \"FLAG\" 20} "
+      "else {error \"excluded\"}; macro-if false seq {undefine \"FLAG\"; "
+      "include \"missing.confetti\"; instruction \"ignored\"}; "
+      "+ 1 {macro-if {FLAG == 20} then {seq {20; 21}} else {error}}",
+      NULL,
+      42,
+      1,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"choose\" args x {macro-if {macro-type-is x u32} seq {define \"TEMP\" x; "
+      "macro-defer {macro-if {TEMP == 40} seq {descend TEMP; undefine \"TEMP\"} "
+      "else {error \"late\"}}; 2} else {macro-defer {error \"excluded\"}}}; "
+      "+ {expand-macro \"choose\" 40}; macro-assert {macro-not-defined \"TEMP\"}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    // An implicit `then` accepts the same source expression and may splice
+    // several runtime siblings, including through an else-macro-if chain.
+    check_program(
+      &interpreter,
+      "macro \"pair\" args seq {20; 21}; "
+      "+ 1 {macro-if 10 > 2 {expand-macro \"pair\"} else {error}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro-if false {error} else macro-if 10 > 2 {42} else {error}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro-if true {42} else macro-if 1 + 2 * 3 {error}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if true {1; 2}",
+      "Block contains multiple expressions",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if true {}",
+      "Empty expression block",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if then {42}",
+      "requires a condition",
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "+ 1 {macro-if true do {100; 41} else seq {99; 100}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro-if false then {error}; instruction \"include-once\"; 42",
+      NULL,
+      42,
+      1,
+      mapped
+    );
+    // Normalization errors inside excluded branches and later conditions are
+    // deferred, but an explicitly single-expression block still has one item.
+    check_program(
+      &interpreter,
+      "macro-if true then {42} else macro-if {1 + 2 * 3} then {error} "
+      "else {1 + 2 * 3}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if {id true}",
+      "requires a branch block",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if true then {1; 2}",
+      "Block contains multiple expressions",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if true then {42} else {}",
+      "Empty expression block",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if \"text\" then {42}",
+      "condition must be a numeric value",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if {str-len \"a\"} then {42}",
+      "Unsupported parse-time expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if true seq {1; instruction \"include-once\"}",
+      "must precede source expressions",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-if true then {1}; instruction \"include-once\"",
+      "must precede source expressions",
+      mapped
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro-if true seq {instruction \"partial\"; \"owned\"; error \"selected\"} "
+      "else {error \"excluded\"}",
+      "selected",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "if false then {macro-if true then {error \"parse time\"}}",
+      "parse time",
+      mapped,
+      true
+    );
+    check_parse_failure_impl(
+      &interpreter,
+      "macro-if true seq {error \"first\"; 1 + 2 * 3}",
+      "first",
+      mapped,
+      true
+    );
+    check_program(&interpreter, "42", NULL, 42, 0, mapped);
+  }
+
   // Every deferred block is one LIFO entry. Its children retain source order,
   // and only the five emitted literals occupy runtime expression slots.
   const char *defer_source =
@@ -2212,11 +2398,12 @@ int main(void) {
   // remains visible to later siblings in the parent splice.
   write_file(
     include_path,
-    "seq {seq {}; undefine \"ABSENT\"; instruction \"include-once\"; define \"FROM_SEQ\"; 20; 21}"
+    "macro-if true seq {seq {}; undefine \"ABSENT\"; instruction \"include-once\"; "
+    "define \"FROM_SEQ\"; 20; 21} else {error \"excluded\"}"
   );
   const char *include_splice =
-    "1 + {seq {include \"included.confetti\"; include \"included.confetti\"; "
-    "when-not-defined \"FROM_SEQ\" {error}}}";
+    "1 + {macro-if true seq {include \"included.confetti\"; include \"included.confetti\"; "
+    "when-not-defined \"FROM_SEQ\" {error}} else {include \"missing.confetti\"}}";
   for (int mapped = 0; mapped <= 1; ++mapped) {
     interpreter.storage.expression_source_locations = mapped ? locations : NULL;
     interpreter.storage.expression_source_location_capacity = mapped ? 1024 : 0;

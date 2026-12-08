@@ -347,6 +347,9 @@ static void check_saved_locals(Interpreter *interpreter, bool fail) {
 // This is parsed but not evaluated, so the evaluator’s argument limit is
 // deliberately irrelevant. Repeated text keeps the final literal count small.
 static const char metadata_source[] =
+  "macro-if {macro-str-len {macro-str \"ow\" \"ned\"} == 5} seq {"
+  "define \"CONDITIONAL\" \"owned\"; macro-if true {undefine \"CONDITIONAL\"}} "
+  "else {error \"excluded\"}; "
   "macro \"cleanup\" args key {macro-defer {undefine key}; "
   "macro-defer {macro-assert {macro-get key == \"owned\"}}; "
   "define {id key; macro-str \"own\" \"ed\"}}; "
@@ -532,6 +535,12 @@ int main(void) {
     const char *source;
     const char *expected;
   } error_sources[] = {
+    {
+      "macro-if true seq {define \"TEMP\" {macro-str \"owned\" \" string\"}; "
+      "macro-if {macro-str-len TEMP > 0} then {error \"selected failure\"}} "
+      "else {error \"excluded\"}",
+      "selected failure"
+    },
     {
       "macro \"abort\" args {macro-defer {macro-str \"owned\" \" string\"}; "
       "macro-defer {undefine \"TEMP\"}; define \"TEMP\" \"owned\"; error \"body failure\"}; "

@@ -1,0 +1,27 @@
+define "LIMIT" 20
+
+macro "choose" args value {
+  macro-if {macro-type-is value u32} seq {
+    define "temporary" {value + LIMIT}
+    macro-defer {undefine "temporary"}
+    descend temporary
+    2
+  } else macro-if {macro-type-is value s} seq {
+    40
+    2
+  } else {
+    error "Unsupported input: " {macro-show value}
+  }
+}
+
+assert {id {+ {expand-macro "choose" 20}} == 42}
+assert {id {+ {expand-macro "choose" "text"}} == 42}
+macro-assert {macro-not-defined "temporary"}
+
+macro-if {true || macro-get "missing"} then {
+  println "Selected branch"
+} else {
+  error "Unselected branch"
+}
+
+1 + {macro-if false {error} else seq {20; 21}}
