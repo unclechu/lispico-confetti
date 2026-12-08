@@ -1214,6 +1214,13 @@ int main(void) {
     check_program(
       &interpreter,
       "assert {descend {and}}\n"
+      "define \"BOOL-VALUE\" -2\n"
+      "macro \"bool-check\" args BOOL-VALUE {macro-assert {not BOOL-VALUE}}\n"
+      "expand-macro \"bool-check\" 0\n"
+      "macro-assert {xor BOOL-VALUE 0 0.0}\n"
+      "macro-assert {id {macro-str {macro-type s {not false}}} == \"1\"}\n"
+      "macro-assert {or {id true; xor {macro-get \"MISSING\"}}}\n"
+      "macro-assert {not {and {id false; not {macro-get \"MISSING\"}}}}\n"
       "assert {descend {or} == 0}\n"
       "assert {descend {and 2 -1 0.5}}\n"
       "assert {descend {and 1 0 {error \"unreachable\"}} == 0}\n"

@@ -53,6 +53,34 @@ int main(void) {
     const char *parse_time;
     bool success;
   } cases[] = {
+    // Shared eager boolean operations use the same numeric literal adapter.
+    { "not 0", "descend {not 0}", true },
+    { "not 12", "descend {not 12}", true },
+    { "not -5", "descend {not -5}", true },
+    { "not -0.0", "descend {not -0.0}", true },
+    { "not 0.1", "descend {not 0.1}", true },
+    { "not true", "descend {not true}", true },
+    { "not false", "descend {not false}", true },
+    { "xor", "descend {xor}", true },
+    { "xor 0", "descend {xor 0}", true },
+    { "xor 12", "descend {xor 12}", true },
+    { "xor 12 21", "descend {xor 12 21}", true },
+    { "xor 0.0 -0.5", "descend {xor 0.0 -0.5}", true },
+    { "xor 12 -21 0.5", "descend {xor 12 -21 0.5}", true },
+    { "xor 1 1 1 1", "descend {xor 1 1 1 1}", true },
+    { "xor 1 1 1 1 1", "descend {xor 1 1 1 1 1}", true },
+    { "not", "descend {not}", false },
+    { "not 1 0", "descend {not 1 0}", false },
+    { "not \"text\"", "descend {not \"text\"}", false },
+    { "xor 1 1 \"text\"", "descend {xor 1 1 \"text\"}", false },
+    { "not {not -7}", "descend {not {not -7}}", true },
+    { "not {f32-max * 2.0}", "descend {not {f32-max * 2.0}}", true },
+    { "xor 0 {f32-max * 2.0}", "descend {xor 0 {f32-max * 2.0}}", true },
+    {
+      "not {- {* f32-max 2.0; * f32-max 2.0}}",
+      "descend {not {- {* f32-max 2.0; * f32-max 2.0}}}",
+      true
+    },
     { "pow {-7; macro-type i32 2}", "descend {pow {-7; macro-type i32 2}}", true },
     { "min 7", "descend {min 7}", true },
     { "max -7", "descend {max -7}", true },
@@ -254,6 +282,16 @@ int main(void) {
   assert(interpreter.expression_count == 1);
   assert(expressions[0].kind == EXPR_U32);
   assert(expressions[0].data == 40);
+  clean_expressions(&interpreter);
+
+  // An odd number of truthy operands beyond the runtime argument capacity.
+  const char *large_xor =
+    "descend {xor 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 "
+    "1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1}";
+  assert(parse_confetti_source(&interpreter, large_xor, strlen(large_xor), &error));
+  assert(interpreter.expression_count == 1);
+  assert(expressions[0].kind == EXPR_U32);
+  assert(expressions[0].data == 1);
   clean_expressions(&interpreter);
 
   // Host-provided values override the shared defaults without changing

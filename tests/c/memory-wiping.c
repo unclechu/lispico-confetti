@@ -347,6 +347,7 @@ static void check_saved_locals(Interpreter *interpreter, bool fail) {
 // This is parsed but not evaluated, so the evaluator’s argument limit is
 // deliberately irrelevant. Repeated text keeps the final literal count small.
 static const char metadata_source[] =
+  "macro-assert {xor {not 0; 0}}; "
   "undefine \"HOST\"; define \"HOST\"; undefine \"HOST\"; "
   "define \"TEMP\" \"a\\\\0b\"; define \"TEMP\" {macro-str TEMP \"c\"}; "
   "define \"HOST\" TEMP; define \"COPY\" HOST; undefine \"HOST\"; "
@@ -618,6 +619,18 @@ int main(void) {
     },
     {
       "descend {+ {pow 2 5; macro-get \"missing\"}}",
+      "references an undefined compile-time name"
+    },
+    {
+      "descend {xor {1; not 0; macro-str \"owned\" \" string\"}}",
+      "(xor) condition must be a numeric value"
+    },
+    {
+      "descend {not {macro-str \"owned\" \" string\"}}",
+      "(not) condition must be a numeric value"
+    },
+    {
+      "descend {xor {\"invalid\"; macro-get \"missing\"}}",
       "references an undefined compile-time name"
     },
   };

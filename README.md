@@ -644,18 +644,34 @@ Internal parse-time functions share their spelling with runtime operations.
 They are restricted only inside a macro function operand, `descend`, or
 another restricted expression:
 
-| Internal parse-time function         | Meaning                             |
-| ---                                  | ---                                 |
-| `==`, `!=`                           | Strict literal equality/inequality. |
-| `<`, `<=`, `>`, `>=`                 | Strict literal ordering.            |
-| `and`, `&&`                          | Lazy, left-to-right conjunction.    |
-| `or`, `\|\|`                         | Lazy, left-to-right disjunction.    |
-| `+`, `-`, `*`, `/`, `div`, `mod`     | Basic numeric arithmetic.           |
-| `floor`, `ceiling`, `round`, `trunc` | Numeric rounding.                   |
-| `abs`, `min`, `max`, `clamp`         | Numeric magnitude and bounds.       |
-| `pow`, `sqrt`, `log`, `log10`, `exp` | Powers, roots and logarithms.       |
-| `sin`, `cos`, `tan`, `asin`, `acos`  | Trigonometric functions.            |
-| `atan`, `atan2`, `hypot`             | Trigonometry and vector magnitude.  |
+| Internal parse-time function         | Meaning                                          |
+| ---                                  | ---                                              |
+| `==`, `!=`                           | Strict literal equality/inequality.              |
+| `<`, `<=`, `>`, `>=`                 | Strict literal ordering.                         |
+| `and`, `&&`                          | Lazy, left-to-right conjunction.                 |
+| `or`, `\|\|`                         | Lazy, left-to-right disjunction.                 |
+| `not`                                | Logical negation of one numeric operand.         |
+| `xor`                                | True _iff_ an odd number of operands are truthy. |
+| `+`, `-`, `*`, `/`, `div`, `mod`     | Basic numeric arithmetic.                        |
+| `floor`, `ceiling`, `round`, `trunc` | Numeric rounding.                                |
+| `abs`, `min`, `max`, `clamp`         | Numeric magnitude and bounds.                    |
+| `pow`, `sqrt`, `log`, `log10`, `exp` | Powers, roots and logarithms.                    |
+| `sin`, `cos`, `tan`, `asin`, `acos`  | Trigonometric functions.                         |
+| `atan`, `atan2`, `hypot`             | Trigonometry and vector magnitude.               |
+
+`not` and `xor` share their runtime implementations, including numeric
+truth conversion and diagnostics. Unlike `and` and `or`, they eagerly
+resolve all operands from left to right. Numeric types may be mixed, and
+both operations return normalized `u32` booleans. Empty `xor` is false;
+`not` requires exactly one operand. The runtime argument capacity does
+not apply to restricted `xor`. A skipped operand of an outer `and` or `or`
+is still not evaluated. Ordinary `not` and `xor` calls remain runtime calls.
+
+```confetti
+descend {not false} # 1
+descend {xor 1 -2 0.5} # 1
+macro-assert {not {xor true true}}
+```
 
 All 27 mathematical operations share their calculation and validation with
 runtime stdlib. Their argument counts, strict numeric types, left-to-right
@@ -1076,6 +1092,10 @@ supplied as a bare literal name in an ordinary argument list.
 - [x] Add `macro-env-var-has` and `macro-env-var-read` for parse-time access
       to environment variables (including an optional default for reads).
 - [x] Restricted parse-time arithmetic and initial numeric constants.
+- [x] Share runtime `not` and `xor` with the restricted evaluator.
+- [ ] Design and implement `macro-str-len`, `macro-str-size`, and
+      `macro-str-char`.
+- [ ] Design and implement `macro-repeat` and `macro-while`.
 - [ ] Integrate the literal transformations with `macro-if` conditions.
 - [x] Support multi-part `error` messages from string literals and substituted
       string arguments, with source diagnostics and regression coverage.
