@@ -438,12 +438,12 @@ source registry. Existing parser entry points remain available.
 
 This section documents Confetti notation for Lispico’s parse-time extensions.
 `macro-stringify`, `macro-show`, `macro-type`, `macro-str`, `macro-get`,
-variadic `error`, `macro-assert`, `seq`, `descend`, and the restricted
-evaluator are implemented. `macro-if` branch selection remains **TODO**. See
-Lispico’s parse-time extensions design for the shared expression-tree semantics.
-All transformations happen during parsing, never by evaluating Lispico runtime
-functions. Existing `macro`, `expand-macro`, `when-defined`, and
-`when-not-defined` retain their current behavior.
+variadic `error`, `macro-assert`, `macro-defer`, `seq`, `descend`, and the
+restricted evaluator are implemented. `macro-if` branch selection remains
+**TODO**. See Lispico’s parse-time extensions design for the shared
+expression-tree semantics. All transformations happen during parsing, never by
+evaluating Lispico runtime functions. Existing `macro`, `expand-macro`,
+`when-defined`, and `when-not-defined` retain their current behavior.
 
 #### `descend` and `macro-str`
 
@@ -1081,6 +1081,47 @@ an ordinary source expression for `include-once`; its children are processed
 in source order. The keyword is recognized in call position, not when
 supplied as a bare literal name in an ordinary argument list.
 
+#### `macro-defer` for deferred macro expansion
+
+`macro-defer { EXPR; EXPR; … }` registers zero or more expressions with the
+current macro expansion invocation. Registration emits nothing and does not
+resolve or expand its operands. The source must still satisfy the frontend’s
+syntax rules. An empty registration is a no-op inside an active expansion.
+
+After the ordinary macro body has expanded, deferred blocks run in reverse
+registration order (LIFO), like runtime `defer`. Each block processes its
+expressions in their original source order, like `seq`. Any emitted runtime
+expressions are appended as siblings to the invocation’s output, even if
+the registration appeared inside an ordinary `do` or argument list.
+
+```confetti
+macro "calculate" args a b {
+  define "temporary" {a + b}
+  macro-defer {undefine "temporary"}
+  descend {temporary * 2}
+}
+
+expand-macro "calculate" 10 20
+macro-assert {macro-not-defined "temporary"}
+# Emits the literal 60 and removes the temporary definition.
+```
+
+Definitions remain global: removing a temporary definition does not restore
+an earlier value. Deferred expressions resolve parameters and definitions
+when they run, including changes made after registration. Each invocation
+has its own stack; nested invocations finish their own defers before
+returning to their caller. A registration encountered through argument
+substitution or an included file belongs to the currently expanding macro.
+Deferred syntax retains its source locations and binding environment; any
+generated includes use the invocation’s expansion context.
+
+Registration outside an active macro or while its own stack is being drained
+is a parse-time error. A deferred expression may expand a nested macro with
+its own defers. Unselected branches do not register defers. If the body or a
+deferred expression fails, parsing stops immediately, remaining defers are
+not expanded, and all owned temporary storage is wiped and freed. No runtime
+defer entries or runtime scopes are created by registration.
+
 #### **TODO** — Implementation and regression coverage
 
 - [ ] Translate `macro-if` with nested condition blocks, `then`, `seq`,
@@ -1101,7 +1142,8 @@ supplied as a bare literal name in an ordinary argument list.
 - [x] Add `macro-assert` for parse-time assertions.
 - [x] Resolve all macro function operands dynamically, emit definition
       predicates directly, and provide overridable initial booleans.
-- [ ] Design and add `macro-defer` for cleanup after macro expansion.
+- [x] Implement `macro-defer` with invocation-local LIFO ordering, late
+      resolution, appended expressions, and failure cleanup.
 - [x] Add `macro-env-var-has` and `macro-env-var-read` for parse-time access
       to environment variables (including an optional default for reads).
 - [x] Restricted parse-time arithmetic and initial numeric constants.

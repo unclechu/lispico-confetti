@@ -184,6 +184,98 @@ int main(void) {
   assert(expressions[0].next == EXPR_NONE);
   clean_expressions(&interpreter);
 
+  // Every deferred block is one LIFO entry. Its children retain source order,
+  // and only the five emitted literals occupy runtime expression slots.
+  const char *defer_source =
+    "macro \"ordered\" args {macro-defer {4; 5}; macro-defer {2; 3}; macro-defer {}; 1}; "
+    "expand-macro \"ordered\"";
+  assert(parse_confetti_source(
+    &interpreter, defer_source, strlen(defer_source), &assertion_error
+  ));
+  assert(interpreter.expression_count == 5);
+  assert(interpreter.expression_allocation_count == 0);
+  uint32_t deferred_index = 0;
+  for (uint32_t expected = 1; expected <= 5; ++expected) {
+    assert(deferred_index != EXPR_NONE);
+    assert(expressions[deferred_index].kind == EXPR_U32);
+    assert(expressions[deferred_index].data == expected);
+    assert(expressions[deferred_index].first_child == EXPR_NONE);
+    deferred_index = expressions[deferred_index].next;
+  }
+  assert(deferred_index == EXPR_NONE);
+  clean_expressions(&interpreter);
+
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "macro \"inner\" args key {macro-defer {undefine key}; "
+      "macro-defer {macro-get key}; define {id key; 20}; 1}; "
+      "macro \"outer\" args x {define \"TEMP\" x; "
+      "macro-defer {undefine \"TEMP\"}; macro-defer {descend TEMP}; "
+      "expand-macro \"inner\" \"OTHER\"; "
+      "macro-assert {macro-not-defined \"OTHER\"}; define \"TEMP\" 21}; "
+      "+ {expand-macro \"outer\" 100}; macro-assert {macro-not-defined \"TEMP\"}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    // Raw arguments can register defers on the current invocation. The
+    // deferred operand must retain its caller’s binding environment.
+    check_program(
+      &interpreter,
+      "macro \"identity\" args value {id value; 2}; "
+      "macro \"outer\" args x {expand-macro \"identity\" {macro-defer {descend x}}; 3}; "
+      "+ {expand-macro \"outer\" 37}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    // An ordinary list does not own defers. The deferred result is appended
+    // outside that list; a nested invocation during cleanup owns its own stack.
+    check_program(
+      &interpreter,
+      "macro \"inner\" args {macro-defer 30; 10}; "
+      "macro \"outer\" args {do {macro-defer {expand-macro \"inner\"}; 2}}; "
+      "+ {expand-macro \"outer\"}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"skip\" args {when-defined \"NEVER\" {macro-defer {error}}; "
+      "macro-defer {descend late}; define \"late\" 42}; expand-macro \"skip\"",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(&interpreter, "macro-defer 1", "active macro expansion", mapped);
+    check_parse_failure(
+      &interpreter,
+      "macro \"bad\" args {macro-defer {error \"deferred\"}; error \"body\"}; "
+      "expand-macro \"bad\"",
+      "body",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"bad\" args {macro-defer {error \"older\"}; "
+      "macro-defer {error \"newer\"; error \"later\"}}; expand-macro \"bad\"",
+      "newer",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"bad\" args {macro-defer {macro-defer 1}}; expand-macro \"bad\"",
+      "cannot register while the macro is exiting",
+      mapped
+    );
+  }
+
   // Splice raw actual arguments only when substituted, preserving bindings.
   // Definitions and instructions within a splice take effect in source order.
   for (int mapped = 0; mapped <= 1; ++mapped) {
@@ -716,10 +808,7 @@ int main(void) {
       "assert {descend {macro-not-defined \"some-name\"}}\n"
       "assert {descend {or 1 {macro-get {macro-type name \"missing\"}}}}\n"
       "42",
-      NULL,
-      42,
-      0,
-      mapped
+      NULL, 42, 0, mapped
     );
     check_parse_failure_impl(
       &interpreter,
@@ -1665,7 +1754,10 @@ int main(void) {
       "assert { macro-type s \"123\" == type s \"123\" };\n"
       "assert { macro-stringify 1\\_000 == \"1\\\\\\\\_000\" };\n"
       "42",
-      NULL, 42, 0, mapped
+      NULL,
+      42,
+      0,
+      mapped
     );
     check_parse_failure(&interpreter, "macro-stringify", "expects exactly one argument", mapped);
     check_parse_failure(&interpreter, "macro-stringify 1 2", "expects exactly one argument", mapped);
@@ -2243,6 +2335,40 @@ int main(void) {
   assert(result.result.as.value.as.u32 == 42);
   clean_evaluation(&interpreter);
   clean_symbols(&interpreter);
+  clean_expressions(&interpreter);
+  free_program_metadata(&metadata);
+  clean_source_registry(&registry);
+
+  // Included syntax is freed before the enclosing invocation exits. Its
+  // deferred registration must own the syntax and resolve definitions late.
+  write_file(include_path, "macro-defer {descend LATE; undefine \"LATE\"}");
+  const char *included_defer =
+    "macro \"read\" args {include \"included.confetti\"; define \"LATE\" 42}; "
+    "expand-macro \"read\"; macro-assert {macro-not-defined \"LATE\"}";
+  registry = (SourceRegistry) { .dynamic = true };
+  assert(register_source_file(
+    &registry,
+    source_path,
+    included_defer,
+    strlen(included_defer),
+    &main_id
+  ));
+  assert(parse_confetti_source_with_includes_diagnostic_metadata_definitions(
+    &interpreter,
+    included_defer,
+    strlen(included_defer),
+    source_path,
+    &registry,
+    NULL,
+    &metadata,
+    &error,
+    &diagnostic
+  ));
+  assert(interpreter.expression_count == 1);
+  assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 42);
+  assert(registry.expression_macro_traces != NULL);
+  const MacroExpansionTrace *defer_trace = registry.expression_macro_traces[0];
+  assert(defer_trace != NULL && defer_trace->call_location.source_id == main_id);
   clean_expressions(&interpreter);
   free_program_metadata(&metadata);
   clean_source_registry(&registry);

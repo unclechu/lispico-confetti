@@ -2952,6 +2952,7 @@ static bool emit_confetti_syntax(
       strcmp(name, "undefine") == 0 ||
       strcmp(name, "error") == 0 ||
       strcmp(name, "macro-assert") == 0 ||
+      strcmp(name, "macro-defer") == 0 ||
       literal_form ||
       strcmp(name, "expand-macro") == 0
     ) {
