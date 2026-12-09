@@ -28,6 +28,34 @@ assert {id {||} == 0}
 assert {id 1; && 1 && 2}
 assert {id 0; || 0 || 3}
 
+# Inline function calls can also supply the left operand of a continuation.
+var "foo" "foo"
+var "bar" "bar"
+var "baz" "baz"
+freeze "foo"
+freeze "bar"
+freeze "baz"
+assert {
+  id {
+    is-frozen foo
+    && is-frozen bar
+    && is-frozen baz
+  }
+  "Not frozen"
+}
+
+# Restricted type predicates use the same operator continuation rules.
+macro "check-reduced" args x y {
+  macro-assert {
+    id {
+      type-is-not x expr
+      && type-is-not y expr
+    }
+    "Arguments must be reduced"
+  }
+}
+expand-macro "check-reduced" foo 42
+
 # Conditional expressions can use the new operators directly.
 if {1 && 1} then {
   assert {1 == 1}

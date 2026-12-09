@@ -1888,8 +1888,8 @@ var "six" {+ 1 2 3}
 
 Confetti allows a new directive immediately after another directive’s closing
 brace. The translator can therefore combine an `id` directive or an ordinary
-function call with a trailing argument block with the following operator
-directives inside the same native block:
+function call with following operator directives inside the same native
+block. The call may use inline arguments or a trailing argument block:
 
 ```confetti
 var "numbers" {arr 10 20 30}
@@ -1918,30 +1918,52 @@ assert
 
 Here `id {arr-get "numbers" 1}` provides the left operand, and `== 20`
 continues the expression. The outer `id` is unnecessary when the left side
-is already a function call with an argument block, and `id` may optionally
-introduce the right operand as well. Subsequent operator continuations must
-use the same operator. This is an interpretation of Confetti’s native AST; no
-extra lexical scanning is involved.
+is already a function call with inline arguments or an argument block,
+and `id` may optionally introduce the right operand as well. Subsequent
+operator continuations must use the same operator. This is an interpretation
+of Confetti’s native AST; no extra lexical scanning is involved.
 
-Arithmetic continuations work after any function call with a trailing block,
-not just `id`. For example, `sin {pi / 2.0} - 1.0` subtracts from the result
-of `sin`, whereas a complete prefix call such as `+ 1 2 3` remains a separate
-directive. The right operand may itself be a call with a trailing argument
-block, as in `str-size {id "Hello"} + str-size {id "world"}`. This translates
-to `(+ (str-size "Hello") (str-size "world"))`, with both blocks attached to
-their respective function calls. A grouped right operand also works, as in
-`str-size {id "Hello"} + {str-size {id "world"}}`. A standalone prefix call
-such as `+ {id 1; id 2}` remains separate. The translator distinguishes these
-cases using Confetti’s native operator and operand arguments.
+Arithmetic continuations work after a plain function call with inline arguments
+or a trailing block, not just `id`. For example, `sin {pi / 2.0} - 1.0`
+subtracts from the result of `sin`, whereas a complete prefix call such as
+`+ 1 2 3` remains a separate directive. The right operand may itself be a call
+with a trailing argument block, as in
+`str-size {id "Hello"} + str-size {id "world"}`. This translates to
+`(+ (str-size "Hello") (str-size "world"))`, with both blocks attached to their
+respective function calls. A grouped right operand also works, as in
+`str-size {id "Hello"} + {str-size {id "world"}}`. A standalone prefix call such
+as `+ {id 1; id 2}` remains separate. The translator distinguishes these cases
+using Confetti’s native operator and operand arguments.
+
+A logical chain can likewise continue a plain call with inline arguments
+across several native directives. The following `id` block is one expression,
+not a sequence. The same grouping works in restricted expressions such as
+`macro-assert` conditions:
+
+```confetti
+assert {
+  id {
+    is-frozen foo
+    && is-frozen bar
+    && is-frozen baz
+  }
+  "Not frozen"
+}
+```
+
+This translates to
+`(assert (and (is-frozen foo) (is-frozen bar) (is-frozen baz)) "Not frozen")`.
+No extra `id` is required around each individual call.
 
 **Operator continuation uses heuristics, not an explicit statement boundary.**
 When neighboring Confetti directives look like an infix expression, the
 translator may combine them, even when the original source separates them
-with a semicolon. For example, a directive with a trailing `{ … }` block can
-consume a following `+ a b c d e` as an infix continuation: the `+` is not
-necessarily treated as a separate prefix function call. The translator uses
-the native directive structure and operator/operand shapes to resolve such
-ambiguities; some complete prefix calls, such as `+ 1 2 3`, remain separate.
+with a semicolon. For example, a plain inline call or a directive with a
+trailing `{ … }` block can consume a following `+ a b c d e` as an infix
+continuation: the `+` is not necessarily treated as a separate prefix
+function call. The translator uses the native directive structure and
+operator/operand shapes to resolve such ambiguities; some complete prefix calls,
+such as `+ 1 2 3`, remain separate.
 
 **To force an operator to be called as a regular prefix function, wrap the
 call in `id { … }`.** The wrapper prevents it from being mistaken for an

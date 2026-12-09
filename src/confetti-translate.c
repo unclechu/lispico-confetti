@@ -1724,6 +1724,45 @@ static bool has_inline_operator_pairs(
   return true;
 }
 
+// A plain call with inline arguments can also supply the left operand of a
+// continuation, e.g. `is-frozen foo` followed by `&& is-frozen bar`.
+// Keep assignments, prefix operators and already formed inline infix calls
+// outside this new case; their existing grouping rules remain unchanged.
+static bool has_inline_call_operand(
+  ConfettiTranslator *translator,
+  const conf_directive *directive
+) {
+  long count = conf_get_argument_count(directive);
+  const conf_argument *head = conf_get_argument(directive, 0);
+  if (
+    count < 2 ||
+    head == NULL ||
+    head->value == NULL ||
+    !is_bare_argument(translator, head, head->value) ||
+    is_prefix_operator(head->value) ||
+    is_assignment_operator(translator, conf_get_argument(directive, 1))
+  ) return false;
+
+  String atom = {
+    .data = head->value,
+    .base = head->value,
+    .length = strlen(head->value),
+    .nul_terminated = true,
+  };
+  if (is_number_start(atom)) return false;
+
+  for (long i = 1; i < count; ++i) {
+    const conf_argument *argument = conf_get_argument(directive, i);
+    if (
+      argument != NULL &&
+      argument->value != NULL &&
+      is_operator(argument->value) &&
+      is_bare_argument(translator, argument, argument->value)
+    ) return false;
+  }
+  return true;
+}
+
 // Contexts such as `if` branches and `id { … }` require exactly one source
 // expression, which may expand to any number of siblings. A single source
 // expression may span multiple directives, e.g. `id` with operator continuations.
@@ -2972,7 +3011,10 @@ static bool translate_sequence_item_one(
       is_bare_argument(translator, first, "id") ||
       is_bare_argument(translator, first, "operator") ||
       (
-        has_directive_block(translator, directive) &&
+        (
+          has_directive_block(translator, directive) ||
+          has_inline_call_operand(translator, directive)
+        ) &&
         next_operator != NULL &&
         next_operator->value != NULL &&
         (
