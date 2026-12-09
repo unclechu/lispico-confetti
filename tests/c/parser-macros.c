@@ -184,6 +184,293 @@ int main(void) {
   assert(expressions[0].next == EXPR_NONE);
   clean_expressions(&interpreter);
 
+  // Variadic macro arguments are raw caller syntax. Indexed access may emit
+  // that syntax directly or resolve it inside a restricted expression.
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "macro \"sum\" var-args first {\n"
+      "  macro-assert {argc == 3}\n"
+      "  expr {\n"
+      "    operator {+}\n"
+      "    id first\n"
+      "    define \"i\" 1\n"
+      "    macro-while i < argc seq {\n"
+      "      macro-get-arg i\n"
+      "      define \"i\" {i + 1}\n"
+      "    }\n"
+      "    undefine \"i\"\n"
+      "  }\n"
+      "}\n"
+      "expand-macro \"sum\" {10; 10 + 20; 2}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"count\" var-args {descend argc}\n"
+      "expr {operator {+}; expand-macro \"count\"; expand-macro \"count\" 1 2 3; 39}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"inspect\" var-args {\n"
+      "  macro-assert {stringify {macro-get-arg 0} == \"0x2A\"}\n"
+      "  macro-assert {type-is {macro-get-arg 0; id u32}}\n"
+      "  macro-assert {type-is-not {macro-get-arg 1; id u32}}\n"
+      "  macro-assert {get \"argc\" == 2}\n"
+      "  descend {macro-get-arg 0 + 0}\n"
+      "}\n"
+      "expand-macro \"inspect\" {0x2A; println \"not evaluated\"}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"inner\" var-args {\n"
+      "  macro-assert {argc == 1}\n"
+      "  macro-get-arg 0\n"
+      "}\n"
+      "macro \"outer\" var-args {\n"
+      "  macro-assert {argc == 2}\n"
+      "  expand-macro \"inner\" {macro-get-arg {argc - 1}}\n"
+      "}\n"
+      "expand-macro \"outer\" {error \"unused\"; 20 + 22}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"inner\" args x {descend {x + argc}}\n"
+      "macro \"outer\" var-args {\n"
+      "  expand-macro \"inner\" {macro-get-arg {argc - 1}}\n"
+      "}\n"
+      "expand-macro \"outer\" 0 41",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"deferred\" var-args {\n"
+      "  macro-defer {macro-get-arg {argc - 1}}\n"
+      "  macro-get-arg 0\n"
+      "}\n"
+      "expr {operator {+}; expand-macro \"deferred\" 10 32}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"generate\" var-args {\n"
+      "  macro \"inner\" var-args x {\n"
+      "    macro-assert {argc == 2}\n"
+      "    x + {macro-get-arg 1}\n"
+      "  }\n"
+      "}\n"
+      "expand-macro \"generate\" 1 2 3\n"
+      "expand-macro \"inner\" 20 22",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"generate\" args x {\n"
+      "  macro \"inner\" var-args {x + {macro-get-arg 0}}\n"
+      "}\n"
+      "macro \"outer\" var-args {expand-macro \"generate\" {macro-get-arg 0}}\n"
+      "expand-macro \"outer\" 20\n"
+      "expand-macro \"inner\" 22",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "define \"argc\" 99\n"
+      "var \"argc\" 40\n"
+      "macro \"count\" args x {\n"
+      "  macro-assert {argc == 1}\n"
+      "  expr {operator {+}; id argc; descend argc; id x}\n"
+      "}\n"
+      "expand-macro \"count\" 1",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"shadow\" var-args argc {\n"
+      "  macro-assert {argc == 40}\n"
+      "  argc + {macro-get-arg 1}\n"
+      "}\n"
+      "expand-macro \"shadow\" 40 2",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"count\" var-args {\n"
+      "  macro-assert {argc == 1}\n"
+      "  define \"argc\" 42\n"
+      "  macro-assert {argc == 42}\n"
+      "  undefine \"argc\"\n"
+      "  expr {operator {+}; descend argc; macro-get-arg 0}\n"
+      "}\n"
+      "expand-macro \"count\" 41",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"apply\" var-args {\n"
+      "  expr {macro-get-arg 0; macro-get-arg 1; macro-get-arg 2}\n"
+      "}\n"
+      "expand-macro \"apply\" {operator {+}; 20; 22}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pick\" var-args {macro-get-arg 0}\n"
+      "expand-macro \"pick\" {expand-macro \"pick\" 42}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"skip\" var-args {\n"
+      "  macro-if false {macro-get-arg 100}\n"
+      "  macro-repeat 0 {macro-get-arg 100}\n"
+      "  42\n"
+      "}\n"
+      "expand-macro \"skip\"",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pick\" var-args {macro-get-arg {argc - 1}}\n"
+      "expand-macro \"pick\" 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "
+      "0 0 0 0 0 0 0 0 0 0 0 0 0 0 42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"splice\" var-args {macro-assert {argc == 1}; macro-get-arg 0}; "
+      "expr {operator {+}; expand-macro \"splice\" {seq {20; 22}}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pick\" var-args {macro-get-arg {macro-get-arg 0}}; "
+      "expand-macro \"pick\" 1 42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-get-arg 0",
+      "requires an active macro expansion",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {macro-get-arg 0}",
+      "requires an active macro expansion",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args a b {id a}; expand-macro \"x\" 1",
+      "argument count mismatch",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args a a {id a}",
+      "Duplicate macro parameter",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {macro-get-arg}; expand-macro \"x\"",
+      "expects exactly one argument",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {macro-get-arg 0 1}; expand-macro \"x\" 1",
+      "expects exactly one argument",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {macro-get-arg -1}; expand-macro \"x\" 1",
+      "index must be u32",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {macro-get-arg 0.0}; expand-macro \"x\" 1",
+      "index must be u32",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {macro-get-arg 1}; expand-macro \"x\" 1",
+      "out of bounds",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {descend {macro-get-arg 0}}; expand-macro \"x\" "
+      "{println \"no\"}",
+      "parse-time",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {macro-get-arg 0}; expand-macro \"x\"",
+      "out of bounds",
+      mapped
+    );
+  }
+
   // Restricted names do not reserve ordinary runtime call heads. The two
   // environments have independent values even when their names are identical.
   for (int mapped = 0; mapped <= 1; ++mapped) {

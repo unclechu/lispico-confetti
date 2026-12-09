@@ -430,9 +430,9 @@ capacity instruction with value 4096. The CLI interprets `symbols-capacity` and
 `include-once`.
 
 `macro` follows the same inline declaration syntax as `fn`: bare formal
-parameter names become strings in the Lispico `(args ...)` declaration.
-Unlike a function, a macro requires a literal name and an `args` declaration,
-and its body may contain zero or more expressions:
+parameter names become strings in the Lispico `(args …)` or `(var-args …)`
+declaration. A macro requires a literal name and an argument declaration;
+its body may contain zero or more expressions:
 
 ```confetti
 macro "foo" args a b {
@@ -447,7 +447,7 @@ The definition is equivalent to
 `(macro "foo" (args "a" "b") (+ 1 a) (+ 3 b))`. The expansion splices two
 expressions into the enclosing call: `(+ 10 (+ 1 20) (+ 3 30))`, which
 returns 64. There is no implicit `do`, runtime call or evaluation of macro
-arguments during parsing. An explicit `do { ... }` in a template introduces
+arguments during parsing. An explicit `do { … }` in a template introduces
 an ordinary scope expression.
 
 ```confetti
@@ -462,6 +462,58 @@ assert {expand-macro "twice" {1 + 2} == 6}
 assert {expand-macro "answer" == 42}
 assert {42 == expand-macro "answer"}
 ```
+
+#### Variadic macros and indexed argument substitution
+
+As with `fn`, `var-args` accepts any number of arguments when no formal
+names are supplied, or at least the number of declared names otherwise.
+`args` still requires exact arity. Every macro invocation has an implicit
+restricted `argc` (`u32`) counting all supplied source arguments, including
+the named ones. Use `descend argc` to emit the count; a bare `argc` in
+ordinary syntax is still a runtime name unless explicitly declared as a
+macro parameter. A parameter named `argc` shadows the implicit binding.
+The usual encounter-order definition rules also apply.
+
+`macro-get-arg INDEX` selects a zero-based argument, including named ones.
+The index must resolve to a `u32` within the actual argument count.
+Outside restricted expressions the helper substitutes raw syntax, like a
+named parameter; inside restricted expressions it resolves the selected
+argument in its caller’s environment. It is not a runtime function.
+
+```confetti
+macro "sum" var-args first {
+  expr {
+    operator {+}
+    id first
+    define "i" 1
+    macro-while i < argc seq {
+      macro-get-arg i
+      define "i" {i + 1}
+    }
+    undefine "i"
+  }
+}
+
+expand-macro "sum" {10; 10 + 20; 2}
+# Expands to Lispico (+ 10 (+ 10 20) 2).
+```
+
+```confetti
+macro "last-plus-one" var-args {
+  macro-assert {argc > 0}
+  descend {macro-get-arg {argc - 1} + 1}
+}
+
+expand-macro "last-plus-one" 10 41
+# Emits the literal 42.
+```
+
+Counts are per invocation, even during deferred expansion and nested calls.
+Generated macros have their own count and indexed references. As in Lispico,
+indexed references in captured outer arguments are resolved when the
+argument syntax is cloned into a generated definition; references in its
+own template remain lazy. See Lispico’s variadic macro documentation for
+shared validation and binding rules.
 
 Macro invocations obey the ordinary call and infix rules, including operator
 continuations after blocks. `expand-macro "answer" + 1` is an addition whose
@@ -504,6 +556,8 @@ extensions. See Lispico’s parse-time extensions for the shared expression-tree
 semantics. All transformations happen during parsing, never by evaluating
 runtime functions. Structural directives consume restricted values directly;
 `descend` emits one restricted value into ordinary expression syntax.
+`macro-get-arg` substitutes argument syntax and also works in restricted
+expressions, like a named macro argument.
 
 #### `descend` — emitting parse-time literals
 

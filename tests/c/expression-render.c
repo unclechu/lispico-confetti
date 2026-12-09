@@ -21,6 +21,9 @@
   "expand-macro \"generate\" 2\n" \
   "macro-if true {10 + {2 * 3}} else {error \"unreachable\"}\n" \
   "expr {descend {type name \"macro-if\"}; id true; 123}\n" \
+  "macro \"select\" var-args {descend argc; macro-get-arg 1}\n" \
+  "expand-macro \"select\" {0; 20 + 22}\n" \
+  "expr {descend {type name \"macro-get-arg\"}; 0}\n" \
   "expr {descend {type name \"123\"}; 42}\n" \
   "descend {type name \"some name\"}\n" \
   "expr {}\n" \

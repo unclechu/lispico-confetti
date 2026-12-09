@@ -16,7 +16,7 @@
 // The companion .env enables GNU-compatible linker wrappers for this test
 // executable only. No production allocator hooks or post-free reads are used.
 // Track requested sizes independently of the interpreter’s allocation tables.
-#define MAX_TRACKED_ALLOCATIONS 1024u
+#define MAX_TRACKED_ALLOCATIONS 2048u
 #define POISON_BYTE 0xa5
 
 typedef struct {
@@ -347,6 +347,10 @@ static void check_saved_locals(Interpreter *interpreter, bool fail) {
 // This is parsed but not evaluated, so the evaluator’s argument limit is
 // deliberately irrelevant. Repeated text keeps the final literal count small.
 static const char metadata_source[] =
+  "macro \"variadic-clean\" var-args prefix {macro-defer {macro-assert "
+  "{macro-get-arg 1 == \"owned\"}}; macro-assert {argc == 2}; macro-assert "
+  "{str {id prefix; macro-get-arg 1} == \"xowned\"}}; expand-macro "
+  "\"variadic-clean\" {\"x\"; str \"own\" \"ed\"}; "
   "define \"LOOP-I\" 0; macro-repeat 2 seq {define \"LOOP-TEXT\" {str \"own\" \"ed\"}; "
   "define \"LOOP-I\" {LOOP-I + 1}}; macro-while LOOP-I > 0 seq {"
   "macro-assert {str-size LOOP-TEXT == 5}; define \"LOOP-I\" {LOOP-I - 1}}; "
@@ -541,6 +545,11 @@ int main(void) {
     const char *source;
     const char *expected;
   } error_sources[] = {
+    {
+      "macro \"abort-varargs\" var-args x {macro-defer {error \"pending\"}; "
+      "macro-get-arg 0; macro-get-arg 2}; expand-macro \"abort-varargs\" \"owned\"",
+      "out of bounds"
+    },
     {
       "macro \"loop-abort\" args {define \"i\" 0; "
       "macro-repeat 3 seq {macro-defer {error \"pending\"}; "

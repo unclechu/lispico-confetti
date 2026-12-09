@@ -3261,8 +3261,8 @@ static bool emit_confetti_syntax(
     // Detect effects by the normalized list head, never by the native
     // directive that happened to contain it. For example `42 == expand-macro
     // "answer"` and `expand-macro "answer" == 42` reach this same branch.
-    // Only `descend` emits a restricted value. Internal function names
-    // remain ordinary runtime calls outside restricted evaluation.
+    // `descend` emits a restricted value; `macro-get-arg` substitutes raw
+    // argument syntax. Internal functions remain ordinary runtime calls.
     bool descend = strcmp(name, "descend") == 0;
     if (
       strcmp(name, "macro") == 0 ||
@@ -3275,6 +3275,7 @@ static bool emit_confetti_syntax(
       strcmp(name, "macro-if") == 0 ||
       strcmp(name, "macro-repeat") == 0 ||
       strcmp(name, "macro-while") == 0 ||
+      strcmp(name, "macro-get-arg") == 0 ||
       descend ||
       strcmp(name, "expand-macro") == 0
     ) {
