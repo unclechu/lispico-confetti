@@ -775,7 +775,7 @@ values only in restricted expressions. Use `descend` in ordinary source.
 | `not-defined KEY`            | Test absence of a name or string key.  |
 | `type TYPE VALUE`            | Convert a literal to a resolved type.  |
 | `bit-cast TYPE VALUE`        | Reinterpret all 32 numeric bits.       |
-| `type-is VALUE TYPE`         | Test the resolved literal type.        |
+| `type-is VALUE TYPE`         | Test a literal or expression kind.     |
 | `type-is-not VALUE TYPE`     | Complement the type test.              |
 | `stringify ARG`              | Convert literal syntax to a string.    |
 | `show ARG`                   | Render a literal with its type.        |
@@ -914,6 +914,7 @@ The parser initially defines these ordinary compile-time values:
 | `f32`   | 3 (`TYPE_F32`)        |
 | `s`     | 4 (`TYPE_STRING`)     |
 | `name`  | 100 (parse-time only) |
+| `expr`  | 101 (classification)  |
 | `true`  | 1                     |
 | `false` | 0                     |
 
@@ -936,14 +937,38 @@ exactly the same typed C values as runtime stdlib registration:
 
 CLI and host definitions override these initial values. Source `define`
 and `undefine` can replace or remove them; they are not reserved names.
-The type operand must resolve to a `u32` holding one of these five type
-numbers. Overriding a definition does not change the numeric identity of
-its type. `name` means literal name syntax, not a runtime value. Unresolved
-bare value operands are raw names; ordinary runtime calls match none of
-these types and are never executed. There is no aggregate `number` type:
-combine the numeric predicates with `or`. The initial definitions are
-independent of their runtime counterparts. Use `type name "true"`
-to produce literal name syntax instead of the defined value.
+The type operand of `type-is` and `type-is-not` must resolve to a `u32`
+holding one of these six type numbers. Overriding a definition does not
+change its numeric identity. `name` means literal name syntax, not a runtime
+value. `expr` classifies expression lists, including empty `expr {}` lists;
+it is not a conversion target, storable definition value or CLI definition
+type. Unresolved bare value operands are raw names; unsupported runtime
+calls are classified as `expr` and are never executed. There is no aggregate
+`number` type: combine the numeric predicates with `or`. The initial
+definitions are independent of their runtime counterparts. Use
+`type name "true"` to produce literal name syntax instead of the defined
+value.
+
+Ordinary restricted expressions are reduced before classification. Named
+and indexed macro arguments instead preserve supplied expression lists,
+even if the lists could be reduced to restricted values. This also applies
+to forwarded arguments and arguments captured into generated macros. Use
+an explicit `descend` at the expansion site or the inspection site to
+request reduction. Other restricted operations still reduce arguments
+normally. Bare names continue to follow encounter-order definition lookup.
+
+```confetti
+macro-assert {type-is {20 + 22; id u32}}
+macro "inspect" args x {
+  macro-assert {type-is x expr}
+  macro-assert {type-is {descend x; id u32}}
+}
+expand-macro "inspect" {20 + 22}
+```
+
+The type identifier `expr` is a normal restricted value, distinct from
+Confetti’s `expr { … }` translation helper. In positions that expect a
+standalone source expression, use `id expr` to refer to the identifier.
 
 ```confetti
 define "TYPE" u32

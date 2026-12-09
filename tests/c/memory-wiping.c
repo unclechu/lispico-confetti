@@ -348,7 +348,9 @@ static void check_saved_locals(Interpreter *interpreter, bool fail) {
 // deliberately irrelevant. Repeated text keeps the final literal count small.
 static const char metadata_source[] =
   "macro \"variadic-clean\" var-args prefix {macro-defer {macro-assert "
-  "{macro-get-arg 1 == \"owned\"}}; macro-assert {argc == 2}; macro-assert "
+  "{macro-get-arg 1 == \"owned\"}}; macro-assert {argc == 2}; "
+  "macro-assert {type-is {macro-get-arg 1; id expr}}; "
+  "macro-assert {type-is {descend {macro-get-arg 1}; id s}}; macro-assert "
   "{str {id prefix; macro-get-arg 1} == \"xowned\"}}; expand-macro "
   "\"variadic-clean\" {\"x\"; str \"own\" \"ed\"}; "
   "define \"LOOP-I\" 0; macro-repeat 2 seq {define \"LOOP-TEXT\" {str \"own\" \"ed\"}; "
