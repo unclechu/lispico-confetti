@@ -184,10 +184,21 @@ int main(void) {
   clean_source_registry(&registry);
   assert(chdir(original_directory) == 0);
 
+  // Both direct and forwarded paths use restricted evaluation.
+  write_file(first, "instruction \"include-once\"; 42");
+  program =
+    "macro \"load\" args file {include {str file \".confetti\"}}; "
+    "expand-macro \"load\" \"first\"; include {str \"first\" \".confetti\"}";
+  assert(parse(&no_map, false, main_path, program, &registry, &error, &diagnostic));
+  assert(no_map.expression_count == 1);
+  assert(no_map.storage.expressions[0].data == 42);
+  clean_expressions(&no_map);
+  clean_source_registry(&registry);
+
   // Invalid paths are reported at the including directive.
   program = "include missing\n";
   assert(!parse(&no_map, false, main_path, program, &registry, &error, &diagnostic));
-  assert(strstr(error, "literal string") != NULL);
+  assert(strstr(error, "parse-time string") != NULL);
   assert(strcmp(diagnostic.path, main_path) == 0);
   clean_source_registry(&registry);
 
@@ -195,7 +206,7 @@ int main(void) {
   // decoded by Lispico so the include path is rejected for containing NUL.
   program = "include \"no\\\\0path.confetti\"\n";
   assert(!parse(&no_map, false, main_path, program, &registry, &error, &diagnostic));
-  assert(strstr(error, "without NUL") != NULL);
+  assert(strstr(error, "no null bytes") != NULL);
   clean_source_registry(&registry);
 
   program = "include \"missing.confetti\"\n";

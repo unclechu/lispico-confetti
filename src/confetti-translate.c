@@ -1067,18 +1067,6 @@ static bool translate_call_span(
   const conf_argument *head = conf_get_argument(directive, first);
   if (is_bare_argument(translator, head, "operator"))
     return translate_operator_reference(translator, directive, first, end, include_block, index);
-  if (
-    include_block &&
-    translator->parser->includes != NULL &&
-    is_bare_argument(translator, head, "include")
-  ) {
-    snprintf(
-      *translator->error,
-      ERR_MSG_SIZE,
-      "`include` expects one literal string path and no block"
-    );
-    return false;
-  }
 
   if (
     !new_translation_expression(
@@ -2763,6 +2751,16 @@ static bool translate_compile_time_condition(
     append_child(translator, *index, &previous, child);
   }
 
+  // With a pure argument block, its first logical item supplies the flag,
+  // e.g. `when-defined {str "DE" "BUG"; println "Debug"}`. Lower only that
+  // item eagerly; semantic errors in the remaining body stay deferred.
+  long body_start = 0;
+  if (count == 1 && conf_get_directive_count(directive) > 0) {
+    ConfettiExpressions flag = { .first = EXPR_NONE, .last = EXPR_NONE };
+    if (!translate_sequence_item(translator, directive, &body_start, &flag)) return false;
+    append_confetti_children(translator, *index, &previous, flag);
+  }
+
   // Use local diagnostics while lowering the body; never overwrite the
   // caller's error state unless allocation of the deferred node itself fails.
   char error[ERR_MSG_SIZE] = {0};
@@ -2806,7 +2804,7 @@ static bool translate_compile_time_condition(
     return true;
   }
   long children = conf_get_directive_count(directive);
-  for (long i = 0; i < children;) {
+  for (long i = body_start; i < children;) {
     ConfettiExpressions added = { .first = EXPR_NONE, .last = EXPR_NONE };
     failure_offset = directive_offset(conf_get_directive(directive, i));
     if (!translate_sequence_item(&branch, directive, &i, &added)) goto defer_error;
@@ -3288,28 +3286,33 @@ static bool emit_confetti_syntax(
       return success;
     }
     if (strcmp(name, "include") == 0 && parser->includes != NULL) {
-      parser->has_source_expressions = true;
-      const ExpressionAllocation *path = syntax_text(syntax, first, EXPR_STRING);
-      if (path == NULL || syntax->expressions[first].next != EXPR_NONE)
-        return parser_fail(parser, "`include` expects one literal string path");
-      if (path->length == 0 || memchr(path->data, '\0', path->length) != NULL)
-        return parser_fail(parser, "`include` path must be a nonempty string without NUL bytes");
-      return parse_include_file(parser, path->data, site.byte_offset, site.line, site.column, result);
+      MacroNode *raw = NULL;
+      bool success = copy_confetti_macro_node(translator, index, 0, &raw);
+      if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);
+      free_macro_nodes(raw);
+      return success;
     }
     bool defined_case = strcmp(name, "when-defined") == 0;
     bool conditional = defined_case || strcmp(name, "when-not-defined") == 0;
     if (conditional || strcmp(name, "seq") == 0) {
       uint32_t body = first;
       if (conditional) {
-        const ExpressionAllocation *flag = syntax_text(syntax, first, EXPR_STRING);
-        if (flag == NULL)
-          return parser_fail(parser, "Compile-time condition expects a literal string flag name");
-        if (flag->length == 0 || strlen(flag->data) != flag->length)
-          return parser_fail(
-            parser,
-            "Compile-time flag name must be nonempty and contain no null bytes"
-          );
-        if (flag_is_defined(parser, flag->data) != defined_case) return true;
+        MacroNode *raw = NULL;
+        MacroLiteral literal = {0};
+        bool valid = first == EXPR_NONE || copy_confetti_macro_node(translator, first, 0, &raw);
+        if (valid) valid = resolve_directive_string(
+          parser,
+          raw,
+          NULL,
+          "Compile-time condition expects a parse-time string flag name",
+          "Compile-time flag name must be nonempty and contain no null bytes",
+          &literal
+        );
+        bool selected = valid && (flag_is_defined(parser, literal.node.text) == defined_case);
+        clean_macro_literal(&literal);
+        free_macro_nodes(raw);
+        if (!valid) return false;
+        if (!selected) return true;
         // A conditional’s first argument is its flag, not part of the body.
         body = syntax->expressions[first].next;
       }

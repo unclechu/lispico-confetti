@@ -166,6 +166,42 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Block-supplied names and forwarded actual arguments use the same restricted
+  // evaluator as direct calls. The excluded body is not evaluated.
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "define {str \"K\" \"EY\"; \"foo-bar\"}; "
+      "macro {str \"foo\" \"-bar\"; args \"a\" \"b\" \"c\"; a + b + c}; "
+      "macro \"generate\" args suffix {"
+      "macro {str \"generated-\" suffix; args \"x\"; id x}}; "
+      "expand-macro \"generate\" \"name\"; "
+      "macro \"forward\" var-args target {"
+      "when-defined {str \"K\" \"EY\"; expand-macro target {10; macro-get-arg 1; 2}}}; "
+      "when-not-defined {str \"K\" \"EY\"; error \"excluded\"}; "
+      "when-defined {str \"NO\" \"NE\"; include {println \"unreached\"}}; "
+      "assert {expand-macro \"forward\" KEY {10 + 20} == 42}; "
+      "undefine {str \"K\" \"EY\"}; "
+      "when-not-defined {str \"K\" \"EY\"; "
+      "expand-macro {str \"generated-\" \"name\"; 42}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(&interpreter, "macro {str \"\" \"\"; args}", "nonempty", mapped);
+    check_parse_failure(&interpreter, "expand-macro {str \"x\" \"\\\\0\"}", "null bytes", mapped);
+    check_parse_failure(&interpreter, "when-defined 123 {id 1}", "parse-time string", mapped);
+    check_parse_failure(&interpreter, "macro {type name \"x\"; args}", "string", mapped);
+    check_parse_failure(&interpreter, "expand-macro {println \"x\"}", "string", mapped);
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" args {}; macro {str \"\" \"x\"; args}",
+      "already defined",
+      mapped
+    );
+  }
+
   // A successful parse-time assertion leaves neither its condition nor its
   // diagnostic fragments in the runtime expression table.
   const char *assertion_source = "macro-assert {1; str \"unused\"}; 42";

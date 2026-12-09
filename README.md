@@ -170,10 +170,12 @@ cleaned. This does not change Confetti’s parse-time argument handling.
 ### Parse-time includes and source-aware diagnostics
 
 `include "PATH"` inserts expressions from another Confetti source file during
-parsing and translation, **before evaluation**. Paths must be literal quoted
-strings. Relative paths resolve against the directory containing the source
-with the include directive; for stdin, they resolve against the current working
-directory. Absolute paths work as written.
+parsing and translation, **before evaluation**. The path is a restricted
+parse-time expression resolving to a nonempty string without embedded NUL
+bytes. For example, `include {str "lib/" "setup.confetti"}` computes the
+path during parsing. Relative paths resolve against the directory containing
+the source with the include directive; for stdin, they resolve against the
+current working directory. Absolute paths work as written.
 
 For example, with `lib/setup.confetti`:
 
@@ -268,6 +270,16 @@ sequence without adding a scope. An explicit trailing `do { … }` works as
 in ordinary calls: it emits one scoped sequence expression when selected.
 For example, `when-defined "DEBUG" do {id 1; id 2}` is equivalent to Lispico’s
 `(when-defined "DEBUG" (do 1 2))`. The same applies to `when-not-defined`.
+The flag name is a restricted expression resolving to a nonempty string
+without embedded NUL bytes. For a computed name, place it first in an
+argument block, followed by the body:
+
+```confetti
+when-defined {
+  str "DE" "BUG"
+  println "Debug build"
+}
+```
 
 `define "NAME" [VALUE]` creates or replaces a global compile-time definition.
 `undefine "NAME"` removes a definition; removing an absent name is harmless.
@@ -431,8 +443,9 @@ capacity instruction with value 4096. The CLI interprets `symbols-capacity` and
 
 `macro` follows the same inline declaration syntax as `fn`: bare formal
 parameter names become strings in the Lispico `(args …)` or `(var-args …)`
-declaration. A macro requires a literal name and an argument declaration;
-its body may contain zero or more expressions:
+declaration. A macro requires a name expression resolving to a nonempty
+string without embedded NUL bytes and an argument declaration; its body may
+contain zero or more expressions:
 
 ```confetti
 macro "foo" args a b {
@@ -532,14 +545,28 @@ reserved in call position, so prefer a formal parameter such as `operation`
 when substituting a function or operator name.
 
 The ordinary declaration-block syntax, `macro "identity" {args "x"; id x}`,
-is also supported. Expansion substitutes complete syntax trees, including
-function names; nested expansions preserve the caller’s binding context.
-Generated macros, instructions, conditions and includes are processed at
-parse time, and recursive macro expansions are diagnosed. A grouping block
-requiring exactly one source expression may expand to zero or multiple
-siblings at its parent argument-list position. The parser does not impose a
-second arity restriction after expansion. Macro expansion traces retain call
-and definition locations alongside include traces when source mapping is
+is also supported. Both macro declaration and expansion names can be
+computed using restricted expressions:
+
+```confetti
+macro {
+  str "foo" "-bar"
+  args "a" "b" "c"
+  a + b + c
+}
+
+expand-macro {str "foo" "-bar"; 10; 20; 12}
+```
+
+Only the macro name is evaluated; the parameter declaration remains literal
+syntax and actual arguments remain raw syntax. Expansion substitutes complete
+syntax trees, including function names; nested expansions preserve the caller’s
+binding context. Generated macros, instructions, conditions and includes are
+processed at parse time, and recursive macro expansions are diagnosed. A
+grouping block requiring exactly one source expression may expand to zero or
+multiple siblings at its parent argument-list position. The parser does not
+impose a second arity restriction after expansion. Macro expansion traces retain
+call and definition locations alongside include traces when source mapping is
 enabled.
 
 The extended parser entry points in `src/confetti-translate.h` accept
@@ -815,7 +842,9 @@ descend {env-var-read KEY "/"}
 
 `macro-assert` is a parse-time assertion, not a value-producing function.
 Structural directives (`include`, `instruction`, `macro`, `expand-macro`,
-`when-defined`, and `when-not-defined`) retain their syntax-specific operands.
+`when-defined`, and `when-not-defined`) use restricted evaluation for their
+name, path and value operands. Their argument declarations and bodies retain
+their syntax-specific expansion rules.
 
 The following additional internal functions share their spelling with runtime
 operations. They also evaluate during parsing only in restricted contexts:
