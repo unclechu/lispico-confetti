@@ -1,5 +1,9 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
+include "../const.confetti"
+
 # Maximum number of SGR codes stored in one u32.
 const "tc-max-codes" 4
 
@@ -18,7 +22,7 @@ repeat tc-max-codes {
   }
 }
 freeze "tc-codes-empty"
-if enable-assert do {
+when-defined "ENABLE-ASSERTS" {
   assert { tc-codes-empty == u32-max }
   assert { tc-codes-empty == 4_294_967_295 }
 }
@@ -27,7 +31,7 @@ if enable-assert do {
 # The first code occupies the least significant 8 bits.
 # No storage allocations.
 fn "tc-pack-codes" immutable-var-args do {
-  if enable-assert {
+  when-defined "ENABLE-ASSERTS" {
     assert { argc <= tc-max-codes }
   }
 
@@ -37,20 +41,20 @@ fn "tc-pack-codes" immutable-var-args do {
   # Process the slots from highest to lowest.
   # Each step shifts the accumulated value by one byte (8 bits).
   repeat tc-max-codes do {
-    i = { i - 1 }
+    i -= 1
 
     # Use 255 for slots without an argument.
     local "code" tc-code-unused
 
     # If argument is provided then store to `code`.
     if i < argc do {
-      if enable-assert {
+      when-defined "ENABLE-ASSERTS" {
         assert { type-of { get-arg i } == u32 }
       }
 
-      code = { get-arg i }
+      code = get-arg i
 
-      if enable-assert {
+      when-defined "ENABLE-ASSERTS" {
         assert { code < tc-code-unused }
       }
     }
@@ -71,7 +75,7 @@ freeze "tc-pack-codes"
 # untouched) will be set to `tc-code-unused` (255).
 # No storage allocations.
 fn "tc-unpack-codes" immutable-args packed buffer-name do {
-  if enable-assert do {
+  when-defined "ENABLE-ASSERTS" {
     assert { type-of packed == u32 }
     assert { type-of buffer-name == s }
     assert { arr-type buffer-name == u32 }
@@ -85,20 +89,18 @@ fn "tc-unpack-codes" immutable-args packed buffer-name do {
   repeat tc-max-codes do {
     # Extract the lowest 8 bits.
     # Since 256 = 2^8, modulo 256 isolates one byte.
-    local "code" { mod remaining tc-8bits-total }
+    local "code" { remaining % tc-8bits-total }
 
     # Write into the existing destination array.
     arr-set buffer-name i code
 
     # Count actual codes, excluding unused slots.
-    if code != tc-code-unused {
-      count = { count + 1 }
-    }
+    if code != tc-code-unused { count += 1 }
 
     # Discard the lowest 8 bits before extracting the next byte.
-    remaining = { div remaining tc-8bits-total }
+    remaining = div remaining tc-8bits-total
 
-    i = { i + 1 }
+    i += 1
   }
 
   return count
@@ -107,7 +109,7 @@ fn "tc-unpack-codes" immutable-args packed buffer-name do {
 freeze "tc-unpack-codes"
 
 # Tests for packing/unpacking.
-if enable-assert do {
+when-defined "ENABLE-ASSERTS" do {
   local-arr-new "unpack-buf" u32 tc-max-codes
   gc # Make sure storage allocations is 0
 

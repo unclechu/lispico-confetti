@@ -1,10 +1,12 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
 # Write a decimal number in the range [0, 999] into `buf`.
 # Returns the index immediately after the last written digit.
 # No storage allocations.
 fn "print-num-to-buffer" immutable-args buf buf-index number do {
-  if enable-assert do {
+  when-defined "ENABLE-ASSERTS" {
     assert { type-of buf == s }
     assert { kind-of buf == var-kind }
     assert { type-of buf-index == u32 }
@@ -20,15 +22,15 @@ fn "print-num-to-buffer" immutable-args buf buf-index number do {
   # Only write this digit if it is nonzero.
   if number >= 100 do {
     str-set buf buf-index { 48 + { div number 100 } }
-    buf-index = { buf-index + 1 }
+    buf-index += 1
   }
 
   # Tens: (number / 10) % 10.
   # Write this digit for any number >= 10, including the zero
   # in numbers such as 105.
   if number >= 10 do {
-    str-set buf buf-index { 48 + { mod { div number 10; id 10 } } }
-    buf-index = { buf-index + 1 }
+    str-set buf buf-index { 48 + { mod { div number 10; 10 } } }
+    buf-index += 1
   }
 
   # Ones: number % 10.
@@ -40,7 +42,7 @@ fn "print-num-to-buffer" immutable-args buf buf-index number do {
 freeze "print-num-to-buffer"
 
 # Asserts for the `print-num-to-buffer` behavior.
-if enable-assert do {
+when-defined "ENABLE-ASSERTS" do {
   # Make sure GC returns 0 before the `print-num-to-buffer` call.
   gc
 
@@ -52,7 +54,7 @@ if enable-assert do {
     do {
       $tmp-buf[0] = "A"
       index = { print-num-to-buffer buf-ref 1 2 }
-      $tmp-buf[index] = { str-char "B" }
+      $tmp-buf[index] = descend { str-char "B" }
       str-take tmp-buf { index + 1 } == "A2B"
     }
   }
@@ -61,7 +63,7 @@ if enable-assert do {
     do {
       $tmp-buf[0] = "A"
       index = { print-num-to-buffer buf-ref 1 23 }
-      $tmp-buf[index] = { str-char "B" }
+      $tmp-buf[index] = descend { str-char "B" }
       str-take tmp-buf { index + 1 } == "A23B"
     }
   }
@@ -70,7 +72,7 @@ if enable-assert do {
     do {
       $tmp-buf[0] = "A"
       index = { print-num-to-buffer buf-ref 1 234 }
-      $tmp-buf[index] = { str-char "B" }
+      $tmp-buf[index] = descend { str-char "B" }
       str-take tmp-buf { index + 1 } == "A234B"
     }
   }

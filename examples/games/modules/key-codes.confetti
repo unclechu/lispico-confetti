@@ -1,5 +1,9 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
+include "const.confetti"
+
 const "k-escape" 113
 
 # HJKL key codes

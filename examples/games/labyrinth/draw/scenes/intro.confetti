@@ -1,16 +1,17 @@
 # License SPDX: MIT
 
-fn "ir" immutable-args x { immutable-ref x }
+include "../../../modules/const.confetti"
+include "../../../modules/mk-const-arr.confetti"
 
-arr-new "scene-intro-logo" s 7
-scene-intro-logo[0] = ir "X      XXX  XXXX  X   X XXXX  XXXXX X   X XXXXX X   X"
-scene-intro-logo[1] = ir "X     X   X X   X X   X X   X   X   X   X   X   X   X"
-scene-intro-logo[2] = ir "X     X   X X   X  X X  X   X   X   XX  X   X   X   X"
-scene-intro-logo[3] = ir "X     XXXXX XXXX    X   XXXX    X   X X X   X   XXXXX"
-scene-intro-logo[4] = ir "X     X   X X   X   X   X  X    X   X  XX   X   X   X"
-scene-intro-logo[5] = ir "X     X   X X   X   X   X   X   X   X   X   X   X   X"
-scene-intro-logo[6] = ir "XXXXX X   X XXXX    X   X   X XXXXX X   X   X   X   X"
-freeze "scene-intro-logo"
+expand-macro "mk-const-arr" "scene-intro-logo" s immutable-ref {
+  "X      XXX  XXXX  X   X XXXX  XXXXX X   X XXXXX X   X"
+  "X     X   X X   X X   X X   X   X   X   X   X   X   X"
+  "X     X   X X   X  X X  X   X   X   XX  X   X   X   X"
+  "X     XXXXX XXXX    X   XXXX    X   X X X   X   XXXXX"
+  "X     X   X X   X   X   X  X    X   X  XX   X   X   X"
+  "X     X   X X   X   X   X   X   X   X   X   X   X   X"
+  "XXXXX X   X XXXX    X   X   X XXXXX X   X   X   X   X"
+}
 
 const "scene-intro-logo-w" { str-size scene-intro-logo[0] }
 const "scene-intro-logo-h" { arr-size scene-intro-logo }
@@ -59,7 +60,7 @@ fn "scene-intro" do {
   # preceding slice as already handled.
   local "from-idx" buf-idx
 
-  local "space" { ir " " }
+  local "space" { immutable-ref " " }
   local "space-char" { str-char space }
 
   local "last-col" { terminal-size[0] - 1 }
@@ -75,15 +76,15 @@ fn "scene-intro" do {
   repeat terminal-size[1] do {
     col = 0
 
-    buf-idx = { tty-move-cursor buf-ref buf-idx 0 row }
+    expand-macro "tty-move-cursor" buf-ref buf-idx 0 row
 
     # Iterate over row columns
     repeat terminal-size[0] do {
       # Drawing a frame
       if row == 0 do {
 
-        buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
-        buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+        expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
+        expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
 
         if col == 0 {
           override text-ref tg-dbox-top-left
@@ -96,8 +97,8 @@ fn "scene-intro" do {
       # Drawing a frame
       } else if row == last-row do {
 
-        buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
-        buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+        expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
+        expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
 
         if col == 0 {
           override text-ref tg-dbox-bottom-left
@@ -114,8 +115,8 @@ fn "scene-intro" do {
 
           override text-ref tg-dbox-vertical
 
-          buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
-          buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+          expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
+          expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
 
         } else if {
           id { row >= scene-intro-logo-pos-y }
@@ -127,7 +128,7 @@ fn "scene-intro" do {
           # Logo rendering
 
           local "logo-line" {
-            ir { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
+            immutable-ref { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
           }
 
           local "logo-char" {
@@ -138,20 +139,21 @@ fn "scene-intro" do {
 
             override text-ref space
 
-            buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
-            buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+            expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
+            expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
 
           } else do {
 
             override text-ref tg-medium-shade
 
-            buf-idx = tc-print-color buf-ref buf-idx {
+            local "color" {
               tc-all-non-default-fg[] {
                 prng-below { arr-size tc-all-non-default-fg }
               }
             }
+            expand-macro "tc-print-color" buf-ref buf-idx color
 
-            buf-idx = tc-print-color buf-ref buf-idx tc-bg-white
+            expand-macro "tc-print-color" buf-ref buf-idx tc-bg-white
 
           }
 
@@ -159,8 +161,8 @@ fn "scene-intro" do {
 
           override text-ref space
 
-          buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
-          buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+          expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
+          expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
 
         }
       }
@@ -169,7 +171,7 @@ fn "scene-intro" do {
       str-set buf-ref buf-idx text
       buf-idx = { buf-idx + { str-size text } }
 
-      buf-idx = tc-print-color-reset buf-ref buf-idx
+      expand-macro "tc-print-color-reset" buf-ref buf-idx
 
       col = { col + 1 }
     }
@@ -183,7 +185,7 @@ fn "scene-intro" do {
   }
 
   # Reset color at the end.
-  buf-idx = tc-print-color-reset buf-ref buf-idx
+  expand-macro "tc-print-color-reset" buf-ref buf-idx
 
   # Print what is not rendered yet (if nothing then entire screen at once).
   print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
@@ -201,7 +203,7 @@ fn "scene-intro-update" do {
   local "buf-idx" 0
   local "from-idx" buf-idx
 
-  local "space" { ir " " }
+  local "space" { immutable-ref " " }
   local "space-char" { str-char space }
 
   local "text" space
@@ -216,13 +218,13 @@ fn "scene-intro-update" do {
     col = scene-intro-logo-pos-x
     if col == 0 { col = { col + 1 } }
 
-    buf-idx = { tty-move-cursor buf-ref buf-idx col row }
+    expand-macro "tty-move-cursor" buf-ref buf-idx col row
 
     repeat scene-intro-logo-w do {
       if { col > { terminal-size[0] - 2 } } then { break }
 
       local "logo-line" {
-        ir { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
+        immutable-ref { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
       }
 
       local "logo-char" {
@@ -231,8 +233,8 @@ fn "scene-intro-update" do {
 
       if logo-char == space-char do {
 
-        buf-idx = tc-print-color buf-ref buf-idx tc-bg-black
-        buf-idx = tc-print-color buf-ref buf-idx tc-fg-blue
+        expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
+        expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
 
         str-set buf-ref buf-idx space-char
         buf-idx = { buf-idx + 1 }
@@ -241,13 +243,14 @@ fn "scene-intro-update" do {
 
         override text-ref tg-medium-shade
 
-        buf-idx = tc-print-color buf-ref buf-idx {
+        local "color" {
           tc-all-non-default-fg[] {
             prng-below { arr-size tc-all-non-default-fg }
           }
         }
+        expand-macro "tc-print-color" buf-ref buf-idx color
 
-        buf-idx = tc-print-color buf-ref buf-idx tc-bg-white
+        expand-macro "tc-print-color" buf-ref buf-idx tc-bg-white
 
         str-set buf-ref buf-idx tg-medium-shade
         buf-idx = { buf-idx + { str-size tg-medium-shade } }
@@ -261,7 +264,7 @@ fn "scene-intro-update" do {
   }
 
   # Reset color at the end.
-  buf-idx = tc-print-color-reset buf-ref buf-idx
+  expand-macro "tc-print-color-reset" buf-ref buf-idx
 
   # Print what is not rendered yet (if nothing then entire screen at once).
   print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }

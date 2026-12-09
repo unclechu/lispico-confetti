@@ -1,5 +1,7 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
 fn "const" args name value do {
   var name value
   freeze name

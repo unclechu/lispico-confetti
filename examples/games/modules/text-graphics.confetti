@@ -1,5 +1,9 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
+include "const.confetti"
+
 fn "ir" immutable-args x { immutable-ref x }
 
 # Blocks and shades.

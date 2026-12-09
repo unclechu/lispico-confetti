@@ -1,0 +1,29 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+# Pass `seq` as `value-wrap` for identity wrap.
+macro "mk-const-arr" var-args arr-name arr-type value-wrap seq {
+  macro-assert { type-is arr-name s }
+  macro-assert { type-is arr-type u32 }
+  macro-assert { type-is value-wrap name }
+
+  macro-defer {
+    undefine "mk-const-arr_offset"
+    undefine "mk-const-arr_i"
+  }
+  define "mk-const-arr_offset" 3
+  define "mk-const-arr_i" 0
+
+  arr-new arr-name arr-type { descend { argc - mk-const-arr_offset } }
+
+  macro-repeat { argc - mk-const-arr_offset } seq {
+    arr-set arr-name {
+      descend mk-const-arr_i
+      value-wrap { macro-get-arg { mk-const-arr_offset + mk-const-arr_i } }
+    }
+    define "mk-const-arr_i" { mk-const-arr_i + 1 }
+  }
+
+  freeze arr-name
+}

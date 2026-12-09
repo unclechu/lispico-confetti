@@ -9,10 +9,9 @@ else if action == action-quit-game do {
   local "buf-ref" { var-ref "draw-stdout-buffer" }
   local "buf-idx" 0
 
-  buf-idx = tty-move-cursor buf-ref buf-idx {
-    terminal-size[0] - 1
-    terminal-size[1] - 1
-  }
+  local "x" { terminal-size[0] - 1 }
+  local "y" { terminal-size[1] - 1 }
+  expand-macro "tty-move-cursor" buf-ref buf-idx x y
 
   println { str-slice draw-stdout-buffer 0 buf-idx }
   flush-stdout

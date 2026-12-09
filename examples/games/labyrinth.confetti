@@ -6,7 +6,6 @@
 # set-stdout-buffering 0
 set-stdout-buffering 512_000 # Huge buffer, only manually flushing
 
-include "modules/debug.confetti"
 include "modules/const.confetti"
 include "modules/enum-const.confetti"
 include "modules/key-codes.confetti"
@@ -27,12 +26,12 @@ const "key-timeout" 100
 
 do {
   defer do {
-    tty-show-cursor
+    expand-macro "tty-show-cursor"
     tty-disable
   }
 
   tty-enable
-  tty-hide-cursor
+  expand-macro "tty-hide-cursor"
 
   var "is-running" true
 

@@ -1,8 +1,10 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
 var "auto-increment" 0
 fn "auto-increment-next-value" do {
-  defer { auto-increment = { auto-increment + 1 } }
+  defer { auto-increment += 1 }
   return auto-increment
 }
 

@@ -1,5 +1,10 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
+include "../mk-const-arr.confetti"
+include "../const.confetti"
+
 # Text formatting.
 const "tc-reset" 0
 const "tc-bold" 1
@@ -50,40 +55,40 @@ const "tc-bg-bright-magenta" 105
 const "tc-bg-bright-cyan" 106
 const "tc-bg-bright-white" 107
 
-arr-new "tc-all-non-default-fg" u32 16
-tc-all-non-default-fg[0] = tc-fg-black
-tc-all-non-default-fg[1] = tc-fg-red
-tc-all-non-default-fg[2] = tc-fg-green
-tc-all-non-default-fg[3] = tc-fg-yellow
-tc-all-non-default-fg[4] = tc-fg-blue
-tc-all-non-default-fg[5] = tc-fg-magenta
-tc-all-non-default-fg[6] = tc-fg-cyan
-tc-all-non-default-fg[7] = tc-fg-white
-tc-all-non-default-fg[8] = tc-fg-bright-black
-tc-all-non-default-fg[9] = tc-fg-bright-red
-tc-all-non-default-fg[10] = tc-fg-bright-green
-tc-all-non-default-fg[11] = tc-fg-bright-yellow
-tc-all-non-default-fg[12] = tc-fg-bright-blue
-tc-all-non-default-fg[13] = tc-fg-bright-magenta
-tc-all-non-default-fg[14] = tc-fg-bright-cyan
-tc-all-non-default-fg[15] = tc-fg-bright-white
-freeze "tc-all-non-default-fg"
+expand-macro "mk-const-arr" "tc-all-non-default-fg" u32 seq {
+  id tc-fg-black
+  id tc-fg-red
+  id tc-fg-green
+  id tc-fg-yellow
+  id tc-fg-blue
+  id tc-fg-magenta
+  id tc-fg-cyan
+  id tc-fg-white
+  id tc-fg-bright-black
+  id tc-fg-bright-red
+  id tc-fg-bright-green
+  id tc-fg-bright-yellow
+  id tc-fg-bright-blue
+  id tc-fg-bright-magenta
+  id tc-fg-bright-cyan
+  id tc-fg-bright-white
+}
 
-arr-new "tc-all-non-default-bg" u32 16
-tc-all-non-default-bg[0] = tc-bg-black
-tc-all-non-default-bg[1] = tc-bg-red
-tc-all-non-default-bg[2] = tc-bg-green
-tc-all-non-default-bg[3] = tc-bg-yellow
-tc-all-non-default-bg[4] = tc-bg-blue
-tc-all-non-default-bg[5] = tc-bg-magenta
-tc-all-non-default-bg[6] = tc-bg-cyan
-tc-all-non-default-bg[7] = tc-bg-white
-tc-all-non-default-bg[8] = tc-bg-bright-black
-tc-all-non-default-bg[9] = tc-bg-bright-red
-tc-all-non-default-bg[10] = tc-bg-bright-green
-tc-all-non-default-bg[11] = tc-bg-bright-yellow
-tc-all-non-default-bg[12] = tc-bg-bright-blue
-tc-all-non-default-bg[13] = tc-bg-bright-magenta
-tc-all-non-default-bg[14] = tc-bg-bright-cyan
-tc-all-non-default-bg[15] = tc-bg-bright-white
-freeze "tc-all-non-default-bg"
+expand-macro "mk-const-arr" "tc-all-non-default-bg" u32 seq {
+  id tc-bg-black
+  id tc-bg-red
+  id tc-bg-green
+  id tc-bg-yellow
+  id tc-bg-blue
+  id tc-bg-magenta
+  id tc-bg-cyan
+  id tc-bg-white
+  id tc-bg-bright-black
+  id tc-bg-bright-red
+  id tc-bg-bright-green
+  id tc-bg-bright-yellow
+  id tc-bg-bright-blue
+  id tc-bg-bright-magenta
+  id tc-bg-bright-cyan
+  id tc-bg-bright-white
+}

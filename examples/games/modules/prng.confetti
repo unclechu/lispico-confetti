@@ -6,34 +6,28 @@
 #
 # Formula: X[n+1] = (48271 * X[n]) mod 2147483647
 
-var "prng-park-miller-multiplier" 48_271
-freeze "prng-park-miller-multiplier"
+instruction "include-once"
 
-var "prng-park-miller-modulus" 2_147_483_647
-freeze "prng-park-miller-modulus"
+define "prng-park-miller-multiplier" 48_271
+define "prng-park-miller-modulus" 2_147_483_647
 
-var "prng-park-miller-integer-quotient" {
-  div prng-park-miller-modulus prng-park-miller-multiplier
+define "prng-park-miller-integer-quotient" {
+  prng-park-miller-modulus / prng-park-miller-multiplier
 }
-freeze "prng-park-miller-integer-quotient"
 
-var "prng-park-miller-integer-remainder" {
-  mod prng-park-miller-modulus prng-park-miller-multiplier
+define "prng-park-miller-integer-remainder" {
+  prng-park-miller-modulus % prng-park-miller-multiplier
 }
-freeze "prng-park-miller-integer-remainder"
 
 # Maximum valid `prng-state`.
 # Minimum state is 1, it cannot be 0 because:
 # (0 * prng-park-miller-multiplier) mod prng-park-miller-modulus = 0
 # thus every subsequent generation would also be 0.
-var "prng-park-miller-modulus-1" { prng-park-miller-modulus - 1 }
-freeze "prng-park-miller-modulus-1"
+define "prng-park-miller-modulus-1" { prng-park-miller-modulus - 1 }
 
-if enable-assert do {
-  assert { prng-park-miller-integer-remainder == 3_399 }
-  assert { prng-park-miller-integer-quotient == 44_488 }
-  assert { prng-park-miller-modulus-1 == 2_147_483_646 }
-}
+macro-assert { prng-park-miller-integer-remainder == 3_399 }
+macro-assert { prng-park-miller-integer-quotient == 44_488 }
+macro-assert { prng-park-miller-modulus-1 == 2_147_483_646 }
 
 # PRNG state. Must always be in the range [1, prng-park-miller-modulus-1].
 var "prng-state" 1
@@ -41,7 +35,7 @@ var "prng-state" 1
 # Initialize the PRNG with a reproducible u32 seed.
 fn "prng-seed" args seed do {
   # +1 so that it is never 0 (invalid state).
-  prng-state = { mod seed prng-park-miller-modulus-1 + 1 }
+  prng-state = { id { seed % descend prng-park-miller-modulus-1 } + 1 }
 }
 
 # Generate the next pseudo-random number.
@@ -79,11 +73,11 @@ fn "prng-next" do {
   #   (A * prng-state) mod M = (A * low - high * R) mod M
   #
   # Both products on the right fit into u32, avoiding overflow.
-  local "high" { div prng-state prng-park-miller-integer-quotient }
-  local "low" { mod prng-state prng-park-miller-integer-quotient }
+  local "high" { prng-state / descend prng-park-miller-integer-quotient }
+  local "low" { prng-state % descend prng-park-miller-integer-quotient }
 
-  local "a" { low * prng-park-miller-multiplier }
-  local "b" { high * prng-park-miller-integer-remainder }
+  local "a" { low * descend prng-park-miller-multiplier }
+  local "b" { high * descend prng-park-miller-integer-remainder }
 
   # The difference (a - b) represents the next state modulo M.
   #
@@ -99,7 +93,7 @@ fn "prng-next" do {
   if a > b {
     prng-state = { a - b }
   } else {
-    prng-state = { id { a + prng-park-miller-modulus } - b }
+    prng-state = { id { a + descend prng-park-miller-modulus } - b }
   }
 
   return prng-state
@@ -108,9 +102,9 @@ fn "prng-next" do {
 # Generate a number in the range [0, BOUND).
 # Minimum is 0, maximum is BOUND - 1.
 fn "prng-below" args bound do {
-  if enable-assert do {
+  when-defined "ENABLE-ASSERTS" {
     assert { bound > 0 }
-    assert { bound <= prng-park-miller-modulus-1 }
+    assert { bound <= descend prng-park-miller-modulus-1 }
   }
 
   # Rejection sampling avoids modulo bias.
@@ -140,7 +134,7 @@ fn "prng-below" args bound do {
   # The range [0, cutoff - 1] contains an exact multiple of bound
   # values, so every remainder occurs equally often.
   local "cutoff" {
-    prng-park-miller-modulus-1 - { mod prng-park-miller-modulus-1 bound }
+    descend prng-park-miller-modulus-1 - { descend prng-park-miller-modulus-1 % bound }
   }
 
   # Generate a value in [0, M - 2].
@@ -152,24 +146,24 @@ fn "prng-below" args bound do {
     value = { id { prng-next } - 1 }
   }
 
-  return { mod value bound }
+  return { value % bound }
 }
 
 # Get a random number within inclusive [from, to] range.
 fn "prng-range" args min max do {
-  if enable-assert {
+  when-defined "ENABLE-ASSERTS" {
     assert {
       min <= max
-      id "Range minimum can’t be bigger than maximum"
+      "Range minimum can’t be bigger than maximum"
     }
   }
 
   local "total" { max - min }
 
-  if enable-assert {
+  when-defined "ENABLE-ASSERTS" {
     assert {
-      total < prng-park-miller-modulus-1
-      id "PRNG can provide at most (modulus - 1) distinct values."
+      total < descend prng-park-miller-modulus-1
+      "PRNG can provide at most (modulus - 1) distinct values."
     }
   }
 
@@ -180,19 +174,20 @@ fn "prng-range" args min max do {
 # Each byte contributes its value multiplied by 256^INDEX (2^(8 * INDEX)).
 # So filling 4 of 256 max (8 bits) values into u32 value (32 bits).
 fn "prng-urandom-seed" do {
-  local "bytes-amount" 4
-  local "bytes" { read-file "/dev/urandom" bytes-amount }
+  define "prng-urandom-seed_bytes-amount" 4
 
-  if enable-assert {
-    assert { str-size bytes == bytes-amount }
+  local "bytes" { read-file "/dev/urandom" { descend prng-urandom-seed_bytes-amount } }
+
+  when-defined "ENABLE-ASSERTS" {
+    assert { str-size bytes == descend prng-urandom-seed_bytes-amount }
   }
 
   local "seed" 0
   local "i" 0
 
-  repeat bytes-amount do {
-    seed = { seed + { $bytes[i] * { pow 256 i } } }
-    i = { i + 1 }
+  repeat { descend prng-urandom-seed_bytes-amount } do {
+    seed += { $bytes[i] * { pow 256 i } }
+    i += 1
   }
 
   prng-seed seed

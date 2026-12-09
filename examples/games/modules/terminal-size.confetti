@@ -1,0 +1,11 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "const.confetti"
+
+arr-new "terminal-size" u32 2
+tty-size "terminal-size"
+freeze "terminal-size"
+
+const "terminal-matrix-size" { terminal-size[0] * terminal-size[1] }
