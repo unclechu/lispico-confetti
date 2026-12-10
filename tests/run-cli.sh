@@ -678,6 +678,41 @@ run_case 'explicit Lispico renderer' 0 \
   $'(instruction "symbols-capacity" 0)\n\n(println "never")\n(exit 7)\n' '' \
   --debug-expressions --debug-expressions-renderer=lispico "$TMP_DIR/debug.confetti"
 
+# Macro output crosses both former fixed desktop capacities, despite the
+# small input. Exercise default growth, separate hard limits and fixed mode.
+cat > "$TMP_DIR/storage-growth.confetti" <<'SOURCE'
+macro "outer" args {define "i" 0;
+  macro-repeat 800 seq {do {descend {str "entry-" {show i}}; 20 + 22};
+    define "i" {i + 1}}}
+expand-macro "outer"
+42
+SOURCE
+storage_program="$TMP_DIR/storage-growth.confetti"
+run_case 'default parser storage grows' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
+  -p "$storage_program"
+run_case 'parser storage grows without source mapping' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
+  --no-source-map -p "$storage_program"
+run_case 'custom initial and maximum parser capacities' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
+  --expression-initial-capacity=2 --expression-max-capacity 10000 \
+  --expression-allocation-initial-capacity 1 --expression-allocation-max-capacity=1200 \
+  -p "$storage_program"
+run_case 'expression maximum is a hard limit' 1 '' 'Expression capacity exceeded' \
+  --expression-initial-capacity=2 --expression-max-capacity=4096 "$storage_program"
+run_case 'allocation maximum is a hard limit' 1 '' 'Unable to allocate expression text' \
+  --expression-allocation-initial-capacity=1 --expression-allocation-max-capacity=512 \
+  "$storage_program"
+run_case 'fixed parser storage rejects growth' 1 '' 'Expression capacity exceeded' \
+  --fixed-expression-storage --expression-allocation-initial-capacity=1200 "$storage_program"
+run_case 'fixed allocation storage rejects growth' 1 '' 'Unable to allocate expression text' \
+  --fixed-expression-storage --expression-initial-capacity=10000 "$storage_program"
+run_case 'larger fixed tables fit program' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
+  --fixed-expression-storage --expression-initial-capacity=10000 \
+  --expression-allocation-initial-capacity=1200 --expression-max-capacity=1 \
+  --expression-allocation-max-capacity=1 -p "$storage_program"
+run_case 'invalid storage capacities rejected before parsing' 1 '' \
+  'expression initial capacity exceeds maximum capacity' --expression-max-capacity=1 \
+  "$storage_program"
+
 if (( failed != 0 )); then
   PASS_HL=$O_SECONDARY_COLOR
   FAIL_HL=$O_FAIL_COLOR

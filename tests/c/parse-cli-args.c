@@ -326,7 +326,7 @@ static void test_usage(size_t *passed, size_t *failed) {
 
   print_cli_usage(stream, "custom-lispico");
   rewind(stream);
-  char buffer[4096] = {'\0'};
+  char buffer[8192] = {'\0'};
   size_t length = fread(buffer, 1, sizeof(buffer) - 1u, stream);
   fclose(stream);
 
@@ -338,6 +338,11 @@ static void test_usage(size_t *passed, size_t *failed) {
     strstr(buffer, "--arr-new NAME TYPE") != NULL &&
     strstr(buffer, "--arr-set NAME IDX VAL") != NULL &&
     strstr(buffer, "--freeze NAME") != NULL &&
+    strstr(buffer, "--expression-initial-capacity N") != NULL &&
+    strstr(buffer, "--expression-max-capacity N") != NULL &&
+    strstr(buffer, "--expression-allocation-initial-capacity N") != NULL &&
+    strstr(buffer, "--expression-allocation-max-capacity N") != NULL &&
+    strstr(buffer, "--fixed-expression-storage") != NULL &&
     strstr(buffer, "--no-source-map") != NULL &&
     strstr(buffer, "--source-context-before=N") != NULL &&
     strstr(buffer, "--source-highlight=MODE") != NULL &&
@@ -345,6 +350,151 @@ static void test_usage(size_t *passed, size_t *failed) {
     passed,
     failed
   );
+}
+
+// Capacity options share the same parser in both desktop executables.
+static void test_expression_storage_options(size_t *passed, size_t *failed) {
+  struct {
+    const char *name;
+    char *argv[16];
+    CliParseStatus expected_status;
+    bool fixed;
+    uint32_t initial;
+    uint32_t maximum;
+    uint32_t allocation_initial;
+    uint32_t allocation_maximum;
+  } cases[] = {
+    {
+      .name = "default dynamic expression storage",
+      .argv = {"lispico-confetti"},
+      .expected_status = CLI_PARSE_OK,
+      .initial = EXPR_CAPACITY,
+      .maximum = EXPR_MAX_CAPACITY,
+      .allocation_initial = EXPR_ALLOCATION_CAPACITY,
+      .allocation_maximum = EXPR_ALLOCATION_MAX_CAPACITY,
+    },
+    {
+      .name = "mixed capacity forms and repeated options",
+      .argv = {
+        "lispico-confetti",
+        "--expression-max-capacity=17",
+        "--expression-initial-capacity",
+        "8",
+        "--expression-initial-capacity=3",
+        "--expression-allocation-max-capacity",
+        "13",
+        "--expression-allocation-initial-capacity=2",
+      },
+      .expected_status = CLI_PARSE_OK,
+      .initial = 3,
+      .maximum = 17,
+      .allocation_initial = 2,
+      .allocation_maximum = 13,
+    },
+    {
+      .name = "fixed mode ignores maximum relationships",
+      .argv = {
+        "lispico-confetti",
+        "--expression-max-capacity=1",
+        "--expression-allocation-max-capacity=1",
+        "--fixed-expression-storage",
+      },
+      .expected_status = CLI_PARSE_OK,
+      .fixed = true,
+      .initial = EXPR_CAPACITY,
+      .maximum = 1,
+      .allocation_initial = EXPR_ALLOCATION_CAPACITY,
+      .allocation_maximum = 1,
+    },
+    {
+      .name = "raw arguments do not affect capacity options",
+      .argv = {
+        "lispico-confetti",
+        "--",
+        "--fixed-expression-storage",
+        "--expression-max-capacity=0",
+      },
+      .expected_status = CLI_PARSE_OK,
+      .initial = EXPR_CAPACITY,
+      .maximum = EXPR_MAX_CAPACITY,
+      .allocation_initial = EXPR_ALLOCATION_CAPACITY,
+      .allocation_maximum = EXPR_ALLOCATION_MAX_CAPACITY,
+    },
+    {
+      .name = "expression maximum below initial",
+      .argv = {"lispico-confetti", "--expression-max-capacity=1"},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+    {
+      .name = "allocation maximum below initial",
+      .argv = {"lispico-confetti", "--expression-allocation-max-capacity=1"},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+    {
+      .name = "zero initial capacity",
+      .argv = {"lispico-confetti", "--expression-initial-capacity=0"},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+    {
+      .name = "overflowing maximum",
+      .argv = {"lispico-confetti", "--expression-max-capacity=4294967296"},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+    {
+      .name = "empty allocation capacity",
+      .argv = {"lispico-confetti", "--expression-allocation-initial-capacity="},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+    {
+      .name = "negative allocation maximum",
+      .argv = {"lispico-confetti", "--expression-allocation-max-capacity=-1"},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+    {
+      .name = "missing initial capacity",
+      .argv = {"lispico-confetti", "--expression-initial-capacity"},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+    {
+      .name = "capacity missing before raw arguments separator",
+      .argv = {"lispico-confetti", "--expression-allocation-max-capacity", "--"},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+    {
+      .name = "capacity must be decimal",
+      .argv = {"lispico-confetti", "--expression-initial-capacity=0x100"},
+      .expected_status = CLI_PARSE_ERROR,
+    },
+  };
+
+  for (size_t i = 0; i < (sizeof(cases) / sizeof(cases[0])); ++i) {
+    int argc = 0;
+    while (argc < 16 && cases[i].argv[argc] != NULL) argc++;
+    CliOptions options = {0};
+    char error[ERR_MSG_SIZE] = {'\0'};
+    CliParseStatus status = parse_cli_args(
+      argc,
+      cases[i].argv,
+      &options,
+      error,
+      sizeof(error)
+    );
+    bool ok = status == cases[i].expected_status;
+    if (ok && status == CLI_PARSE_OK) {
+      ok = (
+        options.fixed_expression_storage == cases[i].fixed &&
+        options.expression_initial_capacity == cases[i].initial &&
+        options.expression_max_capacity == cases[i].maximum &&
+        options.expression_allocation_initial_capacity == cases[i].allocation_initial &&
+        options.expression_allocation_max_capacity == cases[i].allocation_maximum &&
+        error[0] == '\0'
+      );
+    } else if (ok) {
+      ok = error[0] != '\0';
+    }
+    check(cases[i].name, ok, passed, failed);
+    clean_cli_args(&options);
+  }
 }
 
 // Exercise the configurable source excerpt size without involving evaluation.
@@ -630,6 +780,7 @@ int main(void) {
   print_test_header("parse_cli_args() API validation and usage");
   test_invalid_api(&passed, &failed);
   test_usage(&passed, &failed);
+  test_expression_storage_options(&passed, &failed);
   test_source_context_before(&passed, &failed);
   test_source_highlighting_options(&passed, &failed);
 

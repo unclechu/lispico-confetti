@@ -297,25 +297,22 @@ int main(int argc, char **argv) {
     }
   }
 
-  // Parser and evaluator tables remain host-provided. The symbol table is
-  // allocated after parsing, using the optional program instruction.
-  static Expression expression_storage[EXPR_CAPACITY] = {0};
-  static ExpressionSourceLocation expression_source_location_storage[EXPR_CAPACITY] = {0};
-  static ExpressionAllocation expression_allocation_storage[EXPR_ALLOCATION_CAPACITY] = {0};
+  // The interpreter owns parser tables in both desktop modes. Fixed mode
+  // sets each maximum to its initial capacity, so no relocation can occur.
+  // Evaluator tables remain host-provided; symbols are attached after parsing.
   static EvalRuntimeAllocation runtime_allocation_storage[EVAL_RUNTIME_ALLOCATION_CAPACITY] = {0};
   static uint32_t deferred_expression_storage[EVAL_DEFER_CAPACITY] = {0};
 
   InterpreterStorage storage = {
-    .expressions = expression_storage,
-    .expression_capacity = EXPR_CAPACITY,
+    .expressions = NULL,
+    .expression_capacity = cli.expression_initial_capacity,
 
-    .expression_source_locations =
-      cli.with_source_map ? expression_source_location_storage : NULL,
+    .expression_source_locations = NULL,
     .expression_source_location_capacity =
-      cli.with_source_map ? EXPR_CAPACITY : 0,
+      cli.with_source_map ? cli.expression_initial_capacity : 0,
 
-    .expression_allocations = expression_allocation_storage,
-    .expression_allocation_capacity = EXPR_ALLOCATION_CAPACITY,
+    .expression_allocations = NULL,
+    .expression_allocation_capacity = cli.expression_allocation_initial_capacity,
 
     .symbols = NULL,
     .symbol_capacity = 0,
@@ -327,9 +324,22 @@ int main(int argc, char **argv) {
     .deferred_expression_capacity = EVAL_DEFER_CAPACITY,
   };
 
+  InterpreterStorageGrowth growth = {
+    .expressions_owned = true,
+    .expression_max_capacity =
+      cli.fixed_expression_storage
+        ? cli.expression_initial_capacity
+        : cli.expression_max_capacity,
+    .expression_allocations_owned = true,
+    .expression_allocation_max_capacity =
+      cli.fixed_expression_storage
+        ? cli.expression_allocation_initial_capacity
+        : cli.expression_allocation_max_capacity,
+  };
+
   Interpreter interpreter = {0};
 
-  if (!configure_interpreter_storage(&interpreter, &storage)) {
+  if (!configure_interpreter_storage_with_growth(&interpreter, &storage, &growth)) {
     fprintf(stderr, "[FAIL] Unable to configure interpreter storage\n");
     clean_cli_args(&cli);
     return 1;
@@ -668,9 +678,8 @@ int main(int argc, char **argv) {
 
   done:
     free_program_metadata(&program_metadata);
-    clean_evaluation(&interpreter);
-    clean_symbols(&interpreter);
-    clean_expressions(&interpreter);
+    // Release parser tables before the external registry and borrowed data.
+    destroy_interpreter_storage(&interpreter);
     free(symbol_storage);
     clean_source_registry(&source_registry);
     free(argv_as_Array.data);
