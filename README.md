@@ -2400,21 +2400,21 @@ within loop bodies according to their normal control-flow semantics.
 See `examples/while.confetti` and `examples/control-value-blocks.confetti`
 for these forms and a loop inside a function.
 
-## Planned dynamically growing parser storage
+## Dynamically growing parser storage design
 
-The following design is agreed but the growing interpreter storage API and
-CLI options are not implemented yet. See the
+The shared Lispico ownership API and initial allocation are implemented
+(Phase 1). Automatic growth and the CLI options remain planned. See the
 [implementation roadmap](#storage-implementation-roadmap).
-The existing host-provided storage API remains unchanged for now.
+The existing host-provided storage API is unchanged.
 
 | Property                        | Host-owned storage  | Interpreter-owned storage  |
 | ---                             | ---                 | ---                        |
 | Initial table pointer           | Host-supplied       | `NULL`                     |
 | Initial capacity                | Host-supplied       | Configurable               |
 | Maximum capacity                | Initial capacity    | Configurable               |
-| Automatic growth                | No                  | Yes                        |
+| Automatic growth                | No                  | Yes (planned)              |
 | Automatic shrinking             | No                  | No                         |
-| Storage relocation              | No                  | Yes                        |
+| Storage relocation              | No                  | Yes (planned)              |
 | Wiping during cleanup           | Yes                 | Yes                        |
 | Freeing table buffers           | Host responsibility | Interpreter responsibility |
 | Capacity retained after cleanup | Yes                 | Yes                        |
@@ -2422,8 +2422,9 @@ The existing host-provided storage API remains unchanged for now.
 Expression storage and optional source locations share an ownership mode and
 capacity; expression allocation storage may independently be fixed or dynamic.
 A borrowed buffer cannot simultaneously be marked interpreter-owned. Macro
-provenance remains lazily allocated and grows with the expression capacity as
-needed. Growth is limited to parsing; evaluation uses stationary tables.
+provenance remains lazily allocated and is planned to grow with the expression
+capacity as needed. Growth will be limited to parsing; evaluation uses
+stationary tables.
 
 Planned desktop defaults:
 
@@ -2453,6 +2454,90 @@ not constitute a general parse-time execution or memory budget. Neither
 symbol-table growth nor runtime allocation table growth is included in this
 initial implementation.
 
+### Interpreter-owned parser storage API
+
+`configure_interpreter_storage_with_growth()` accepts the same initial
+`InterpreterStorage` description and a separate `InterpreterStorageGrowth`
+configuration. Passing `NULL` for the growth configuration is equivalent to
+`configure_interpreter_storage()`.
+
+For example, to request both interpreter-owned parser tables with source
+mapping enabled (runtime and deferred storage remain host-owned):
+
+```c
+Interpreter interpreter = {0};
+EvalRuntimeAllocation runtime[512];
+uint32_t deferred[256];
+
+InterpreterStorage storage = {
+  .expressions = NULL,
+  .expression_capacity = 4096,
+  .expression_source_locations = NULL,
+  .expression_source_location_capacity = 4096,
+  .expression_allocations = NULL,
+  .expression_allocation_capacity = 512,
+
+  .runtime_allocations = runtime,
+  .runtime_allocation_capacity = 512,
+  .deferred_expression_indices = deferred,
+  .deferred_expression_capacity = 256,
+};
+
+InterpreterStorageGrowth growth = {
+  .expressions_owned = true,
+  // 2^20 expressions (256 times the initial capacity of 4096).
+  .expression_max_capacity = 1048576,
+
+  .expression_allocations_owned = true,
+  // 2^17 allocation entries (256 times the initial capacity of 512).
+  .expression_allocation_max_capacity = 131072,
+};
+
+if (!configure_interpreter_storage_with_growth(
+  &interpreter,
+  &storage,
+  &growth
+)) return false;
+
+// Parse, attach symbol storage, and evaluate as appropriate.
+// The host remains responsible for source registries and program metadata.
+destroy_interpreter_storage(&interpreter);
+```
+
+The shared Lispico `InterpreterStorage` and `InterpreterStorageGrowth`
+descriptions are copied; the allocated table pointers are available in
+`interpreter.storage`, not in the original host description. The initial
+capacities must be nonzero and no larger than their corresponding maxima. An
+owned table must have a `NULL` input pointer. A fixed table must have a borrowed
+buffer and a zero maximum in `InterpreterStorageGrowth`; its effective maximum
+is its initial capacity. Both ownership flags can be selected independently.
+
+For interpreter-owned expressions, the source-location pointer must also be
+`NULL`. Set its capacity to the initial expression capacity to enable source
+mapping, or to zero to disable it. With borrowed expressions, the existing
+source-location rules are unchanged. Symbol, runtime allocation and deferred
+expression storage remain host-owned. A symbol table can still be attached
+after parsing.
+
+All requested owned buffers are allocated before committing configuration.
+If configuration fails, temporary allocations are wiped and freed, and the
+interpreter and borrowed buffers remain unchanged. The caller can retry.
+Ordinary cleanup retains the configured backing buffers and capacities.
+
+`destroy_interpreter_storage()` performs evaluation, symbol and expression
+cleanup, releases the interpreter-owned tables, and resets the interpreter
+for fresh configuration. It never frees borrowed table buffers (but wipes
+those buffers during cleanup). Call it only after parsing or evaluation has
+returned and no borrowed values or table pointers are in use. It is safe to
+call on a zero-initialized or already destroyed interpreter, and with `NULL`.
+External source registries, metadata, source buffers and host-owned table
+allocations must still be released by their respective owners.
+
+**Implementation status:** Phase 1 provides initial allocation, ownership,
+capacity validation, the checked doubling calculation and destruction. The
+parser still enforces the initial capacities as hard limits; no table grows
+automatically yet. The growth policy is stored for the following phases.
+
 ### Storage implementation roadmap
 
 The underlying storage API and shared relocation helper belong to Lispico.
@@ -2464,7 +2549,7 @@ translation storage is separate from the final expression tables.
   complete old allocations, including unused capacity. Wipe include buffers,
   registry descriptors and the raw Confetti parser buffers via its allocator
   callback. Verify wiping and allocation failure handling.
-* [ ] Phase 1 — Shared storage API, explicit ownership, initial and maximum
+* [x] Phase 1 — Shared storage API, explicit ownership, initial and maximum
   capacities, ordinary cleanup and final destruction.
 * [ ] Phase 2 — Expression and allocation table growth; audit Confetti and
   shared macro emission for pointers held across possible relocation.

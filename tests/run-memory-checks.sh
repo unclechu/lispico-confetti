@@ -86,6 +86,7 @@ case "$1" in
       tests/c/evaluation-reuse.c
       tests/c/returned-value-lifetime.c
       tests/c/storage-boundaries.c
+      tests/c/storage-ownership.c
       tests/c/memory-wiping.c
     )
 

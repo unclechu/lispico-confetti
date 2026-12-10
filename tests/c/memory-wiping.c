@@ -141,6 +141,96 @@ static void end_tracking(void) {
   tracking = false;
 }
 
+// Exercise every initial table allocation failure before ownership commits.
+// A failed configuration must leave even poisoned borrowed buffers untouched.
+static void check_owned_storage(void) {
+  for (unsigned int mapped = 0; mapped < 2; ++mapped) {
+    size_t table_count = mapped != 0 ? 3 : 2;
+    for (size_t failure = 0; failure <= table_count; ++failure) {
+      Interpreter interpreter = {0};
+      EvalRuntimeAllocation runtime[2];
+      uint32_t deferred[2];
+      memset(runtime, POISON_BYTE, sizeof(runtime));
+      memset(deferred, POISON_BYTE, sizeof(deferred));
+      InterpreterStorage storage = {
+        .expression_capacity = 8,
+        .expression_source_location_capacity = mapped != 0 ? 8 : 0,
+        .expression_allocation_capacity = 4,
+        .runtime_allocations = runtime,
+        .runtime_allocation_capacity = 2,
+        .deferred_expression_indices = deferred,
+        .deferred_expression_capacity = 2,
+      };
+      InterpreterStorageGrowth growth = {
+        .expressions_owned = true,
+        .expression_max_capacity = 32,
+        .expression_allocations_owned = true,
+        .expression_allocation_max_capacity = 16,
+      };
+
+      begin_tracking(failure);
+      bool configured = configure_interpreter_storage_with_growth(
+        &interpreter,
+        &storage,
+        &growth
+      );
+      assert(configured == (failure == 0));
+      assert(allocation_attempts == (failure == 0 ? table_count : failure));
+      if (configured) {
+        assert(live_count() == table_count);
+        find_live(interpreter.storage.expressions, 8 * sizeof(Expression));
+        find_live(interpreter.storage.expression_allocations, 4 * sizeof(ExpressionAllocation));
+        if (mapped != 0)
+          find_live(
+            interpreter.storage.expression_source_locations,
+            8 * sizeof(ExpressionSourceLocation)
+          );
+        else assert(interpreter.storage.expression_source_locations == NULL);
+
+        // Ordinary cleanup retains all descriptor allocations. Poison unused
+        // expression storage again to verify final destruction wipes capacity.
+        clean_expressions(&interpreter);
+        assert(live_count() == table_count);
+        memset(interpreter.storage.expressions, POISON_BYTE, 8 * sizeof(Expression));
+        memset(
+          interpreter.storage.expression_allocations,
+          POISON_BYTE,
+          4 * sizeof(ExpressionAllocation)
+        );
+        if (mapped != 0)
+          memset(
+            interpreter.storage.expression_source_locations,
+            POISON_BYTE,
+            8 * sizeof(ExpressionSourceLocation)
+          );
+        void *payload = allocate_runtime_data(&interpreter, 7);
+        assert(payload != NULL);
+        assert(live_count() == table_count + 1u);
+        destroy_interpreter_storage(&interpreter);
+        assert(!interpreter.configured);
+        destroy_interpreter_storage(&interpreter);
+      }
+      else {
+        assert(!interpreter.configured);
+        assert(interpreter.storage.expressions == NULL);
+        assert(interpreter.storage.expression_allocations == NULL);
+        assert(interpreter.storage.expression_source_locations == NULL);
+        assert(interpreter.storage.runtime_allocations == NULL);
+        for (size_t i = 0; i < sizeof(runtime); ++i)
+          assert(((const unsigned char *)runtime)[i] == POISON_BYTE);
+        for (size_t i = 0; i < sizeof(deferred); ++i)
+          assert(((const unsigned char *)deferred)[i] == POISON_BYTE);
+      }
+      // A failure at the first allocation has nothing to release.
+      if (allocated_count == 0) {
+        assert(failure == 1 && live_count() == 0);
+        tracking = false;
+      }
+      else end_tracking();
+    }
+  }
+}
+
 static void check_wipe_memory(void) {
   unsigned char buffer[4098];
   const size_t sizes[] = {0, 1, 2, 3, 7, 16, 31, 64, 255, 4096};
@@ -603,6 +693,7 @@ int main(void) {
   assert(configure_interpreter_storage(&interpreter, &storage));
   check_wipe_memory();
   check_resize_memory();
+  check_owned_storage();
   check_source_registry_growth();
   check_include_buffers(&interpreter);
   check_runtime_buffers(&interpreter);
