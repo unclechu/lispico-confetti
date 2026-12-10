@@ -713,6 +713,24 @@ run_case 'invalid storage capacities rejected before parsing' 1 '' \
   'expression initial capacity exceeds maximum capacity' --expression-max-capacity=1 \
   "$storage_program"
 
+# A non-power-of-two maximum must be usable in full. An unbounded macro loop
+# that emits expressions must fail at that limit rather than run indefinitely.
+# Test both mapped and unmapped parsing, starting from a single expression slot.
+printf '%s\n' 'macro-repeat 17 {42}' > "$TMP_DIR/storage-exact.confetti"
+printf '%s\n' 'macro-while true {42}' > "$TMP_DIR/storage-runaway.confetti"
+run_case 'parser growth reaches exact maximum' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
+  --expression-initial-capacity=1 --expression-max-capacity=17 \
+  -p "$TMP_DIR/storage-exact.confetti"
+run_case 'parser growth reaches exact maximum without mapping' 0 \
+  $'SYM_VARIABLE(TYPE_U32(42))\n' '' --no-source-map \
+  --expression-initial-capacity=1 --expression-max-capacity=17 \
+  -p "$TMP_DIR/storage-exact.confetti"
+run_case 'expression maximum stops runaway macro expansion' 1 '' 'Expression capacity exceeded' \
+  --expression-initial-capacity=1 --expression-max-capacity=17 "$TMP_DIR/storage-runaway.confetti"
+run_case 'expression maximum stops runaway macro expansion without mapping' 1 '' \
+  'Expression capacity exceeded' --no-source-map \
+  --expression-initial-capacity=1 --expression-max-capacity=17 "$TMP_DIR/storage-runaway.confetti"
+
 if (( failed != 0 )); then
   PASS_HL=$O_SECONDARY_COLOR
   FAIL_HL=$O_FAIL_COLOR

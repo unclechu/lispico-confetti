@@ -2402,10 +2402,10 @@ for these forms and a loop inside a function.
 
 ## Dynamically growing parser storage design
 
-The shared Lispico ownership API and automatic parser table growth are
-implemented (Phases 1–4). Desktop growth is enabled by default.
-See the [implementation roadmap](#storage-implementation-roadmap).
-The existing host-provided storage API is unchanged.
+The desktop interpreter uses the shared Lispico parser storage API with
+automatic growth enabled by default. The existing host-provided fixed-capacity
+storage API is unchanged. Confetti’s intermediate translation storage is
+separate from the final expression tables.
 
 | Property                        | Host-owned storage  | Interpreter-owned storage  |
 | ---                             | ---                 | ---                        |
@@ -2489,9 +2489,10 @@ lispico-confetti --fixed-expression-storage program.confetti
 ```
 
 Finite maximum capacities limit runaway expression-producing macros, but do
-not constitute a general parse-time execution or memory budget. Neither
-symbol-table growth nor runtime allocation table growth is included in this
-initial implementation.
+not constitute a general parse-time execution or memory budget. Parser
+capacities are host-controlled, not source instructions. The growth policy
+is fixed; custom growth policies and general allocator callbacks are not
+supported. Symbol and runtime allocation tables do not grow automatically.
 
 ### Interpreter-owned parser storage API
 
@@ -2572,42 +2573,12 @@ call on a zero-initialized or already destroyed interpreter, and with `NULL`.
 External source registries, metadata, source buffers and host-owned table
 allocations must still be released by their respective owners.
 
-**Implementation status:** Phases 1–4 provide interpreter-owned expression
-and allocation tables that grow on demand up to their configured maxima.
-Optional source locations grow transactionally with expressions; the macro
-provenance table is extended only when needed. Fixed tables retain their
-original hard limits. Desktop hosts enable growth by default, with the
-optional CLI switch for fixed-capacity parser storage.
-
 During parsing, retain expression and allocation indices rather than pointers
 into growable tables. The current pointers and capacities are available in
 `interpreter.storage`; the original host configuration is not updated.
 Relocating the allocation descriptors does not move their payloads. A failed
 parse clears the expression program and its data allocations but may retain
 successfully increased table capacities for reuse.
-
-### Storage implementation roadmap
-
-The underlying storage API and shared relocation helper belong to Lispico.
-Confetti uses the same limits and growth policy; its existing intermediate
-translation storage is separate from the final expression tables.
-
-* [x] Phase 0 — Memory-preserving allocation relocation. Replace production
-  `realloc()` calls; grow related scratch tables transactionally; wipe the
-  complete old allocations, including unused capacity. Wipe include buffers,
-  registry descriptors and the raw Confetti parser buffers via its allocator
-  callback. Verify wiping and allocation failure handling.
-* [x] Phase 1 — Shared storage API, explicit ownership, initial and maximum
-  capacities, ordinary cleanup and final destruction.
-* [x] Phase 2 — Expression and allocation table growth; audit Confetti and
-  shared macro emission for pointers held across possible relocation.
-* [x] Phase 3 — Transactional source-location growth and lazy provenance
-  growth; preserve include and expansion diagnostics. Implemented together
-  with Phase 2 to keep mapped macro expansion safe during relocation.
-* [x] Phase 4 — Desktop default growth, CLI capacity options and fixed-mode
-  fallback; update embedding and CLI documentation.
-* [ ] Phase 5 — Exact boundary, forced relocation, allocation failure,
-  parser reuse, large macro expansion and memory verification tests.
 
 ## Testing
 
@@ -2651,6 +2622,15 @@ Confetti syntax. CI requires the real highlighter
 (`LISPICO_CONFETTI_TEST_REQUIRE_BAT=1`);
 local runs without `bat` still exercise the deterministic fake.
 All are run in CI.
+
+The `tests/c/storage-ownership.c` and `tests/c/parser-storage-growth.c`
+suites exercise fixed and owned tables, capacity boundaries, relocation,
+source mapping, macro provenance and parser reuse. The growth suite compares
+a large expanded program against a fixed-capacity reference, including its
+expressions, allocations, locations and expansion traces. The CLI tests
+also check default growth, custom and fixed capacities, and termination of
+expression-producing macro loops at the configured maximum, with and without
+source mapping.
 
 The `tests/c/memory-wiping.c` suite verifies `wipe_memory()` directly and
 uses GNU-compatible linker wrappers (configured in `memory-wiping.env`)
