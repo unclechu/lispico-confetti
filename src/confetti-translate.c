@@ -71,6 +71,11 @@ static void reset_confetti_syntax(ConfettiSyntax *syntax) {
     wipe_memory(syntax->texts[i].data, syntax->texts[i].size);
     free(syntax->texts[i].data);
   }
+  // These arrays remain allocated for the next source item. Erase the used
+  // entries now, including stale pointers to the text just released.
+  wipe_memory(syntax->texts, syntax->text_count * sizeof(*syntax->texts));
+  wipe_memory(syntax->expressions, syntax->count * sizeof(*syntax->expressions));
+  wipe_memory(syntax->sites, syntax->count * sizeof(*syntax->sites));
   syntax->text_count = 0;
   syntax->count = 0;
   syntax->allocation_failed = false;
@@ -78,8 +83,12 @@ static void reset_confetti_syntax(ConfettiSyntax *syntax) {
 
 static void clean_confetti_syntax(ConfettiSyntax *syntax) {
   reset_confetti_syntax(syntax);
+  // Wipe the complete allocations, including unused capacity.
+  wipe_memory(syntax->texts, syntax->text_capacity * sizeof(*syntax->texts));
   free(syntax->texts);
+  wipe_memory(syntax->expressions, syntax->capacity * sizeof(*syntax->expressions));
   free(syntax->expressions);
+  wipe_memory(syntax->sites, syntax->capacity * sizeof(*syntax->sites));
   free(syntax->sites);
   *syntax = (ConfettiSyntax) {0};
 }
@@ -97,11 +106,32 @@ static bool reserve_confetti_syntax(ConfettiTranslator *translator) {
     capacity > (SIZE_MAX / sizeof(*syntax->sites))
   ) return false;
 
-  Expression *expressions = realloc(syntax->expressions, capacity * sizeof(*expressions));
+  // Both arrays share expression indices and capacity. Allocate both before
+  // replacing either one, so a failed second allocation cannot leave their
+  // pointers and recorded capacity inconsistent.
+  size_t expressions_size = capacity * sizeof(*syntax->expressions);
+  size_t sites_size = capacity * sizeof(*syntax->sites);
+  Expression *expressions = malloc(expressions_size);
   if (expressions == NULL) return false;
+  ConfettiSyntaxSite *sites = malloc(sites_size);
+  if (sites == NULL) {
+    wipe_memory(expressions, expressions_size);
+    free(expressions);
+    return false;
+  }
+
+  // Only live entries need to be copied. Wipe all of the old capacity,
+  // including unused entries, before releasing the two previous allocations.
+  if (syntax->count != 0) {
+    memcpy(expressions, syntax->expressions, syntax->count * sizeof(*expressions));
+    memcpy(sites, syntax->sites, syntax->count * sizeof(*sites));
+  }
+  wipe_memory(syntax->expressions, syntax->capacity * sizeof(*expressions));
+  free(syntax->expressions);
+  wipe_memory(syntax->sites, syntax->capacity * sizeof(*sites));
+  free(syntax->sites);
+
   syntax->expressions = expressions;
-  ConfettiSyntaxSite *sites = realloc(syntax->sites, capacity * sizeof(*sites));
-  if (sites == NULL) return false;
   syntax->sites = sites;
   syntax->capacity = capacity;
   return true;
@@ -371,7 +401,11 @@ static bool store_syntax_text(
       capacity > UINT32_MAX ||
       capacity > (SIZE_MAX / sizeof(*syntax->texts))
     ) goto syntax_fail;
-    ExpressionAllocation *texts = realloc(syntax->texts, capacity * sizeof(*texts));
+    ExpressionAllocation *texts = resize_memory(
+      syntax->texts,
+      syntax->text_capacity * sizeof(*texts),
+      capacity * sizeof(*texts)
+    );
     if (texts == NULL) goto syntax_fail;
     syntax->texts = texts;
     syntax->text_capacity = capacity;
@@ -3600,6 +3634,9 @@ static bool parse_include_file(
   bool retain = translator->interpreter->storage.expression_source_locations != NULL;
   uint32_t source_id = 0;
   if (retain) {
+    // The registry knows only the logical source length. Wipe the terminator
+    // and unused allocation tail before transferring ownership to it.
+    wipe_memory(source + length, (SOURCE_CAPACITY + 1u) - length);
     if (
       parser->includes->registry == NULL ||
       !register_owned_source_file(parser->includes->registry, path, source, length, &source_id)
@@ -3653,7 +3690,7 @@ static bool parse_include_file(
   if (!success) append_confetti_include_trace(translator, site);
 
   if (!retain) {
-    wipe_memory(source, length + 1);
+    wipe_memory(source, SOURCE_CAPACITY + 1u);
     free(source);
     wipe_memory(path, strlen(path) + 1);
     free(path);
@@ -3661,7 +3698,7 @@ static bool parse_include_file(
   return success;
 
   source_fail:
-    wipe_memory(source, length);
+    wipe_memory(source, SOURCE_CAPACITY + 1u);
     free(source);
     goto close_fail;
 
@@ -3670,7 +3707,7 @@ static bool parse_include_file(
     goto fail;
 
   buffer_fail:
-    wipe_memory(source, length + 1);
+    wipe_memory(source, SOURCE_CAPACITY + 1u);
     free(source);
     goto fail;
 
@@ -3682,6 +3719,17 @@ static bool parse_include_file(
     return false;
 }
 
+// Confetti supplies the original allocation size when releasing memory via
+// its allocator callback. Wipe its parser buffers without modifying the
+// dependency or making assumptions about its internal data structures.
+static void* allocate_confetti_memory(void *user_data, void *data, size_t size) {
+  (void)user_data;
+  if (data == NULL) return malloc(size);
+  wipe_memory(data, size);
+  free(data);
+  return NULL;
+}
+
 // Parse one Confetti source and append its translated expressions to the
 // same shared Lispico tables. Only the outer public entry point cleans them.
 static bool translate_confetti_unit(
@@ -3690,7 +3738,8 @@ static bool translate_confetti_unit(
 ) {
   *result = (ConfettiExpressions) { .first = EXPR_NONE, .last = EXPR_NONE };
   conf_error error = {0};
-  conf_unit *unit = conf_parse(translator->source, NULL, &error);
+  const conf_options options = { .allocator = allocate_confetti_memory };
+  conf_unit *unit = conf_parse(translator->source, &options, &error);
   if (unit == NULL) {
     snprintf(
       *translator->error,

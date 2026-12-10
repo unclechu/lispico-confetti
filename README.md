@@ -2400,6 +2400,81 @@ within loop bodies according to their normal control-flow semantics.
 See `examples/while.confetti` and `examples/control-value-blocks.confetti`
 for these forms and a loop inside a function.
 
+## Planned dynamically growing parser storage
+
+The following design is agreed but the growing interpreter storage API and
+CLI options are not implemented yet. See the
+[implementation roadmap](#storage-implementation-roadmap).
+The existing host-provided storage API remains unchanged for now.
+
+| Property                        | Host-owned storage  | Interpreter-owned storage  |
+| ---                             | ---                 | ---                        |
+| Initial table pointer           | Host-supplied       | `NULL`                     |
+| Initial capacity                | Host-supplied       | Configurable               |
+| Maximum capacity                | Initial capacity    | Configurable               |
+| Automatic growth                | No                  | Yes                        |
+| Automatic shrinking             | No                  | No                         |
+| Storage relocation              | No                  | Yes                        |
+| Wiping during cleanup           | Yes                 | Yes                        |
+| Freeing table buffers           | Host responsibility | Interpreter responsibility |
+| Capacity retained after cleanup | Yes                 | Yes                        |
+
+Expression storage and optional source locations share an ownership mode and
+capacity; expression allocation storage may independently be fixed or dynamic.
+A borrowed buffer cannot simultaneously be marked interpreter-owned. Macro
+provenance remains lazily allocated and grows with the expression capacity as
+needed. Growth is limited to parsing; evaluation uses stationary tables.
+
+Planned desktop defaults:
+
+| Resource                    | Initial capacity    | Maximum capacity   |
+| ---                         | ---:                | ---:               |
+| Expressions                 | 4096                | 1048576            |
+| Expression allocations      | 512                 | 131072             |
+| Source locations (optional) | Expression capacity | Expression maximum |
+| Macro provenance (optional) | Lazy                | Expression maximum |
+
+Double capacities when necessary, clamping the last step to the configured
+maximum. Check integer and allocation-size overflow before allocating. Growth
+allocates replacement buffers, copies live contents, wipes the entire previous
+allocations and frees them; related tables must be allocated transactionally.
+Peak memory usage may exceed the final table size during relocation.
+
+Planned desktop options (not currently accepted):
+
+* `--expression-initial-capacity N`
+* `--expression-max-capacity N`
+* `--expression-allocation-initial-capacity N`
+* `--expression-allocation-max-capacity N`
+* `--fixed-expression-storage` — Use initial capacities as hard limits.
+
+Finite maximum capacities limit runaway expression-producing macros, but do
+not constitute a general parse-time execution or memory budget. Neither
+symbol-table growth nor runtime allocation table growth is included in this
+initial implementation.
+
+### Storage implementation roadmap
+
+The underlying storage API and shared relocation helper belong to Lispico.
+Confetti uses the same limits and growth policy; its existing intermediate
+translation storage is separate from the final expression tables.
+
+* [x] Phase 0 — Memory-preserving allocation relocation. Replace production
+  `realloc()` calls; grow related scratch tables transactionally; wipe the
+  complete old allocations, including unused capacity. Wipe include buffers,
+  registry descriptors and the raw Confetti parser buffers via its allocator
+  callback. Verify wiping and allocation failure handling.
+* [ ] Phase 1 — Shared storage API, explicit ownership, initial and maximum
+  capacities, ordinary cleanup and final destruction.
+* [ ] Phase 2 — Expression and allocation table growth; audit Confetti and
+  shared macro emission for pointers held across possible relocation.
+* [ ] Phase 3 — Transactional source-location growth and lazy provenance
+  growth; preserve include and expansion diagnostics.
+* [ ] Phase 4 — Desktop default growth, CLI capacity options and fixed-mode
+  fallback; update embedding and CLI documentation.
+* [ ] Phase 5 — Exact boundary, forced relocation, allocation failure,
+  parser reuse, large macro expansion and memory verification tests.
+
 ## Testing
 
 You can run all the ordinary (non-instrumented) tests:
@@ -2450,11 +2525,13 @@ It checks runtime buffers, expression allocations, metadata, temporary parser
 allocations and recursive local snapshots on success and failure, including
 injected parser allocation failures. The wrappers are test-only, require a
 linker supporting `--wrap`, and do not alter the interpreter’s allocator API.
-Confetti’s raw parser allocations and growable translation descriptor arrays
-are tracked for exact release (including `realloc()` success and failure),
-but are not subject to the wiping requirement. The owned text, runtime,
-metadata, macro and local-snapshot allocations must still be wiped before
-release. The tests inject failure at every allocation request in a representative
+Confetti’s raw parser allocations are wiped through its allocator callback.
+The growable translation descriptor arrays, including unused capacity, are
+also subject to the full-allocation wiping requirement. The paired expression
+and source-site arrays relocate transactionally; tests reject tracked
+`realloc()` calls. The suite also checks the shared `resize_memory()` helper,
+source registry growth and mapped and unmapped include buffers. The tests
+inject failure at every allocation request in a representative
 parse with macros and metadata. This is not a general heap leak check;
 sanitizer and leak-checking builds are separate.
 

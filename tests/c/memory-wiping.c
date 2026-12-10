@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include <stdint.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,8 +11,8 @@
 #include "../../src/confetti-translate.h"
 #include "../../lispico/src/stdlib-gc.h"
 #include "../../lispico/src/storage.h"
+#include "../../lispico/src/source-registry.h"
 #include "../../lispico/src/wipe-memory.h"
-#include "../../confetti/confetti.h"
 
 // The companion .env enables GNU-compatible linker wrappers for this test
 // executable only. No production allocator hooks or post-free reads are used.
@@ -23,52 +24,26 @@ typedef struct {
   uintptr_t address;
   size_t size;
   bool freed;
-  bool requires_wipe;
 } TrackedAllocation;
 
 static TrackedAllocation tracked[MAX_TRACKED_ALLOCATIONS];
 static size_t allocated_count;
 static size_t freed_count;
 static size_t allocation_attempts;
-static size_t successful_reallocations;
 static size_t fail_at;
 static bool tracking;
-static bool inside_confetti;
-
-// The dependency’s default allocator does not promise secure wiping. Track
-// its allocations for exact releases, but distinguish them from Lispico’s
-// text, runtime, metadata and macro allocations. Only the test executable
-// uses these wrappers; neither dependency is modified.
-conf_unit* __real_conf_parse(const char *source, const conf_options *options, conf_error *error);
-void __real_conf_free(conf_unit *unit);
-
-conf_unit* __wrap_conf_parse(const char *source, const conf_options *options, conf_error *error) {
-  assert(!inside_confetti);
-  inside_confetti = true;
-  conf_unit *unit = __real_conf_parse(source, options, error);
-  inside_confetti = false;
-  return unit;
-}
-
-void __wrap_conf_free(conf_unit *unit) {
-  assert(!inside_confetti);
-  inside_confetti = true;
-  __real_conf_free(unit);
-  inside_confetti = false;
-}
 
 void* __real_malloc(size_t size);
 void* __real_calloc(size_t count, size_t size);
 void* __real_realloc(void *data, size_t size);
 void __real_free(void *data);
 
-static void record_allocation(void *data, size_t size, bool requires_wipe) {
+static void record_allocation(void *data, size_t size) {
   if (!tracking || data == NULL) return;
   assert(allocated_count < MAX_TRACKED_ALLOCATIONS);
   tracked[allocated_count++] = (TrackedAllocation) {
     .address = (uintptr_t)data,
     .size = size,
-    .requires_wipe = requires_wipe,
   };
 }
 
@@ -84,7 +59,7 @@ void* __wrap_malloc(size_t size) {
   if (tracking && data != NULL) {
     // Force even unused capacity and padding to start with nonzero bytes.
     memset(data, POISON_BYTE, size);
-    record_allocation(data, size, !inside_confetti);
+    record_allocation(data, size);
   }
   return data;
 }
@@ -94,50 +69,29 @@ void* __wrap_calloc(size_t count, size_t size) {
   void *data = __real_calloc(count, size);
   if (data != NULL && tracking) {
     assert(size == 0 || count <= SIZE_MAX / size);
-    record_allocation(data, count * size, !inside_confetti);
+    record_allocation(data, count * size);
   }
   return data;
 }
 
-// The translator’s growable descriptor arrays use realloc(), and are not
-// documented as wiped on release. Track old and new allocations independently,
-// including failures that leave the original buffer owned by the caller.
-static TrackedAllocation *find_live_address(const void *data) {
-  size_t i = allocated_count;
-  while (i != 0 && tracked[i - 1].address != (uintptr_t)data) --i;
-  assert(i != 0);
-  TrackedAllocation *allocation = &tracked[i - 1];
-  assert(!allocation->freed);
-  return allocation;
-}
-
 void* __wrap_realloc(void *data, size_t size) {
-  if (!tracking) return __real_realloc(data, size);
-  assert(size != 0);
-  if (reject_allocation()) return NULL;
-  TrackedAllocation *old = data == NULL ? NULL : find_live_address(data);
-  // Only the translator’s scratch arrays are expected to use realloc.
-  if (old != NULL) assert(!old->requires_wipe);
-  void *replacement = __real_realloc(data, size);
-  if (replacement == NULL) return NULL;
-  if (old != NULL) {
-    old->freed = true;
-    ++freed_count;
-    ++successful_reallocations;
-  }
-  record_allocation(replacement, size, false);
-  return replacement;
+  // Secure relocation must use explicit allocation, wiping and release.
+  // Refuse to silently lose a tracked allocation if the implementation changes.
+  assert(!tracking);
+  return __real_realloc(data, size);
 }
 
 void __wrap_free(void *data) {
   if (tracking && data != NULL) {
-    TrackedAllocation *allocation = find_live_address(data);
-    size_t i = (size_t)(allocation - tracked) + 1u;
-    // The dependency must not free a Lispico-owned allocation. Its own
-    // allocations and translation scratch arrays have no wiping promise.
-    if (inside_confetti) assert(!allocation->requires_wipe);
+    // Search newest first so reusing a previously freed address is legitimate.
+    // Store addresses as integers so no dangling pointer is inspected later.
+    size_t i = allocated_count;
+    while (i != 0 && tracked[i - 1].address != (uintptr_t)data) --i;
+    assert(i != 0);
+    TrackedAllocation *allocation = &tracked[i - 1];
+    assert(!allocation->freed);
     const unsigned char *bytes = data;
-    for (size_t j = 0; allocation->requires_wipe && j < allocation->size; ++j) {
+    for (size_t j = 0; j < allocation->size; ++j) {
       if (bytes[j] != 0)
         fprintf(
           stderr,
@@ -159,7 +113,6 @@ static void begin_tracking(size_t failing_attempt) {
   allocated_count = 0;
   freed_count = 0;
   allocation_attempts = 0;
-  successful_reallocations = 0;
   fail_at = failing_attempt;
   tracking = true;
 }
@@ -173,7 +126,6 @@ static size_t find_live(const void *data, size_t size) {
   for (size_t i = allocated_count; i != 0; --i) {
     if (!tracked[i - 1].freed && tracked[i - 1].address == (uintptr_t)data) {
       assert(tracked[i - 1].size == size);
-      assert(tracked[i - 1].requires_wipe);
       return i - 1;
     }
   }
@@ -200,6 +152,124 @@ static void check_wipe_memory(void) {
       assert(buffer[j] == (j != 0 && j <= sizes[i] ? 0 : POISON_BYTE));
   }
   wipe_memory(NULL, 0);
+}
+
+// Check relocation with poisoned unused capacity, including the failure path.
+// The wrappers inspect the old allocation before the real free() is called.
+static void check_resize_memory(void) {
+  begin_tracking(0);
+  unsigned char *data = resize_memory(NULL, 0, 17);
+  assert(data != NULL);
+  size_t initial_id = find_live(data, 17);
+  for (size_t i = 0; i < 17; ++i) data[i] = (unsigned char)(i + 1u);
+
+  unsigned char *grown = resize_memory(data, 17, 41);
+  assert(grown != NULL && tracked[initial_id].freed);
+  size_t grown_id = find_live(grown, 41);
+  assert(tracked[grown_id].address != tracked[initial_id].address);
+  for (size_t i = 0; i < 17; ++i) assert(grown[i] == i + 1u);
+
+  // Fail the next allocation. Neither the old bytes nor ownership may change.
+  fail_at = allocation_attempts + 1u;
+  assert(resize_memory(grown, 41, 83) == NULL);
+  assert(!tracked[grown_id].freed);
+  for (size_t i = 0; i < 17; ++i) assert(grown[i] == i + 1u);
+  assert(grown[40] == POISON_BYTE);
+  fail_at = 0;
+
+  // Reject ambiguous zero-size requests without allocating or freeing.
+  size_t attempts = allocation_attempts;
+  assert(resize_memory(grown, 41, 0) == NULL);
+  assert(resize_memory(NULL, 1, 8) == NULL);
+  assert(allocation_attempts == attempts && !tracked[grown_id].freed);
+
+  unsigned char *shrunk = resize_memory(grown, 41, 7);
+  assert(shrunk != NULL && tracked[grown_id].freed);
+  find_live(shrunk, 7);
+  for (size_t i = 0; i < 7; ++i) assert(shrunk[i] == i + 1u);
+  wipe_memory(shrunk, 7);
+  free(shrunk);
+  end_tracking();
+}
+
+// Fill a dynamic source registry, fail the next growth, then retry it.
+// Source IDs and borrowed source buffers must survive descriptor relocation.
+static void check_source_registry_growth(void) {
+  begin_tracking(0);
+  SourceRegistry registry = { .dynamic = true };
+  const char source[] = "source text";
+  uint32_t source_id = UINT32_MAX;
+  assert(register_source_file(&registry, "main", source, sizeof(source) - 1u, &source_id));
+  assert(source_id == 0);
+  uint32_t old_capacity = registry.capacity;
+  while (registry.count < old_capacity) {
+    assert(register_source_file(&registry, "include", source, sizeof(source) - 1u, &source_id));
+  }
+  SourceFile *old_files = registry.files;
+  size_t old_id = find_live(old_files, (size_t)old_capacity * sizeof(*old_files));
+  fail_at = allocation_attempts + 1u;
+  assert(!register_source_file(&registry, "next", source, sizeof(source) - 1u, &source_id));
+  assert(registry.files == old_files && registry.capacity == old_capacity);
+  assert(registry.count == old_capacity && !tracked[old_id].freed);
+  fail_at = 0;
+  assert(register_source_file(&registry, "next", source, sizeof(source) - 1u, &source_id));
+  assert(source_id == old_capacity && registry.capacity > old_capacity);
+  assert(tracked[old_id].freed);
+  for (uint32_t i = 0; i < registry.count; ++i) {
+    const SourceFile *file = get_source_file(&registry, i);
+    assert(file != NULL && file->source == source);
+    assert(file->length == sizeof(source) - 1u);
+  }
+  assert(strcmp(get_source_file(&registry, 0)->path, "main") == 0);
+  clean_source_registry(&registry);
+  assert(registry.files == NULL && registry.capacity == 0);
+  assert(strcmp(source, "source text") == 0);
+  end_tracking();
+}
+
+// Includes reserve a full source buffer even for short input. The wrappers
+// poison that unused capacity, so a wipe of only the visible text would fail.
+static void check_include_buffers(Interpreter *interpreter) {
+  char path[] = "/tmp/lispico-wiping-XXXXXX";
+  int fd = mkstemp(path);
+  assert(fd >= 0);
+  const char included[] = "println \"included\"";
+  assert(write(fd, included, sizeof(included) - 1u) == (ssize_t)(sizeof(included) - 1u));
+  assert(close(fd) == 0);
+
+  char source[128];
+  int length = snprintf(source, sizeof(source), "include \"%s\"", path);
+  assert(length > 0 && (size_t)length < sizeof(source));
+  ExpressionSourceLocation locations[256] = {0};
+  InterpreterStorage storage = interpreter->storage;
+  storage.expression_source_locations = locations;
+  storage.expression_source_location_capacity = 256;
+
+  for (size_t mapped = 0; mapped < 2; ++mapped) {
+    Interpreter mapped_interpreter = {0};
+    if (mapped != 0) assert(configure_interpreter_storage(&mapped_interpreter, &storage));
+    Interpreter *current = mapped != 0 ? &mapped_interpreter : interpreter;
+    SourceRegistry registry = { .dynamic = true };
+    char error[ERR_MSG_SIZE] = {0};
+    begin_tracking(0);
+    if (mapped != 0) {
+      uint32_t source_id = UINT32_MAX;
+      assert(register_source_file(&registry, "/tmp/main", source, (size_t)length, &source_id));
+    }
+    assert(parse_confetti_source_with_includes(
+      current,
+      source,
+      (size_t)length,
+      "/tmp/main",
+      mapped != 0 ? &registry : NULL,
+      &error
+    ));
+    if (mapped != 0) assert(registry.count == 2);
+    clean_expressions(current);
+    clean_source_registry(&registry);
+    end_tracking();
+  }
+  assert(unlink(path) == 0);
 }
 
 static uint32_t collect(Interpreter *interpreter) {
@@ -420,7 +490,6 @@ static size_t check_metadata(Interpreter *interpreter, size_t failing_attempt) {
     }
     assert(metadata_allocations == 15);
     assert(freed_count != 0); // Macro trees, bindings and compile-time flags.
-    assert(successful_reallocations >= 3); // Syntax expressions, sites and texts.
     assert(live_count() == metadata_allocations + interpreter->expression_allocation_count);
     size_t expression_count = interpreter->expression_allocation_count;
     assert(expression_count == 3);
@@ -533,6 +602,9 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
   check_wipe_memory();
+  check_resize_memory();
+  check_source_registry_growth();
+  check_include_buffers(&interpreter);
   check_runtime_buffers(&interpreter);
   check_evaluated_buffers(&interpreter, false);
   check_evaluated_buffers(&interpreter, true);
