@@ -1,7 +1,6 @@
 # Lispico Confetti
 
-An experimental alternative frontend for
-[Lispico](https://github.com/unclechu/lispico),
+An alternative syntax for [Lispico](https://github.com/unclechu/lispico),
 using [Confetti](https://github.com/hgs3/confetti) for parsing. Confetti’s
 native directive and subdirective AST is translated into Lispico expressions and
 evaluated by the original interpreter and standard library.
