@@ -731,6 +731,73 @@ run_case 'expression maximum stops runaway macro expansion without mapping' 1 ''
   'Expression capacity exceeded' --no-source-map \
   --expression-initial-capacity=1 --expression-max-capacity=17 "$TMP_DIR/storage-runaway.confetti"
 
+# Storage usage is opt-in and must never affect program stdout or exit status.
+printf '%s\n' 'println "hello"' > "$TMP_DIR/storage-usage.confetti"
+printf '%s\n' 'instruction "print-storage-usage"' '42' \
+  > "$TMP_DIR/storage-usage-instruction.confetti"
+printf '%s\n' 'instruction "print-storage-usage" 1' '42' > "$TMP_DIR/storage-usage-invalid.confetti"
+printf '%s\n' 'instruction "print-storage-usage"' 'instruction "print-storage-usage"' \
+  > "$TMP_DIR/storage-usage-duplicate.confetti"
+printf '%s\n' 'instruction "print-storage-usage"' 'exit 7' > "$TMP_DIR/storage-usage-exit.confetti"
+printf '%s\n' 'assert false' > "$TMP_DIR/storage-usage-fail.confetti"
+printf '%s\n' 'instruction "print-storage-usage"' > "$TMP_DIR/storage-usage-included.confetti"
+printf '%s\n' 'include "storage-usage-included.confetti"' '42' \
+  > "$TMP_DIR/storage-usage-include.confetti"
+printf '%s\n' 'when-defined "USAGE" {instruction "print-storage-usage"}' '42' \
+  > "$TMP_DIR/storage-usage-conditional.confetti"
+printf '%s\n' 'instruction "symbols-capacity" 1024' '42' > "$TMP_DIR/storage-usage-symbols.confetti"
+
+run_case 'storage usage disabled by default' 0 $'hello\n' '' \
+  "$TMP_DIR/storage-usage.confetti"
+run_case 'storage usage CLI prints to stderr' 0 $'hello\n' 'Total storage:' \
+  --print-storage-usage "$TMP_DIR/storage-usage.confetti"
+run_case 'storage usage instruction' 0 '' 'Total storage:' \
+  "$TMP_DIR/storage-usage-instruction.confetti"
+run_case 'storage usage instruction overridden' 0 '' '' \
+  --no-print-storage-usage "$TMP_DIR/storage-usage-instruction.confetti"
+run_case 'last storage usage option wins (disable)' 0 '' '' \
+  --print-storage-usage --no-print-storage-usage "$TMP_DIR/storage-usage-instruction.confetti"
+run_case 'last storage usage option wins (enable)' 0 '' 'Total storage:' \
+  --no-print-storage-usage --print-storage-usage "$TMP_DIR/stdin.confetti"
+run_case 'storage usage preserves exit status' 7 '' 'Total storage:' \
+  "$TMP_DIR/storage-usage-exit.confetti"
+run_case 'storage usage after evaluation failure' 1 '' 'Total storage:' \
+  --print-storage-usage "$TMP_DIR/storage-usage-fail.confetti"
+run_case 'storage usage instruction from include' 0 '' \
+  'Included source buffers and paths: 1 entries; allocated ' \
+  "$TMP_DIR/storage-usage-include.confetti"
+run_case 'excluded storage usage instruction' 0 '' '' \
+  "$TMP_DIR/storage-usage-conditional.confetti"
+run_case 'selected storage usage instruction' 0 '' 'Total storage:' \
+  -DUSAGE "$TMP_DIR/storage-usage-conditional.confetti"
+run_case 'reject storage usage instruction argument' 1 '' 'expected no arguments' \
+  "$TMP_DIR/storage-usage-invalid.confetti"
+run_case 'reject duplicate storage usage instructions' 1 '' 'declared more than once' \
+  "$TMP_DIR/storage-usage-duplicate.confetti"
+run_case 'storage usage without mapping' 0 '' 'Expression source locations: 0 / 0 entries' \
+  --no-source-map --print-storage-usage "$TMP_DIR/stdin.confetti"
+run_case 'storage usage reports grown capacity' 0 '' 'Expressions: 17 / 17 entries' \
+  --print-storage-usage --expression-initial-capacity=1 --expression-max-capacity=17 \
+  "$TMP_DIR/storage-exact.confetti"
+run_case 'storage usage reports symbol table' 0 '' ' / 1024 entries; used ' \
+  --print-storage-usage "$TMP_DIR/storage-usage-symbols.confetti"
+run_case 'storage usage during expression rendering' 0 \
+  $'instruction "print-storage-usage"\n\n42\n' \
+  'Total storage:' --debug-expressions "$TMP_DIR/storage-usage-instruction.confetti"
+# Rendering must not report evaluator tables, even though the host reserves
+# some of their backing buffers statically.
+if grep -Eq '^(Runtime storage:|  Symbols:|  Runtime allocation table:|  Runtime data:)' \
+  "$TMP_DIR/actual.stderr"; then
+  >&2 printf '%s[FAIL]%s expression rendering reported runtime storage\n' \
+    "$E_FAIL_COLOR" "$E_RESET_COLOR"
+  (( failed += 1 ))
+fi
+run_case 'storage usage CLI during expression rendering' 0 $'123\n' 'Parser total:' \
+  --debug-expressions --print-storage-usage "$TMP_DIR/stdin.confetti"
+run_case 'storage usage suppressed during expression rendering' 0 \
+  $'instruction "print-storage-usage"\n\n42\n' '' \
+  --debug-expressions --no-print-storage-usage "$TMP_DIR/storage-usage-instruction.confetti"
+
 if (( failed != 0 )); then
   PASS_HL=$O_SECONDARY_COLOR
   FAIL_HL=$O_FAIL_COLOR

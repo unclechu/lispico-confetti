@@ -8,6 +8,7 @@
 #include "lispico/src/expression-render.h"
 #include "lispico/src/read-file.h"
 #include "lispico/src/storage.h"
+#include "lispico/src/storage-usage.h"
 #include "lispico/src/stdlib-print.h"
 #include "lispico/src/stdlib-bitwise-extras.h"
 #include "lispico/src/stdlib-sleep.h"
@@ -156,25 +157,26 @@ static bool resolve_symbol_capacity(
   return true;
 }
 
-// The desktop host treats this instruction as a zero-argument toggle.
+// The desktop host treats these instructions as zero-argument toggles.
 // As with symbol capacity, duplicate declarations are rejected rather than
 // silently picking one from an include or a selected compile-time branch.
-static bool resolve_print_result(
+static bool resolve_toggle_instruction(
   const ProgramMetadata *metadata,
-  bool *print_result,
+  const char *name,
+  bool *enabled,
   const ProgramInstruction **invalid_instruction,
   const char **reason
 ) {
-  *print_result = false;
+  *enabled = false;
   *invalid_instruction = NULL;
   *reason = NULL;
 
   const ProgramInstruction *instruction = metadata->instructions;
   while (instruction != NULL) {
-    if (strcmp(instruction->name, "print-result") == 0) {
+    if (strcmp(instruction->name, name) == 0) {
       *invalid_instruction = instruction;
 
-      if (*print_result) {
+      if (*enabled) {
         *reason = "instruction is declared more than once";
         return false;
       }
@@ -183,7 +185,7 @@ static bool resolve_print_result(
         return false;
       }
 
-      *print_result = true;
+      *enabled = true;
     }
     instruction = instruction->next;
   }
@@ -349,6 +351,11 @@ int main(int argc, char **argv) {
   SourceRegistry source_registry = { .dynamic = true };
   ProgramMetadata program_metadata = {0};
   Symbol *symbol_storage = NULL;
+  // Report only after parsing and rendering or evaluation have been attempted.
+  bool report_usage = false;
+  bool print_storage_usage = false;
+  static char source[SOURCE_CAPACITY];
+  size_t source_size = 0;
 
   Array argv_as_Array = {
     .element_type = TYPE_STRING,
@@ -401,9 +408,6 @@ int main(int argc, char **argv) {
     .args = args_as_Array,
     .cli = &cli,
   };
-
-  static char source[SOURCE_CAPACITY];
-  size_t source_size = 0;
 
   if (!read_file_contents(cli.source_file, &source, &source_size)) {
     exit_code = 1;
@@ -483,7 +487,35 @@ int main(int argc, char **argv) {
     goto done;
   }
 
-  // Render before interpreting host instructions or allocating runtime symbols.
+  // Storage reporting applies to rendering too, unlike other host instructions.
+  bool source_print_storage_usage = false;
+  const ProgramInstruction *invalid_usage_instruction = NULL;
+  const char *usage_error = NULL;
+  if (!resolve_toggle_instruction(
+    &program_metadata,
+    "print-storage-usage",
+    &source_print_storage_usage,
+    &invalid_usage_instruction,
+    &usage_error
+  )) {
+    print_program_instruction_failure(
+      "print-storage-usage",
+      usage_error,
+      invalid_usage_instruction,
+      &source_registry,
+      &cli,
+      source_highlight,
+      source_highlight_sh
+    );
+    exit_code = 1;
+    goto done;
+  }
+  print_storage_usage =
+    cli.print_storage_usage_explicit
+      ? cli.print_storage_usage
+      : source_print_storage_usage;
+
+  // Render before interpreting evaluation instructions or allocating runtime symbols.
   if (cli.debug_expressions) {
     ExpressionRenderer renderer = EXPRESSION_RENDER_CONFETTI;
     if (cli.debug_expressions_renderer != NULL) {
@@ -492,6 +524,7 @@ int main(int argc, char **argv) {
           ? EXPRESSION_RENDER_LISPICO
           : EXPRESSION_RENDER_CONFETTI;
     }
+    report_usage = print_storage_usage;
     if (!render_expressions(&interpreter, &program_metadata, renderer, stdout, &parse_error)) {
       fprintf(stderr, "[FAIL] Expression rendering failed: %s\n", parse_error);
       exit_code = 1;
@@ -526,8 +559,9 @@ int main(int argc, char **argv) {
   bool source_print_result = false;
   const ProgramInstruction *invalid_print_instruction = NULL;
   const char *print_error = NULL;
-  if (!resolve_print_result(
+  if (!resolve_toggle_instruction(
     &program_metadata,
+    "print-result",
     &source_print_result,
     &invalid_print_instruction,
     &print_error
@@ -573,6 +607,7 @@ int main(int argc, char **argv) {
   }
 
   EvalOutcome eval_outcome = evaluate(&interpreter, eval_settings_cb, (void*) &state);
+  report_usage = print_storage_usage;
 
   switch (eval_outcome.kind) {
     case EVAL_OK:
@@ -677,6 +712,18 @@ int main(int argc, char **argv) {
     goto done;
 
   done:
+    // Capture the final retained storage before any cleanup resets the counters.
+    if (report_usage) {
+      print_interpreter_storage_usage(
+        stderr,
+        &interpreter,
+        &source_registry,
+        &program_metadata,
+        source_size,
+        sizeof(source),
+        !cli.debug_expressions
+      );
+    }
     free_program_metadata(&program_metadata);
     // Release parser tables before the external registry and borrowed data.
     destroy_interpreter_storage(&interpreter);

@@ -3629,12 +3629,19 @@ static bool parse_include_file(
   bool retain = translator->interpreter->storage.expression_source_locations != NULL;
   uint32_t source_id = 0;
   if (retain) {
-    // The registry knows only the logical source length. Wipe the terminator
-    // and unused allocation tail before transferring ownership to it.
+    // Initialize the unused tail before transferring ownership. The registry
+    // records the entire allocation size for final wiping and storage reporting.
     wipe_memory(source + length, (SOURCE_CAPACITY + 1u) - length);
     if (
       parser->includes->registry == NULL ||
-      !register_owned_source_file(parser->includes->registry, path, source, length, &source_id)
+      !register_owned_source_file_sized(
+        parser->includes->registry,
+        path,
+        source,
+        length,
+        SOURCE_CAPACITY + 1u, // +1 for the terminating NUL.
+        &source_id
+      )
     ) {
       snprintf(message, sizeof(message), "Unable to register include source “%s”", path);
       goto buffer_fail;

@@ -69,6 +69,46 @@ See for details: https://github.com/unclechu/lispico#command-line-interface
 lispico-confetti --help
 ```
 
+### Storage usage reporting
+
+Use `--print-storage-usage` or the zero-argument host instruction below to
+report the interpreter’s retained storage to stderr:
+
+```confetti
+instruction "print-storage-usage"
+var "message" {str "hello" " world"}
+println message
+```
+
+```sh
+lispico-confetti --print-storage-usage program.confetti
+lispico-confetti --debug-expressions --print-storage-usage program.confetti \
+  > expanded.confetti
+```
+
+Reporting is disabled by default. `--no-print-storage-usage` overrides the
+instruction; the last explicit CLI option wins. The report is printed after
+evaluation, including explicit exits and reported evaluation failures, and
+before cleanup. In `--debug-expressions` mode only parser storage is reported,
+so the expanded program on stdout is unaffected. Invalid or duplicate
+storage usage instructions are rejected, including during rendering.
+
+The shared report includes occupied entries, allocated capacities and byte
+sizes for expression, source-location, source-file, macro provenance, symbol,
+runtime allocation tracking and other evaluator tables. It also includes the
+main source buffer, full retained include buffers and paths, macro trace
+records, program instruction metadata, and the actual expression and runtime
+backing allocations. References to the same storage are not counted again.
+The totals use bytes, KiB or MiB with exact byte counts for larger amounts.
+This is a retained-storage snapshot, not a peak-memory or process-memory
+measurement. Temporary translation and parser allocations already released,
+allocator overhead and borrowed CLI data are excluded. See
+[Lispico’s storage usage reporting documentation][storage-usage-reporting]
+for the complete accounting rules.
+
+[storage-usage-reporting]:
+  https://github.com/unclechu/lispico#storage-usage-reporting
+
 ### Debugging expanded expressions
 
 ```sh
@@ -81,7 +121,9 @@ lispico-confetti --debug-expressions \
 
 Debug mode parses the complete program and writes the expanded expression
 tree and all collected instructions to stdout, without runtime evaluation
-or host instruction validation. The default renderer is `lispico-confetti`;
+or evaluation-specific host instruction validation. The storage usage
+instruction is still recognized and validated. The default renderer is
+`lispico-confetti`;
 `lispico` renders the same expression table in Lispico syntax. Either renderer
 option spelling is supported, and selecting a renderer requires debug mode.
 
@@ -437,9 +479,9 @@ collected for the host, including custom instruction names. The name must
 resolve to a nonempty string without embedded NUL bytes. Arguments must resolve
 to `u32`, `i32`, `f32`, or string values; `name` values are rejected. For
 example, `instruction {str "symbols-" "capacity"; 1024 * 4}` registers a
-capacity instruction with value 4096. The CLI interprets `symbols-capacity` and
-`print-result` (explicit CLI options take precedence); the parser handles
-`include-once`.
+capacity instruction with value 4096. The CLI interprets `symbols-capacity`,
+`print-result`, and `print-storage-usage` (explicit CLI options take
+precedence); the parser handles `include-once`.
 
 `macro` follows the same inline declaration syntax as `fn`: bare formal
 parameter names become strings in the Lispico `(args …)` or `(var-args …)`
@@ -2631,6 +2673,12 @@ expressions, allocations, locations and expansion traces. The CLI tests
 also check default growth, custom and fixed capacities, and termination of
 expression-producing macro loops at the configured maximum, with and without
 source mapping.
+
+The `tests/c/storage-usage.c` suite checks exact storage accounting, shared
+literal and array references, source buffer capacities, macro provenance,
+metadata, runtime allocations, binary units and rendering-only reports.
+The CLI suite also verifies instruction handling, option precedence, output
+streams, reporting after evaluation failure, and grown capacities.
 
 The `tests/c/memory-wiping.c` suite verifies `wipe_memory()` directly and
 uses GNU-compatible linker wrappers (configured in `memory-wiping.env`)
