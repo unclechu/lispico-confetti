@@ -1,0 +1,19 @@
+# Construct strings from numeric bytes, including an empty string.
+assert {id {str-from-chars} == ""}
+assert {str-from-chars 65 == "A"}
+assert {str-from-chars 65 66 67 == "ABC"}
+assert {str-from-chars 72 105 10 == "Hi\\n"}
+assert {str-from-chars 65 0 66 == "A\\0B"}
+assert {str-from-chars 195 164 == "ä"}
+assert {str-char {str-from-chars 255} == 255}
+assert {str-size {str-from-chars 0} == 1}
+assert {str-len {str-from-chars 0} == 0}
+assert {str-from-chars {str-char "x"; 64 + 1} == "xA"}
+
+# Each invocation returns independent, writable storage.
+var "buffer" {str-from-chars 65}
+var "other" {str-from-chars 65}
+assert {not {is-immutable-ref buffer}}
+str-set "buffer" 0 66
+assert {buffer == "B"}
+assert {other == "A"}

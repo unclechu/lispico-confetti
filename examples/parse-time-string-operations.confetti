@@ -1,0 +1,39 @@
+# Construct and slice strings before emitting runtime expressions.
+define "TEXT" {str-from-chars 65 0 66 255}
+define "MIDDLE" {str-slice TEXT 1 2}
+define "PREFIX" {str-take TEXT 2}
+define "TAIL" {str-drop TEXT 3}
+define "TEXT" "replaced"
+macro-assert {MIDDLE == "\\0B"}
+macro-assert {PREFIX == "A\\0"}
+macro-assert {str-char TAIL == 255}
+macro-assert {id {str-from-chars} == ""}
+macro-assert {str-from-chars 195 164 == "ä"}
+macro-assert {str-from-chars {str-char "x"; 64 + 1} == "xA"}
+macro-assert {str-size {str-from-chars 0} == 1}
+macro-assert {str-len {str-from-chars 0} == 0}
+macro-assert {str-slice {str "ab" "cd"; id 1; id 2} == "bc"}
+macro-assert {str-take {str-drop "abcd" 1; id 2} == "bc"}
+macro-assert {str-slice "abc" 3 0 == ""}
+macro-assert {str-take "abc" 0 == ""}
+macro-assert {str-drop "abc" 3 == ""}
+macro-assert {str-slice "" 0 0 == ""}
+macro-assert {str-take "abc" 3 == "abc"}
+macro-assert {str-drop "abc" 0 == "abc"}
+macro-assert {str-char {str-take "ä" 1} == 195}
+macro-assert {str-char {str-drop "ä" 1} == 164}
+macro "take-text" args text n {descend {str-take text n}}
+assert {expand-macro "take-text" "abcd" 2 == "ab"}
+assert {descend MIDDLE == "\\0B"}
+assert {str-char {descend TAIL} == 255}
+assert {descend {str-from-chars 65 0 66} == "A\\0B"}
+assert {descend {str-from-chars} == ""}
+macro-assert {or {id true; str-from-chars 256}}
+
+# Restricted expressions are not limited by the runtime argument capacity.
+macro-assert {str-size {str-from-chars {
+  0; 1; 2; 3; 4; 5; 6; 7; 8; 9
+  10; 11; 12; 13; 14; 15; 16; 17; 18; 19
+  20; 21; 22; 23; 24; 25; 26; 27; 28; 29
+  30; 31; 32; 33; 34; 35; 36; 37; 38; 39
+}} == 40}

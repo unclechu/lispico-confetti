@@ -795,23 +795,27 @@ The Lispico parser evaluates **only known parse-time operations**.
 Internal parse-time functions resolve their operands during parsing and return
 values only in restricted expressions. Use `descend` in ordinary source.
 
-| Internal parse-time function | Meaning                                |
-| ---                          | ---                                    |
-| `get KEY`                    | Look up a name or string key.          |
-| `is-defined KEY`             | Test presence of a name or string key. |
-| `not-defined KEY`            | Test absence of a name or string key.  |
-| `type TYPE VALUE`            | Convert a literal to a resolved type.  |
-| `bit-cast TYPE VALUE`        | Reinterpret all 32 numeric bits.       |
-| `type-is VALUE TYPE`         | Test a literal or expression kind.     |
-| `type-is-not VALUE TYPE`     | Complement the type test.              |
-| `stringify ARG`              | Convert literal syntax to a string.    |
-| `show ARG`                   | Render a literal with its type.        |
-| `str STRING-EXPR…`           | Concatenate string expressions.        |
-| `str-len STRING`             | Byte count before the first NUL.       |
-| `str-size STRING`            | Full byte count, including NULs.       |
-| `str-char STRING [INDEX]`    | Read a byte as a `u32`.                |
-| `env-var-has KEY`            | Test environment variable presence.    |
-| `env-var-read KEY [DEFAULT]` | Read an environment string.            |
+| Internal parse-time function   | Meaning                                |
+| ---                            | ---                                    |
+| `get KEY`                      | Look up a name or string key.          |
+| `is-defined KEY`               | Test presence of a name or string key. |
+| `not-defined KEY`              | Test absence of a name or string key.  |
+| `type TYPE VALUE`              | Convert a literal to a resolved type.  |
+| `bit-cast TYPE VALUE`          | Reinterpret all 32 numeric bits.       |
+| `type-is VALUE TYPE`           | Test a literal or expression kind.     |
+| `type-is-not VALUE TYPE`       | Complement the type test.              |
+| `stringify ARG`                | Convert literal syntax to a string.    |
+| `show ARG`                     | Render a literal with its type.        |
+| `str STRING-EXPR…`             | Concatenate string expressions.        |
+| `str-len STRING`               | Byte count before the first NUL.       |
+| `str-size STRING`              | Full byte count, including NULs.       |
+| `str-char STRING [INDEX]`      | Read a byte as a `u32`.                |
+| `str-from-chars BYTE…`         | Construct a string from u32 bytes.     |
+| `str-slice STRING FROM LENGTH` | Select an exact byte range.            |
+| `str-take STRING N`            | Select the first N bytes.              |
+| `str-drop STRING N`            | Skip the first N bytes.                |
+| `env-var-has KEY`              | Test environment variable presence.    |
+| `env-var-read KEY [DEFAULT]`   | Read an environment string.            |
 
 The three string queries share their runtime counterparts’ implementations
 and return `u32` values. `str-len` counts bytes before the
@@ -822,6 +826,31 @@ zero-based `u32` index, including NUL bytes and bytes after them. As with
 case it defaults to zero. An out-of-bounds index fails parsing. These are
 byte operations, not Unicode code-point operations. All operands are
 resolved dynamically.
+
+`str-from-chars` accepts zero or more `u32` byte values in the inclusive
+range `0`–`255`. It constructs a string containing those bytes in order,
+including embedded NULs and bytes that are not valid standalone UTF-8.
+With no arguments it produces an empty string. Invalid types and values
+outside the byte range fail parsing; there is no implicit conversion or
+truncation. At runtime the same function allocates a new mutable string.
+The usual runtime argument-count limit applies there; at parse-time the
+number of bytes is bounded by the parser’s string and storage limits.
+
+`str-slice` selects `LENGTH` bytes starting at the zero-based index `FROM`;
+`str-take` selects the first `N` bytes and `str-drop` skips the first `N`
+bytes. All indexes and counts must be `u32`. Out-of-bounds ranges fail
+parsing rather than being clamped. Empty ranges are valid, including at the
+end of a string. Embedded NULs count as ordinary bytes. These functions
+share the runtime range validation, but parse-time results are independent
+literal strings, not borrowed runtime views. None of these operations
+modifies its operands.
+
+```confetti
+define "LOWER" {str-char "a"}
+define "UPPER" {LOWER - 32}
+define "LETTER" {str-from-chars UPPER}
+println {descend LETTER} # A
+```
 
 Both environment functions resolve their operands during parsing and return
 a value. The key must be a nonempty string without `=` or embedded

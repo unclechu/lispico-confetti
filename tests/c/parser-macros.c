@@ -166,6 +166,128 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Restricted string operations must reject invalid bytes, types, arity
+  // and ranges. The failure helper also checks parser cleanup and reuse.
+  static const struct {
+    const char *source;
+    const char *diagnostic;
+  } string_failures[] = {
+    {
+      "descend {str-from-chars 65 256}",
+      "out of range",
+    },
+    {
+      "descend {str-from-chars 4294967295}",
+      "out of range",
+    },
+    {
+      "descend {str-from-chars 65 -1}",
+      "u32 bytes",
+    },
+    {
+      "descend {str-from-chars 65 1.0}",
+      "u32 bytes",
+    },
+    {
+      "descend {str-from-chars {id 65; str \"x\" \"y\"}}",
+      "u32 bytes",
+    },
+    {
+      "descend {str-from-chars {id 65; println \"no\"}}",
+      "parse-time",
+    },
+    {
+      "descend {str-slice \"abc\" 3 1}",
+      "out of bounds",
+    },
+    {
+      "descend {str-slice \"abc\" 4 0}",
+      "out of bounds",
+    },
+    {
+      "descend {str-slice \"abc\" 4294967295 4294967295}",
+      "out of bounds",
+    },
+    {
+      "descend {str-slice \"abc\" 1 4294967295}",
+      "out of bounds",
+    },
+    {
+      "descend {str-slice \"abc\" -1 0}",
+      "u32 starting index",
+    },
+    {
+      "descend {str-slice \"abc\" 0 1.0}",
+      "u32 length",
+    },
+    {
+      "descend {str-slice 123 0 1}",
+      "expects a string",
+    },
+    {
+      "descend {str-slice \"abc\" 1}",
+      "expects exactly 3",
+    },
+    {
+      "descend {str-slice \"abc\" 1 1 1}",
+      "expects exactly 3",
+    },
+    {
+      "descend {str-take \"abc\" 4}",
+      "out of bounds",
+    },
+    {
+      "descend {str-take \"abc\" -1}",
+      "u32 byte count",
+    },
+    {
+      "descend {str-take 123 1}",
+      "expects a string",
+    },
+    {
+      "descend {str-take \"abc\"}",
+      "expects exactly 2",
+    },
+    {
+      "descend {str-take \"abc\" 1 2}",
+      "expects exactly 2",
+    },
+    {
+      "descend {str-drop \"abc\" 4}",
+      "out of bounds",
+    },
+    {
+      "descend {str-drop \"abc\" 1.0}",
+      "u32 byte count",
+    },
+    {
+      "descend {str-drop 123 0}",
+      "expects a string",
+    },
+    {
+      "descend {str-drop \"abc\"}",
+      "expects exactly 2",
+    },
+    {
+      "descend {str-drop \"abc\" 1 2}",
+      "expects exactly 2",
+    },
+    {
+      "descend {str-slice {str \"a\" \"b\"; id 1; id 2}}",
+      "out of bounds",
+    },
+  };
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    for (size_t i = 0; i < (sizeof(string_failures) / sizeof(string_failures[0])); ++i) {
+      check_parse_failure(
+        &interpreter,
+        string_failures[i].source,
+        string_failures[i].diagnostic,
+        mapped
+      );
+    }
+  }
+
   // Block-supplied names and forwarded actual arguments use the same restricted
   // evaluator as direct calls. The excluded body is not evaluated.
   for (int mapped = 0; mapped <= 1; ++mapped) {
