@@ -97,3 +97,35 @@ str-set "last-char-replacement" {
   str-char "!"
 }
 assert { last-char-replacement == "Hell!" }
+
+# Mix strings and bytes while preserving untouched parts of the buffer
+var "mixed" ".....00000000...whatever"
+str-set "mixed" 5 "foo" 45 65 "bar"
+assert { mixed == ".....foo-Abar...whatever" }
+str-set "mixed" 5 45 "foo" "bar" 65
+assert { mixed == ".....-foobarA...whatever" }
+
+# No fragments is a no-op in the indexed form, including at the end of the buffer
+assert { str-set "mixed" 5 == mixed }
+assert { str-set "mixed" { str-size mixed } == mixed }
+assert { mixed == ".....-foobarA...whatever" }
+
+# Explicit empty strings zero-fill the full replacement buffer
+var "full" "123456"
+str-set "full" "A\\0" "" "B"
+assert { full == "A\\0B\\0\\0\\0" }
+str-set "full" 2 255 "" 0
+assert { str-char full 2 == 255 }
+assert { str-char full 3 == 0 }
+str-set "full" "" ""
+assert { full == "\\0\\0\\0\\0\\0\\0" }
+
+# Concatenation preserves original source bytes even across aliased fragments
+var "swap" "abcdef"
+str-set "swap" { str-drop swap 3; str-take swap 3 }
+assert { swap == "defabc" }
+str-set "swap" 1 88 { str-slice swap 1 3 }
+assert { swap == "dXefac" }
+
+# Indexed no-op calls work for zero-length destination strings, too
+assert { str-set "empty-string" 0 == "" }
