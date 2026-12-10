@@ -2402,9 +2402,9 @@ for these forms and a loop inside a function.
 
 ## Dynamically growing parser storage design
 
-The shared Lispico ownership API and initial allocation are implemented
-(Phase 1). Automatic growth and the CLI options remain planned. See the
-[implementation roadmap](#storage-implementation-roadmap).
+The shared Lispico ownership API and automatic parser table growth are
+implemented (Phases 1–3). Desktop integration and CLI options remain planned.
+See the [implementation roadmap](#storage-implementation-roadmap).
 The existing host-provided storage API is unchanged.
 
 | Property                        | Host-owned storage  | Interpreter-owned storage  |
@@ -2412,9 +2412,9 @@ The existing host-provided storage API is unchanged.
 | Initial table pointer           | Host-supplied       | `NULL`                     |
 | Initial capacity                | Host-supplied       | Configurable               |
 | Maximum capacity                | Initial capacity    | Configurable               |
-| Automatic growth                | No                  | Yes (planned)              |
+| Automatic growth                | No                  | Yes                        |
 | Automatic shrinking             | No                  | No                         |
-| Storage relocation              | No                  | Yes (planned)              |
+| Storage relocation              | No                  | Yes                        |
 | Wiping during cleanup           | Yes                 | Yes                        |
 | Freeing table buffers           | Host responsibility | Interpreter responsibility |
 | Capacity retained after cleanup | Yes                 | Yes                        |
@@ -2422,9 +2422,11 @@ The existing host-provided storage API is unchanged.
 Expression storage and optional source locations share an ownership mode and
 capacity; expression allocation storage may independently be fixed or dynamic.
 A borrowed buffer cannot simultaneously be marked interpreter-owned. Macro
-provenance remains lazily allocated and is planned to grow with the expression
-capacity as needed. Growth will be limited to parsing; evaluation uses
-stationary tables.
+provenance remains lazily allocated and grows with the expression capacity
+as needed when associating a generated node with its expansion trace. An
+untraced expression can grow the expression table without extending the
+provenance table. Growth is limited to parsing; evaluation uses stationary
+tables.
 
 Planned desktop defaults:
 
@@ -2533,10 +2535,19 @@ call on a zero-initialized or already destroyed interpreter, and with `NULL`.
 External source registries, metadata, source buffers and host-owned table
 allocations must still be released by their respective owners.
 
-**Implementation status:** Phase 1 provides initial allocation, ownership,
-capacity validation, the checked doubling calculation and destruction. The
-parser still enforces the initial capacities as hard limits; no table grows
-automatically yet. The growth policy is stored for the following phases.
+**Implementation status:** Phases 1–3 provide interpreter-owned expression
+and allocation tables that grow on demand up to their configured maxima.
+Optional source locations grow transactionally with expressions; the macro
+provenance table is extended only when needed. Fixed tables retain their
+original hard limits. Desktop hosts still use fixed parser storage until
+Phase 4.
+
+During parsing, retain expression and allocation indices rather than pointers
+into growable tables. The current pointers and capacities are available in
+`interpreter.storage`; the original host configuration is not updated.
+Relocating the allocation descriptors does not move their payloads. A failed
+parse clears the expression program and its data allocations but may retain
+successfully increased table capacities for reuse.
 
 ### Storage implementation roadmap
 
@@ -2551,10 +2562,11 @@ translation storage is separate from the final expression tables.
   callback. Verify wiping and allocation failure handling.
 * [x] Phase 1 — Shared storage API, explicit ownership, initial and maximum
   capacities, ordinary cleanup and final destruction.
-* [ ] Phase 2 — Expression and allocation table growth; audit Confetti and
+* [x] Phase 2 — Expression and allocation table growth; audit Confetti and
   shared macro emission for pointers held across possible relocation.
-* [ ] Phase 3 — Transactional source-location growth and lazy provenance
-  growth; preserve include and expansion diagnostics.
+* [x] Phase 3 — Transactional source-location growth and lazy provenance
+  growth; preserve include and expansion diagnostics. Implemented together
+  with Phase 2 to keep mapped macro expansion safe during relocation.
 * [ ] Phase 4 — Desktop default growth, CLI capacity options and fixed-mode
   fallback; update embedding and CLI documentation.
 * [ ] Phase 5 — Exact boundary, forced relocation, allocation failure,

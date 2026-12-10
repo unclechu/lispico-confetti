@@ -231,6 +231,209 @@ static void check_owned_storage(void) {
   }
 }
 
+// Every replacement allocation can fail independently. Poison spare capacity
+// to prove that relocation wipes the complete old tables, not only live data.
+static void check_storage_relocation(void) {
+  for (size_t failure = 0; failure <= 2; ++failure) {
+    Interpreter interpreter = {0};
+    EvalRuntimeAllocation runtime[2];
+    uint32_t deferred[2];
+    InterpreterStorage storage = {
+      .expression_capacity = 2,
+      .expression_source_location_capacity = 2,
+      .expression_allocation_capacity = 2,
+      .runtime_allocations = runtime,
+      .runtime_allocation_capacity = 2,
+      .deferred_expression_indices = deferred,
+      .deferred_expression_capacity = 2,
+    };
+    InterpreterStorageGrowth growth = {
+      .expressions_owned = true,
+      .expression_max_capacity = 5,
+      .expression_allocations_owned = true,
+      .expression_allocation_max_capacity = 5,
+    };
+    begin_tracking(0);
+    assert(configure_interpreter_storage_with_growth(&interpreter, &storage, &growth));
+    uint32_t index = EXPR_NONE;
+    assert(allocate_expression(&interpreter, EXPR_U32, &index));
+    interpreter.storage.expressions[index].data = 42;
+    interpreter.storage.expression_source_locations[index].line = 7;
+    assert(allocate_expression_data(&interpreter, "a", 2, TYPE_STRING, 1, &index));
+    void *payload = interpreter.storage.expression_allocations[index].data;
+    InterpreterStorage before = interpreter.storage;
+    size_t expression_record = find_live(before.expressions, 2 * sizeof(Expression));
+    size_t location_record = find_live(
+      before.expression_source_locations,
+      2 * sizeof(ExpressionSourceLocation)
+    );
+    size_t allocation_record = find_live(
+      before.expression_allocations,
+      2 * sizeof(ExpressionAllocation)
+    );
+    memset(&before.expressions[1], POISON_BYTE, sizeof(Expression));
+    memset(&before.expression_source_locations[1], POISON_BYTE, sizeof(ExpressionSourceLocation));
+    memset(&before.expression_allocations[1], POISON_BYTE, sizeof(ExpressionAllocation));
+
+    // The pair is atomic, even when the second allocation fails after the
+    // first replacement has been populated with sensitive contents.
+    fail_at = failure == 0 ? 0 : (allocation_attempts + failure);
+    assert(reserve_expression_storage(&interpreter, 3) == (failure == 0));
+    assert(interpreter.expression_count == 1);
+    assert(interpreter.storage.expressions[0].data == 42);
+    assert(interpreter.storage.expression_source_locations[0].line == 7);
+    if (failure != 0) {
+      assert(interpreter.storage.expressions == before.expressions);
+      assert(interpreter.storage.expression_source_locations == before.expression_source_locations);
+      assert(interpreter.storage.expression_capacity == 2);
+      assert(interpreter.storage.expression_source_location_capacity == 2);
+      assert(!tracked[expression_record].freed && !tracked[location_record].freed);
+    }
+    else {
+      assert(tracked[expression_record].freed && tracked[location_record].freed);
+      assert(interpreter.storage.expression_capacity == 4);
+      assert(interpreter.storage.expression_source_location_capacity == 4);
+      assert(interpreter.storage.expressions[1].kind == 0);
+      assert(interpreter.storage.expression_source_locations[1].line == 0);
+    }
+
+    // Fail a descriptor replacement; the original payload and its index must
+    // survive. Then retry successfully and verify the full old table was wiped.
+    fail_at = allocation_attempts + 1;
+    assert(!reserve_expression_allocation_storage(&interpreter, 3));
+    assert(interpreter.storage.expression_allocations == before.expression_allocations);
+    assert(interpreter.storage.expression_allocation_capacity == 2);
+    assert(!tracked[allocation_record].freed);
+    fail_at = 0;
+    assert(reserve_expression_allocation_storage(&interpreter, 5));
+    assert(tracked[allocation_record].freed);
+    assert(interpreter.storage.expression_allocation_capacity == 5);
+    assert(interpreter.expression_allocation_count == 1);
+    assert(interpreter.storage.expression_allocations[0].data == payload);
+    assert(memcmp(payload, "a", 2) == 0);
+    assert(interpreter.storage.expression_allocations[1].data == NULL);
+
+    // Provenance uses independently owned trace objects. A failed pointer
+    // table relocation must not change its entries or release the objects.
+    SourceRegistry registry = {0};
+    const MacroExpansionTrace *trace = register_macro_expansion_trace(
+      &registry,
+      2,
+      (ExpressionSourceLocation) { .line = 7 },
+      (ExpressionSourceLocation) { .line = 3 },
+      NULL
+    );
+    assert(trace != NULL);
+    assert(set_expression_macro_trace(&registry, 0, trace));
+    const MacroExpansionTrace **old_traces = registry.expression_macro_traces;
+    size_t trace_record = find_live(old_traces, 2 * sizeof(*old_traces));
+    fail_at = allocation_attempts + 1;
+    assert(!reserve_expression_macro_traces(&registry, 5));
+    assert(registry.expression_macro_traces == old_traces);
+    assert(registry.expression_macro_trace_capacity == 2);
+    assert(registry.expression_macro_traces[0] == trace);
+    fail_at = 0;
+    assert(reserve_expression_macro_traces(&registry, 5));
+    assert(tracked[trace_record].freed);
+    assert(registry.expression_macro_traces[0] == trace);
+    assert(registry.expression_macro_traces[4] == NULL);
+    assert(trace->call_location.line == 7);
+    clean_source_registry(&registry);
+    destroy_interpreter_storage(&interpreter);
+    end_tracking();
+  }
+}
+
+// Inject a failure at every allocation in a real growing parse, including the
+// expression/location transaction, payload registration and provenance growth.
+// A failed parse may retain increased capacity but no live expression entries.
+static size_t check_growing_parse(size_t failure, bool mapped) {
+  const char *source =
+    "macro \"expand\" args {do {\"one\"; do {\"two\"; \"three\"}}}; "
+    "expand-macro \"expand\"";
+  Interpreter interpreter = {0};
+  SourceRegistry registry = { .dynamic = true };
+  EvalRuntimeAllocation runtime[2];
+  uint32_t deferred[2];
+  InterpreterStorage storage = {
+    .expression_capacity = 1,
+    .expression_source_location_capacity = mapped ? 1 : 0,
+    .expression_allocation_capacity = 1,
+    .runtime_allocations = runtime,
+    .runtime_allocation_capacity = 2,
+    .deferred_expression_indices = deferred,
+    .deferred_expression_capacity = 2,
+  };
+  InterpreterStorageGrowth growth = {
+    .expressions_owned = true,
+    .expression_max_capacity = 32,
+    .expression_allocations_owned = true,
+    .expression_allocation_max_capacity = 16,
+  };
+  begin_tracking(0);
+  assert(configure_interpreter_storage_with_growth(&interpreter, &storage, &growth));
+  if (mapped) {
+    uint32_t id;
+    assert(register_source_file(&registry, "growth.confetti", source, strlen(source), &id));
+    assert(id == 0);
+  }
+  size_t before = allocation_attempts;
+  fail_at = failure == 0 ? 0 : (before + failure);
+  char error[ERR_MSG_SIZE] = {0};
+  bool success = parse_confetti_source_with_includes(
+    &interpreter,
+    source,
+    strlen(source),
+    "growth.confetti",
+    mapped ? &registry : NULL,
+    &error
+  );
+  size_t attempts = allocation_attempts - before;
+  assert(success == (failure == 0));
+  if (!success) {
+    assert(error[0] != '\0');
+    assert(interpreter.expression_count == 0 && interpreter.expression_allocation_count == 0);
+  }
+  if (mapped) {
+    assert(
+      interpreter.storage.expression_source_location_capacity ==
+      interpreter.storage.expression_capacity
+    );
+  }
+  else {
+    assert(interpreter.storage.expression_source_locations == NULL);
+    assert(registry.expression_macro_traces == NULL);
+  }
+
+  // Retry using the same interpreter and registry. The wrappers verify wiping
+  // of failed replacements, transient parser state and any retained capacity.
+  fail_at = 0;
+  assert(parse_confetti_source_with_includes(
+    &interpreter,
+    source,
+    strlen(source),
+    "growth.confetti",
+    mapped ? &registry : NULL,
+    &error
+  ));
+  assert(interpreter.expression_count == 7);
+  assert(interpreter.expression_allocation_count == 4);
+  assert(interpreter.storage.expression_capacity == 8);
+  assert(interpreter.storage.expression_allocation_capacity == 4);
+  destroy_interpreter_storage(&interpreter);
+  clean_source_registry(&registry);
+  end_tracking();
+  return attempts;
+}
+
+static void check_growing_parse_failures(void) {
+  for (unsigned int mapped = 0; mapped < 2; ++mapped) {
+    size_t attempts = check_growing_parse(0, mapped != 0);
+    for (size_t failure = 1; failure <= attempts; ++failure)
+      check_growing_parse(failure, mapped != 0);
+  }
+}
+
 static void check_wipe_memory(void) {
   unsigned char buffer[4098];
   const size_t sizes[] = {0, 1, 2, 3, 7, 16, 31, 64, 255, 4096};
@@ -694,6 +897,8 @@ int main(void) {
   check_wipe_memory();
   check_resize_memory();
   check_owned_storage();
+  check_storage_relocation();
+  check_growing_parse_failures();
   check_source_registry_growth();
   check_include_buffers(&interpreter);
   check_runtime_buffers(&interpreter);

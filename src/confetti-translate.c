@@ -212,20 +212,14 @@ static void append_expressions(
 
 static bool new_expression(Parser *parser, uint32_t kind, uint32_t *index) {
   Interpreter *interpreter = parser->interpreter;
-
-  if (interpreter->expression_count >= interpreter->storage.expression_capacity)
-    return parser_fail(parser, "Expression capacity exceeded");
-
-  *index = interpreter->expression_count;
-  interpreter->expression_count++;
-
-  interpreter->storage.expressions[*index] = (Expression) {
-    .kind = kind,
-    .first_child = EXPR_NONE,
-    .next = EXPR_NONE,
-  };
-
-  return true;
+  if (allocate_expression(interpreter, kind, index)) return true;
+  // Distinguish allocation failure below the configured maximum from reaching
+  // a fixed or dynamically growing table’s hard limit.
+  if (
+    interpreter->storage_growth.expressions_owned &&
+    interpreter->expression_count < interpreter->storage_growth.expression_max_capacity
+  ) return parser_fail(parser, "Unable to grow expression storage");
+  return parser_fail(parser, "Expression capacity exceeded");
 }
 
 // Allocate a `String` literal and register in `expression_allocations`
@@ -3434,11 +3428,12 @@ static bool emit_confetti_syntax(
   uint32_t runtime = EXPR_NONE;
   if (!new_expression(parser, kind, &runtime)) return false;
   Interpreter *interpreter = parser->interpreter;
-  Expression *expression = &interpreter->storage.expressions[runtime];
-  expression->data = node->data;
+  interpreter->storage.expressions[runtime].data = node->data;
   if (kind == EXPR_NAME || kind == EXPR_STRING) {
     const ExpressionAllocation *text = &syntax->texts[node->data];
-    if (!allocate_text(parser, text->data, text->length, &expression->data)) return false;
+    uint32_t allocation;
+    if (!allocate_text(parser, text->data, text->length, &allocation)) return false;
+    interpreter->storage.expressions[runtime].data = allocation;
   }
   if (interpreter->storage.expression_source_locations != NULL) {
     interpreter->storage.expression_source_locations[runtime] = site;
@@ -3447,9 +3442,8 @@ static bool emit_confetti_syntax(
       parser->active_macro->trace != NULL &&
       parser->includes != NULL &&
       parser->includes->registry != NULL &&
-      !set_expression_macro_trace(parser->includes->registry, runtime, parser->active_macro->trace)
-    )
-      return parser_fail(parser, "Unable to record macro expression trace");
+      !record_macro_expression_trace(parser, runtime, parser->active_macro->trace)
+    ) return false;
   }
   *result = (ConfettiExpressions) { .first = runtime, .last = runtime };
   if (kind == EXPR_LIST) {
@@ -3470,7 +3464,8 @@ static bool emit_confetti_syntax(
       append_expressions(interpreter, &children, added);
     }
     parser->depth--;
-    expression->first_child = children.first;
+    // Recursive emission may have relocated the final expression table.
+    interpreter->storage.expressions[runtime].first_child = children.first;
   }
   return true;
 }

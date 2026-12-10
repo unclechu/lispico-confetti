@@ -119,13 +119,33 @@ static void check_ownership(bool own_expressions, bool own_allocations, bool map
   check_zero(interpreter.storage.expression_allocations, sizeof(allocations));
   if (mapped) check_zero(interpreter.storage.expression_source_locations, sizeof(locations));
 
-  // Phase 1 only: the initial capacity still bounds parsing, even when owned.
-  char oversized[(CAPACITY + 1u) * 2u + 1u];
+  // Owned tables grow; borrowed tables stop at the initial capacity. Check
+  // the exact non-power-of-two maximum as well as a failed parse and reuse.
+  // Each literal occupies two source bytes (digit and newline), plus one
+  // final NUL byte. Include one expression beyond the owned maximum.
+  const uint32_t maximum = 100;
+  char oversized[(100u + 1u) * 2u + 1u];
   for (size_t i = 0; i < sizeof(oversized) - 1u; i += 2) {
     oversized[i] = '1';
     oversized[i + 1u] = '\n';
   }
   oversized[sizeof(oversized) - 1u] = '\0';
+  size_t initial_overflow = (CAPACITY + 1u) * 2u;
+  oversized[initial_overflow] = '\0';
+  assert(
+    parse_confetti_source(&interpreter, oversized, initial_overflow, &error) == own_expressions
+  );
+  assert(interpreter.storage.expression_capacity == (own_expressions ? 64 : CAPACITY));
+  oversized[initial_overflow] = '1';
+  if (own_expressions) {
+    size_t maximum_length = (size_t)maximum * 2u;
+    oversized[maximum_length] = '\0';
+    assert(parse_confetti_source(&interpreter, oversized, maximum_length, &error));
+    assert(interpreter.expression_count == maximum);
+    assert(interpreter.storage.expression_capacity == maximum);
+    if (mapped) assert(interpreter.storage.expression_source_location_capacity == maximum);
+    oversized[maximum_length] = '1';
+  }
   assert(!parse_confetti_source(&interpreter, oversized, strlen(oversized), &error));
   assert(interpreter.expression_count == 0);
   assert(interpreter.expression_allocation_count == 0);
