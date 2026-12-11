@@ -1,0 +1,48 @@
+# Runtime stringification uses the same canonical spelling as (type s).
+assert { stringify 0xFF == "255" }
+assert { stringify -123 == type s -123 }
+assert { stringify 1.23456789 == type s 1.23456789 }
+assert { stringify { arr 1 2 3 } == "[1, 2, 3]" }
+assert { stringify { arr -1 -2 } == "[-1, -2]" }
+assert { stringify { arr 1.25 2.5 } == "[1.25, 2.5]" }
+assert { stringify { arr "aa" "bb" "cc" } == "[\"aa\", \"bb\", \"cc\"]" }
+assert { stringify { arr "a\\0b" } == "[\"a\\\\0b\"]" }
+arr-new "empty-array" u32 0
+assert { stringify empty-array == "[]" }
+assert { stringify "\\0hello" == "" }
+assert { stringify "" == "" }
+
+# A NUL-limited view retains its original allocation and does not change it.
+str-new "buffer" 16
+str-set "buffer" "Hello"
+var "view" { stringify buffer }
+var "independent" { copy view }
+assert { is-immutable-ref view }
+assert { str-size buffer == 16 }
+assert { str-size view == 5 }
+str-set "buffer" 0 "Y"
+assert { == view "Yello" }
+assert { == independent "Hello" }
+str-resize "buffer" 1
+gc
+assert { == view "Yello" }
+
+# Every content argument is rendered independently, with no separators.
+print-poly "Value: " 42 ", "
+println-poly { arr "a\\0b" "c"; "\\0ignored"; "!" }
+eprint-poly "Error: " -1
+eprintln-poly " " { arr 1.25 2.5 }
+print-chars 65 66
+println-chars 67
+eprint-chars 88 89
+eprintln-chars 90
+println-chars
+println-poly
+eprintln-chars
+eprintln-poly
+
+# Raw output preserves all bytes, including NULs.
+write-file-chars "/dev/stdout" 68 69 70 10
+append-file-chars "/dev/stderr" 85 86 87 10
+write-file-poly "/dev/stdout" "Text: " { arr 1 2; "\\n" }
+append-file-poly "/dev/stderr" "Text: " 1.25 "\\n"
