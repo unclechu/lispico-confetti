@@ -8,13 +8,13 @@ assert {
 }
 write-file { str-take "/dev/null-more" 9; id "ignored" }
 
-assert { env-var-has { str-take "LISPICO_CONFETTI_TEST_ENV_PRESENT-more" 33 } }
+assert { has-env-var { str-take "LISPICO_CONFETTI_TEST_ENV_PRESENT-more" 33 } }
 assert {
-  env-var-read { str-take "LISPICO_CONFETTI_TEST_ENV_PRESENT-more" 33 }
+  read-env-var { str-take "LISPICO_CONFETTI_TEST_ENV_PRESENT-more" 33 }
   == "Hello from environment"
 }
 assert {
-  env-var-read { str-take "LISPICO_CONFETTI_TEST_ENV_EMPTY-more" 31; id "fallback" }
+  read-env-var { str-take "LISPICO_CONFETTI_TEST_ENV_EMPTY-more" 31; id "fallback" }
   == "fallback"
 }
 

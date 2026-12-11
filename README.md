@@ -851,8 +851,8 @@ values only in parse-time expressions. Use `descend` in ordinary source.
 | `str-slice STRING FROM LENGTH` | Select an exact byte range.                   |
 | `str-take STRING N`            | Select the first N bytes.                     |
 | `str-drop STRING N`            | Skip the first N bytes.                       |
-| `env-var-has KEY`              | Test environment variable presence.           |
-| `env-var-read KEY [DEFAULT]`   | Read an environment string.                   |
+| `has-env-var KEY`              | Test environment variable presence.           |
+| `read-env-var KEY [DEFAULT]`   | Read an environment string.                   |
 
 The three string queries share their runtime counterparts’ implementations
 and return `u32` values. `str-len` counts bytes before the
@@ -891,8 +891,8 @@ println {descend LETTER} # A
 
 Both environment functions resolve their operands during parsing and return
 a value. The key must be a nonempty string without `=` or embedded
-NUL bytes. `env-var-has` returns a `u32` boolean, including true for an
-existing empty value. `env-var-read` returns a string snapshot; its
+NUL bytes. `has-env-var` returns a `u32` boolean, including true for an
+existing empty value. `read-env-var` returns a string snapshot; its
 optional string default is used for absent or empty values. Without a default,
 an absent variable fails parsing, whereas an existing empty value returns
 `""`. A supplied default is resolved and validated even when it is not used.
@@ -902,8 +902,8 @@ at runtime.
 
 ```confetti
 define "KEY" {descend {str "HO" "ME"}}
-descend {env-var-has KEY}
-descend {env-var-read KEY "/"}
+descend {has-env-var KEY}
+descend {read-env-var KEY "/"}
 ```
 
 `macro-assert` is a parse-time assertion, not a value-producing function.

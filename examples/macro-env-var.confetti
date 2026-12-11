@@ -1,20 +1,26 @@
+# The new names occupy the parse-time native function namespace.
+macro-assert {kind-of "has-env-var" == native-fn-kind}
+macro-assert {kind-of "read-env-var" == native-fn-kind}
+macro-assert {kind-of "env-var-has" == empty-kind}
+macro-assert {kind-of "env-var-read" == empty-kind}
+
 # Read a computed environment key during parsing.
 define "KEY" {descend {str "LISPICO_CONFETTI_TEST_ENV_" "PRESENT"}}
-define "VALUE" {descend {env-var-read KEY}}
-macro-assert {env-var-has KEY}
-macro-assert {env-var-has "LISPICO_CONFETTI_TEST_ENV_EMPTY"}
-macro-assert {env-var-has "LISPICO_CONFETTI_TEST_ENV_UNSET" == false}
+define "VALUE" {descend {read-env-var KEY}}
+macro-assert {has-env-var KEY}
+macro-assert {has-env-var "LISPICO_CONFETTI_TEST_ENV_EMPTY"}
+macro-assert {has-env-var "LISPICO_CONFETTI_TEST_ENV_UNSET" == false}
 macro-assert {VALUE == "Hello from environment"}
-macro-assert {env-var-read "LISPICO_CONFETTI_TEST_ENV_EMPTY" == ""}
-macro-assert {env-var-read "LISPICO_CONFETTI_TEST_ENV_EMPTY" "fallback" == "fallback"}
+macro-assert {read-env-var "LISPICO_CONFETTI_TEST_ENV_EMPTY" == ""}
+macro-assert {read-env-var "LISPICO_CONFETTI_TEST_ENV_EMPTY" "fallback" == "fallback"}
 macro-assert {
-  env-var-read {
+  read-env-var {
     "LISPICO_CONFETTI_TEST_ENV_UNSET"
     str "fall" "back"
   } == "fallback"
 }
 
 # These directly emit a numeric boolean and a string, without `descend`.
-assert {id {2 + descend {env-var-has KEY}} == 3}
-assert {descend {env-var-read KEY} == descend VALUE}
-println {descend {env-var-read KEY}}
+assert {id {2 + descend {has-env-var KEY}} == 3}
+assert {descend {read-env-var KEY} == descend VALUE}
+println {descend {read-env-var KEY}}

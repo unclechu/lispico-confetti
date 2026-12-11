@@ -659,7 +659,7 @@ int main(void) {
     );
   }
 
-  // Old value-function spellings are not aliases in restricted expressions.
+  // Old value-function spellings are not aliases in parse-time expressions.
   static const char *const removed_functions[] = {
     "type-is",
     "type-is-not",
@@ -680,6 +680,8 @@ int main(void) {
     "macro-str-char",
     "macro-env-var-has",
     "macro-env-var-read",
+    "env-var-has",
+    "env-var-read",
   };
   for (size_t i = 0; i < sizeof(removed_functions) / sizeof(*removed_functions); ++i) {
     char source[128] = {0};
@@ -2156,10 +2158,10 @@ int main(void) {
   assert(setenv("LISPICO_MACRO_TEST_EMPTY", "", 1) == 0);
   assert(unsetenv("LISPICO_MACRO_TEST_MISSING") == 0);
   const char *environment_ast =
-    "descend {env-var-has \"LISPICO_MACRO_TEST_PRESENT\"}\n"
-    "descend {env-var-has \"LISPICO_MACRO_TEST_MISSING\"}\n"
-    "descend {env-var-read \"LISPICO_MACRO_TEST_PRESENT\"}\n"
-    "descend {env-var-read \"LISPICO_MACRO_TEST_EMPTY\" \"a\\\\0b\"}";
+    "descend {has-env-var \"LISPICO_MACRO_TEST_PRESENT\"}\n"
+    "descend {has-env-var \"LISPICO_MACRO_TEST_MISSING\"}\n"
+    "descend {read-env-var \"LISPICO_MACRO_TEST_PRESENT\"}\n"
+    "descend {read-env-var \"LISPICO_MACRO_TEST_EMPTY\" \"a\\\\0b\"}";
   assert(parse_confetti_source(
     &interpreter,
     environment_ast,
@@ -2191,17 +2193,17 @@ int main(void) {
     check_program(
       &interpreter,
       "define \"KEY\" {descend {str \"LISPICO_MACRO_TEST_\" \"PRESENT\"}}\n"
-      "macro-assert {env-var-has KEY}\n"
-      "macro-assert {env-var-has \"LISPICO_MACRO_TEST_EMPTY\"}\n"
-      "macro-assert {env-var-read KEY \"unused\" == \"original\"}\n"
-      "macro-assert {env-var-read \"LISPICO_MACRO_TEST_EMPTY\" == \"\"}\n"
-      "macro-assert {env-var-read {\"LISPICO_MACRO_TEST_MISSING\";\n"
+      "macro-assert {has-env-var KEY}\n"
+      "macro-assert {has-env-var \"LISPICO_MACRO_TEST_EMPTY\"}\n"
+      "macro-assert {read-env-var KEY \"unused\" == \"original\"}\n"
+      "macro-assert {read-env-var \"LISPICO_MACRO_TEST_EMPTY\" == \"\"}\n"
+      "macro-assert {read-env-var {\"LISPICO_MACRO_TEST_MISSING\";\n"
       "  str \"fall\" \"back\"} == \"fallback\"}\n"
-      "macro-assert {type-of {descend {env-var-read KEY}} == s}\n"
-      "macro-assert {or {id true; env-var-read \"LISPICO_MACRO_TEST_MISSING\"}}\n"
-      "macro \"read\" args key {descend {env-var-read key}}\n"
+      "macro-assert {type-of {descend {read-env-var KEY}} == s}\n"
+      "macro-assert {or {id true; read-env-var \"LISPICO_MACRO_TEST_MISSING\"}}\n"
+      "macro \"read\" args key {descend {read-env-var key}}\n"
       "assert {expand-macro \"read\" \"LISPICO_MACRO_TEST_PRESENT\" == \"original\"}\n"
-      "2 + descend {env-var-has KEY}",
+      "2 + descend {has-env-var KEY}",
       NULL,
       3,
       0,
@@ -2209,73 +2211,73 @@ int main(void) {
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-has}",
+      "descend {has-env-var}",
       "expects exactly one",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-has \"x\" \"y\"}",
+      "descend {has-env-var \"x\" \"y\"}",
       "expects exactly one",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-read}",
+      "descend {read-env-var}",
       "expects 1 or 2",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-read \"x\" \"y\" \"z\"}",
+      "descend {read-env-var \"x\" \"y\" \"z\"}",
       "expects 1 or 2",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-has 1}",
+      "descend {has-env-var 1}",
       "must be a parse-time string",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-has \"\"}",
+      "descend {has-env-var \"\"}",
       "Invalid environment variable name",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-read \"a=b\"}",
+      "descend {read-env-var \"a=b\"}",
       "Invalid environment variable name",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-read \"a\\\\0b\"}",
+      "descend {read-env-var \"a\\\\0b\"}",
       "Invalid environment variable name",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-read \"LISPICO_MACRO_TEST_PRESENT\" 1}",
+      "descend {read-env-var \"LISPICO_MACRO_TEST_PRESENT\" 1}",
       "default must be a parse-time string",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-read \"LISPICO_MACRO_TEST_MISSING\"}",
+      "descend {read-env-var \"LISPICO_MACRO_TEST_MISSING\"}",
       "is not set",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-has {type name \"foo\"}}",
+      "descend {has-env-var {type name \"foo\"}}",
       "must be a parse-time string",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "descend {env-var-read {println \"a\" \"b\"}}",
+      "descend {read-env-var {println \"a\" \"b\"}}",
       "Unsupported parse-time expression",
       mapped
     );

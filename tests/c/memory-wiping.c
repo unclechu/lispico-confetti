@@ -1032,19 +1032,19 @@ int main(void) {
     },
     {
       "instruction \"partial\" \"secret\"; "
-      "descend {env-var-has {str \"LISPICO_MACRO_TEST_\" \"PRESENT\"}}; "
-      "descend {env-var-read \"LISPICO_MACRO_TEST_PRESENT\"}; "
-      "descend {env-var-read {\"LISPICO_MACRO_TEST_EMPTY\"; str \"fall\" \"back\"}}; "
+      "descend {has-env-var {str \"LISPICO_MACRO_TEST_\" \"PRESENT\"}}; "
+      "descend {read-env-var \"LISPICO_MACRO_TEST_PRESENT\"}; "
+      "descend {read-env-var {\"LISPICO_MACRO_TEST_EMPTY\"; str \"fall\" \"back\"}}; "
       "error \"environment cleanup\"",
       "environment cleanup"
     },
     {
-      "descend {env-var-read {str \"LISPICO_MACRO_TEST_\" \"PRESENT\"; "
+      "descend {read-env-var {str \"LISPICO_MACRO_TEST_\" \"PRESENT\"; "
       "type i32 1}}",
       "default must be a parse-time string"
     },
     {
-      "descend {env-var-read {str \"LISPICO_MACRO_TEST_\" \"MISSING\"}}",
+      "descend {read-env-var {str \"LISPICO_MACRO_TEST_\" \"MISSING\"}}",
       "is not set"
     },
     {
