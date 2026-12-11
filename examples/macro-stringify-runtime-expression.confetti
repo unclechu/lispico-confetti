@@ -26,8 +26,15 @@ macro "inspect" args x {
 }
 expand-macro "inspect" {2 + 3}
 
-# Scalar spellings and direct value computations are unchanged.
+# Direct syntax, stored syntax and supplied syntax follow the same rules.
 macro-assert {stringify 0x2A == "0x2A"}
-macro-assert {stringify {1 + 2} == "3"}
-macro-assert {stringify {str "a" "b"} == "ab"}
+macro-assert {stringify {1 + 2} == "expr {\\n  id +\\n  1\\n  2\\n}"}
+macro-assert {stringify {str "a" "b"} == "str \\\"a\\\" \\\"b\\\""}
+macro-assert {stringify {1 / 0} == "expr {\\n  id /\\n  1\\n  0\\n}"}
+macro-assert {stringify {seq {1; 2; 3}} == "1\\n2\\n3"}
+macro-assert {stringify {seq {}} == ""}
+macro-assert {stringify {descend {1 + 2}} == "3"}
+macro-assert {stringify {descend {str "a" "b"}} == "ab"}
+define "+" 123
+macro-assert {stringify {1 + 2} == "expr {\\n  id +\\n  1\\n  2\\n}"}
 println "AST stringification passed"

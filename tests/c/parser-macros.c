@@ -2034,8 +2034,7 @@ int main(void) {
       "var \"smth\" 42\n"
       "assert {id {descend {type name \"smth\"}} == 42}\nassert {descend {type name \"smth\"} == "
       "42}\n"
-      "assert {descend {stringify {type name \"smth\"}"
-      "} == \"smth\"}\n"
+      "assert {descend {stringify {descend {type name \"smth\"}}} == \"smth\"}\n"
       "assert {descend {show {type name \"smth\"}} == \"TYPE_NAME(smth)\"}\n"
       "assert {descend {== {type name \"smth\"; type name \"smth\"}}}\n"
       "macro \"kind\" args x {descend {type-of x == name}}\n"
@@ -2048,7 +2047,7 @@ int main(void) {
       "var \"a b\" 7; var \"123\" 8\n"
       "assert {id {descend {type name \"a b\"}} == 7}\n"
       "assert {id {descend {type name \"123\"}} == 8}\n"
-      "assert {descend {stringify {type name {type s 123}}} == \"123\"}\n"
+      "assert {descend {stringify {descend {type name {type s 123}}}} == \"123\"}\n"
       "when-defined \"OFF\" {descend {type name \"\"}}\n"
       "assert {descend {or 1 {type name \"\"}}}\n"
       "42",
@@ -2063,13 +2062,13 @@ int main(void) {
     char name[SYMBOL_NAME_SIZE + 1u] = {'\0'}; // +1 to test an oversized name.
     memset(name, 'x', SYMBOL_NAME_SIZE);
     char source[EXPR_TEXT_SIZE] = {'\0'};
-    snprintf(source, sizeof(source), "descend {stringify {type name \"%s\"}}", name);
+    snprintf(source, sizeof(source), "descend {stringify {descend {type name \"%s\"}}}", name);
     check_parse_failure(&interpreter, source, "nonempty name", mapped);
     name[SYMBOL_NAME_SIZE - 1u] = '\0'; // -1 reserves the name’s NUL byte.
     snprintf(
       source,
       sizeof(source),
-      "assert {descend {stringify {type name \"%s\"}} == \"%s\"}; 42",
+      "assert {descend {stringify {descend {type name \"%s\"}}} == \"%s\"}; 42",
       name,
       name
     );
@@ -2124,8 +2123,8 @@ int main(void) {
     "descend {type-of 1 != u32}\n"
     "descend {kind-of {str \"tr\" \"ue\"} != empty-kind}\n"
     "descend {kind-of \"false\" == empty-kind}\n"
-    "descend {kind-of {stringify {type name \"true\"}} != empty-kind}\n"
-    "descend {kind-of {stringify {type name \"missing\"}} == empty-kind}";
+    "descend {kind-of {stringify {descend {type name \"true\"}}} != empty-kind}\n"
+    "descend {kind-of {stringify {descend {type name \"missing\"}}} == empty-kind}";
   assert(parse_confetti_source(
     &interpreter,
     descended_ast,
@@ -2531,7 +2530,7 @@ int main(void) {
       "}\n"
       "assert {descend {type s {3 > 2}} == \"1\"}\n"
       "assert {descend {show {3 == 2}} == \"TYPE_U32(0)\"}\n"
-      "assert {descend {stringify {or 0 1}} == \"1\"}\n"
+      "assert {descend {stringify {descend {or 0 1}}} == \"1\"}\n"
       "assert {descend {type i32 1} == type i32 1}\n"
       "macro \"describe\" args arg1 arg2 {\n"
       "  descend {\n"
@@ -2826,7 +2825,7 @@ int main(void) {
       "assert { descend {show missing} == \"TYPE_NAME(missing)\" };\n"
       "assert { descend {show \"foo\"} == \"TYPE_STRING(\\\"foo\\\")\" };\n"
       "assert { descend {show { type i32 123 }} == \"TYPE_I32(123)\" };\n"
-      "assert { descend {stringify { type f32 123 }} == \"123\" };\n"
+      "assert { descend {stringify {descend { type f32 123 }}} == \"123\" };\n"
       "assert { descend {type s 1_000_000} == \"1000000\" };\n"
       "assert { descend {type i32 -1.9} == -1 };\n"
       "assert { descend {type u32 \"4294967295\"} == u32-max };\n"

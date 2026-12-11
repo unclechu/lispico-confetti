@@ -10,7 +10,7 @@ assert { descend {show 1.25e+3} == "TYPE_F32(1.25e+3)" };
 assert { descend {show missing} == "TYPE_NAME(missing)" };
 assert { descend {show "foo"} == "TYPE_STRING(\"foo\")" };
 assert { descend {show { type i32 123 }} == "TYPE_I32(123)" };
-assert { descend {stringify { type f32 123 }} == "123" };
+assert { descend {stringify {descend { type f32 123 }}} == "123" };
 assert { descend {type s 1_000_000} == "1000000" };
 assert { descend {type i32 -1.9} == -1 };
 assert { descend {type u32 "4294967295"} == u32-max };

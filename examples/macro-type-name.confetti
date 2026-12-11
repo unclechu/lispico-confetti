@@ -6,7 +6,7 @@ assert {descend {type name "smth"} == 42}
 assert {id {descend {type name {str "sm" "th"}}} == 42}
 
 # Convert the generated name back into text, without looking up its value.
-println {descend {stringify {type name "smth"}}}
+println {descend {stringify {descend {type name "smth"}}}}
 println {descend {show {type name "smth"}}}
 
 # A generated name can also occupy a function-name position.

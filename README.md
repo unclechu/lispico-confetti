@@ -993,7 +993,9 @@ define "FLAG" {descend false}
 descend {id {kind-of "FLAG" == empty-kind}} # 0
 define "KEY" {descend {type name "FLAG"}}
 descend {id {kind-of {stringify KEY} != empty-kind}} # 1
-descend {id {kind-of {stringify {type name "MISSING"}} == empty-kind}} # 1
+descend {
+  id {kind-of {stringify {descend {type name "MISSING"}}} == empty-kind}
+} # 1
 define "TYPE" {descend i32}
 descend {type TYPE 42}
 descend {type {get "s"; 42}} # "42"
@@ -1167,8 +1169,9 @@ expand-macro "print-number-spelling" 1_000_000
 Unreduced expression trees use the native Confetti expression renderer
 shared with `--debug-expressions`, without evaluating or emitting their
 contents. Nested literals use the renderer’s canonical source spelling,
-escaping and reconstruction rules. Direct supported parse-time value
-functions still compute their results as before.
+escaping and reconstruction rules. Directly supplied expressions are
+rendered without reduction, just like stored and substituted expressions.
+Use `descend` to explicitly reduce an expression before stringifying it.
 
 ```confetti
 define "FOO" {println "Hello"}
@@ -1213,7 +1216,7 @@ looking up the symbol during parsing. For example:
 var "smth" 42
 assert {id {descend {type name "smth"}} == 42}
 assert {id {descend {type name {str "sm" "th"}}} == 42}
-assert {descend {stringify {type name "smth"}} == "smth"}
+assert {descend {stringify {descend {type name "smth"}}} == "smth"}
 macro "invoke" args op {op 1 2}
 assert {expand-macro "invoke" {descend {type name "+"}} == 3}
 ```
@@ -1241,11 +1244,12 @@ converted literals use their new type and canonical representation:
 | `foo`                         | `TYPE_NAME(foo)`         |
 | `type i32 123` (nested block) | `TYPE_I32(123)`          |
 
-Both `stringify` and `show` accept supported parse-time expressions.
-`show` still rejects unreduced expression trees, while `stringify` renders
-them without invoking their functions. Nested macro forwarding preserves
-numeric literal types and original spellings until an explicit transformation
-changes them. After `stringify`, the receiving macro sees an `s`
+`show` accepts supported parse-time computations and rejects unreduced
+expression trees. `stringify` renders expression trees without invoking
+their functions, unless explicit reduction via `descend` is requested.
+Nested macro forwarding preserves numeric literal types and original
+spellings until an explicit transformation changes them. After `stringify`,
+the receiving macro sees an `s`
 literal; after `type i32`, it sees a genuine `i32` literal.
 
 #### Variadic parse-time `error`

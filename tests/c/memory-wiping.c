@@ -1026,7 +1026,7 @@ int main(void) {
     {
       "define \"KEY\" {descend {str \"tr\" \"ue\"}}; "
       "macro-assert {kind-of KEY != empty-kind}; "
-      "macro-assert {kind-of {stringify {type name KEY}} != empty-kind}; "
+      "macro-assert {kind-of {stringify {descend {type name KEY}}} != empty-kind}; "
       "descend {type {get {str \"K\" \"EY\"}; 42}}",
       "expects target type"
     },
