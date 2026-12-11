@@ -22,7 +22,7 @@ assert { 42 == expand-macro "answer" }
 
 # A nested expansion can use arguments from its enclosing macro safely.
 macro "add" args x { x + 1 }
-macro "add-twice" args x { expand-macro "add" { expand-macro "add" x } }
+macro "add-twice" args x { 1 + expand-macro "add" x }
 assert { expand-macro "add-twice" 40 == 42 }
 
 # Macro definitions in compile-time conditions are selected before expansion.

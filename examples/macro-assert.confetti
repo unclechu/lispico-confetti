@@ -1,5 +1,5 @@
 define "limit" 42
-define "key" {str "lim" "it"}
+define "key" {descend {str "lim" "it"}}
 macro-assert {get key == 42; "Unexpected limit"}
 macro "require-positive" args n {
   macro-assert {n > 0; "Expected a positive value, got "; show n}

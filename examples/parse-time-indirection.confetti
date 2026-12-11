@@ -1,12 +1,12 @@
-define "key" {str "some-" "name"}
+define "key" {descend {str "some-" "name"}}
 define {id key; 123}
-define "target" {type name key}
+define "target" {descend {type name key}}
 println {type s {100 + descend {get target}}}
 println {type s {descend {get {type name "some-name"}}}}
 define {str "b" "ar"; 321}
 println {type s {descend {id bar}}}
 macro "test" args foo {
-  define "foo" {show foo}
+  define "foo" {descend {show foo}}
   println {descend {show foo}}
 }
 expand-macro "test" {descend {1 < 2}}

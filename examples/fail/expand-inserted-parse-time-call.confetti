@@ -1,0 +1,2 @@
+define "FOO" {define "BAR" 42}
+expand FOO

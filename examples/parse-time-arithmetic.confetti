@@ -1,7 +1,7 @@
 # Computed values are snapshots of the restricted parse-time environment.
 define "WIDTH" 80
 define "HEIGHT" 25
-define "CAPACITY" {WIDTH * HEIGHT}
+define "CAPACITY" {descend {WIDTH * HEIGHT}}
 macro-assert {CAPACITY == 2000}
 macro-assert {stringify {1_000 + 2_000} == "3000"}
 macro-assert {show {2 ** 10} == "TYPE_U32(1024)"}

@@ -16,7 +16,7 @@ assert {id {2 + descend {is-defined {str "LA" "TER"}}} == 3}
 assert {descend {not-defined "ABSENT"}}
 define "KEY" "LATER"
 macro-assert {is-defined KEY}
-define "NAME-KEY" {type name {str "LA" "TER"}}
+define "NAME-KEY" {descend {type name {str "LA" "TER"}}}
 macro-assert {is-defined NAME-KEY}
 macro-assert {not-defined NAME-KEY == 0}
 undefine "LATER"
@@ -24,7 +24,7 @@ macro-assert {not-defined NAME-KEY}
 macro-assert {is-defined NAME-KEY == 0}
 macro-assert {type-is true u32}
 macro-assert {false == 0}
-define "CONVERSION" i32
+define "CONVERSION" {descend i32}
 macro-assert {type-is {type CONVERSION 42; id i32}}
 macro-assert {type-is {type {get "f32"; 42}; id f32}}
 macro-assert {type 4 42 == "42"}
@@ -54,7 +54,7 @@ assert {descend i32 == i32}
 assert {descend f32 == f32}
 assert {descend s == s}
 assert {descend name == 100}
-define "TYPE" u32
+define "TYPE" {descend u32}
 arr-new "type-test-array" {descend TYPE; 16}
 assert {descend {type-is {123 < 321; id TYPE}}}
 assert {descend {type-is-not {123 < 321; 3}}}
@@ -69,11 +69,11 @@ macro "shadow-kind" args KIND TYPE {
   macro-assert {type-is-not KIND TYPE}
   undefine "KIND"
   macro-assert {type-is KIND TYPE}
-  define "TYPE" u32
+  define "TYPE" {descend u32}
   macro-assert {type-is-not KIND TYPE}
 }
 expand-macro "shadow-kind" -1 i32
-define "u32" s
+define "u32" {descend s}
 assert {descend {type-is "text" u32}}
 undefine "u32"
 assert {descend {not-defined "u32"}}
@@ -83,7 +83,7 @@ macro "kind" args x t {descend {type-is x t}}
 macro "not-kind" args x t {descend {type-is-not x t}}
 macro "forward-kind" args x {expand-macro "kind" {descend {type i32 x}; id i32}}
 assert {expand-macro "kind" foo name}
-assert {expand-macro "kind" true u32}
+assert {expand-macro "kind" true name}
 assert {expand-macro "kind" "foo" s}
 assert {expand-macro "kind" 10 u32}
 assert {expand-macro "kind" 1 u32}
@@ -126,7 +126,7 @@ assert {expand-macro "describe" 20 1_000 == "20 is greater than 1_000: 0"}
 var "runtime-value" 3
 assert {runtime-value > 2}
 assert {and runtime-value 1}
-define "TEXT" {str "a\\0" "bc"}
+define "TEXT" {descend {str "a\\0" "bc"}}
 macro-assert {str-len TEXT == 1}
 macro-assert {str-size TEXT == 4}
 assert {descend {str-char "A"} == 65}

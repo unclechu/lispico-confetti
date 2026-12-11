@@ -1,0 +1,69 @@
+# Definitions store syntax, not the result of an implicit computation.
+define "FOO" {+ 1 2 bar}
+define "bar" 321
+define "SNAPSHOT" {descend FOO}
+define "ALIAS" bar
+macro-assert {type-is FOO expr}
+macro-assert {type-is ALIAS name}
+macro-assert {stringify ALIAS == "bar"}
+macro-assert {descend ALIAS == 321}
+define "bar" 100
+macro-assert {FOO == 103}
+macro-assert {SNAPSHOT == 324}
+var "bar" 20
+assert {expand FOO == 23}
+assert {descend FOO == 103}
+assert {bar == 20}
+
+# All supplied syntax kinds survive inspection, even defined names.
+macro "inspect" var-args x {
+  macro-assert {type-is x name}
+  macro-assert {type-is {macro-get-arg 0; id name}}
+  macro-assert {stringify x == "bar"}
+  macro-assert {show x == "TYPE_NAME(bar)"}
+  macro-assert {is-defined x}
+  macro-assert {descend x == 100}
+  macro-assert {get {macro-get-arg 0} == 100}
+  macro-assert {type-is {macro-get-arg 1; id expr}}
+  macro-assert {descend {macro-get-arg 1} == 3}
+  macro-assert {type-is {macro-get-arg 2; id s}}
+}
+expand-macro "inspect" {id bar; 1 + 2; "text"}
+
+# Capture only directly referenced names in the authored syntax.
+define "TEMPLATE" {2 + x}
+macro "save" args x {
+  define "SAVED" TEMPLATE
+  define "CAPTURED" {2 + x}
+}
+expand-macro "save" {5 - 3}
+var "x" 8
+assert {expand SAVED == 10}
+assert {expand CAPTURED == 4}
+
+macro "generate" args value {macro "generated" args value}
+expand-macro "generate" {descend SNAPSHOT}
+assert {expand-macro "generated" == 324}
+
+define "wrap" {operator {+}}
+define "ITEMS" seq {1; 2; 3}
+define "EMPTY" seq {}
+define "ITEMS2" {seq {1; 2; 3}}
+define "EMPTY2" {seq {}}
+define "FLAG"
+macro "sum" args {wrap {id ITEMS; id EMPTY; expand FLAG}}
+assert {expand-macro "sum" == 7}
+assert {13 == {+ {expand ITEMS; expand EMPTY; expand ITEMS2; expand EMPTY2; expand FLAG}}}
+macro-assert {type-is FLAG u32}
+macro-assert {type-is EMPTY expr}
+macro-assert {type-is EMPTY2 expr}
+
+# Stored parse-time calls are not dispatched again when inserted.
+define "UNPROCESSED" seq {define "NOT-SET"; when-defined "FLAG" 99}
+if 0 then do {expand UNPROCESSED}
+macro-assert {not-defined "NOT-SET"}
+define "SELF" {SELF + 1}
+var "SELF" 40
+assert {expand SELF == 41}
+
+println "Parse-time AST bindings passed"

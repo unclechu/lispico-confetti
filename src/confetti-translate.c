@@ -1083,6 +1083,12 @@ static bool translate_sequence_block(
 
 // Normalize a call regardless of whether it is a complete directive, an
 // infix operand, or an assignment value. Parse-time calls are not special here.
+static bool translate_seq_block(
+  ConfettiTranslator *translator,
+  const conf_directive *directive,
+  uint32_t *index
+);
+
 static bool translate_call_span(
   ConfettiTranslator *translator,
   const conf_directive *directive,
@@ -1110,7 +1116,15 @@ static bool translate_call_span(
     end - first > 1 &&
     is_bare_argument(translator, conf_get_argument(directive, end - 1), "do")
   );
-  for (long i = first; i < end - (explicit_do ? 1 : 0); ++i) {
+  // A definition owns the sequence wrapper; do not flatten its block into
+  // additional initializer arguments, even if the sequence is empty.
+  bool definition_seq = (
+    include_block &&
+    (end - first) == 3 &&
+    is_bare_argument(translator, head, "define") &&
+    is_bare_argument(translator, conf_get_argument(directive, end - 1), "seq")
+  );
+  for (long i = first; i < end - ((explicit_do || definition_seq) ? 1 : 0); ++i) {
     uint32_t argument = EXPR_NONE;
     const conf_argument *item = conf_get_argument(directive, i);
     if (
@@ -1130,7 +1144,11 @@ static bool translate_call_span(
     append_child(translator, *index, &previous_child, argument);
   }
 
-  if (explicit_do) {
+  if (definition_seq) {
+    uint32_t argument = EXPR_NONE;
+    if (!translate_seq_block(translator, directive, &argument)) return false;
+    append_child(translator, *index, &previous_child, argument);
+  } else if (explicit_do) {
     uint32_t argument = EXPR_NONE;
     if (!translate_sequence_block(translator, directive, &argument)) return false;
     append_child(translator, *index, &previous_child, argument);
@@ -3329,7 +3347,7 @@ static bool emit_confetti_syntax(
     // Detect effects by the normalized list head, never by the native
     // directive that happened to contain it. For example `42 == expand-macro
     // "answer"` and `expand-macro "answer" == 42` reach this same branch.
-    // `descend` emits a restricted value; `macro-get-arg` substitutes raw
+    // `descend` emits a parse-time value; `macro-get-arg` substitutes raw
     // argument syntax. Internal functions remain ordinary runtime calls.
     bool descend = strcmp(name, "descend") == 0;
     if (
@@ -3345,9 +3363,10 @@ static bool emit_confetti_syntax(
       strcmp(name, "macro-while") == 0 ||
       strcmp(name, "macro-get-arg") == 0 ||
       descend ||
+      strcmp(name, "expand") == 0 ||
       strcmp(name, "expand-macro") == 0
     ) {
-      if (strcmp(name, "expand-macro") == 0 || descend)
+      if (strcmp(name, "expand-macro") == 0 || strcmp(name, "expand") == 0 || descend)
         parser->has_source_expressions = true;
       MacroNode *raw = NULL;
       bool success = copy_confetti_macro_node(translator, index, 0, &raw);
@@ -3374,8 +3393,8 @@ static bool emit_confetti_syntax(
           parser,
           raw,
           NULL,
-          "Compile-time condition expects a parse-time string flag name",
-          "Compile-time flag name must be nonempty and contain no null bytes",
+          "Parse-time condition expects a parse-time string flag name",
+          "Parse-time flag name must be nonempty and contain no null bytes",
           &literal
         );
         bool selected = valid && (flag_is_defined(parser, literal.node.text) == defined_case);

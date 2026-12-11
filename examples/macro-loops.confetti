@@ -2,16 +2,16 @@ define "i" 0
 
 assert {id {32 + {macro-repeat 5 seq {
   descend i
-  define "i" {i + 1}
+  define "i" {descend {i + 1}}
 }}} == 42}
 macro-assert {i == 5}
 
 macro "countdown" args n {
-  define "remaining" n
+  define "remaining" {descend n}
   macro-defer {undefine "remaining"}
   macro-while remaining > 0 seq {
     descend remaining
-    define "remaining" {remaining - 1}
+    define "remaining" {descend {remaining - 1}}
   }
 }
 

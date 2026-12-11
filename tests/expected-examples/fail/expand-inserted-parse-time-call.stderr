@@ -1,0 +1,3 @@
+[FAIL] Evaluation failed: examples/fail/expand-inserted-parse-time-call.confetti:1:15: Undefined function
+1 | define "FOO" {define "BAR" 42}
+  |               ↑

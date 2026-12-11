@@ -1,8 +1,8 @@
 # Construct and slice strings before emitting runtime expressions.
-define "TEXT" {str-from-chars 65 0 66 255}
-define "MIDDLE" {str-slice TEXT 1 2}
-define "PREFIX" {str-take TEXT 2}
-define "TAIL" {str-drop TEXT 3}
+define "TEXT" {descend {str-from-chars 65 0 66 255}}
+define "MIDDLE" {descend {str-slice TEXT 1 2}}
+define "PREFIX" {descend {str-take TEXT 2}}
+define "TAIL" {descend {str-drop TEXT 3}}
 define "TEXT" "replaced"
 macro-assert {MIDDLE == "\\0B"}
 macro-assert {PREFIX == "A\\0"}

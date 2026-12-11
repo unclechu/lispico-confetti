@@ -98,7 +98,7 @@ static void check(
   report_test(name, ok, "true", ok ? "true" : "false", passed, failed);
 }
 
-// Check the compile-time list independently of runtime variable definitions.
+// Check the parse-time list independently of runtime variable definitions.
 static void test_compile_time_definitions(size_t *passed, size_t *failed) {
   char text[] = "S=s:a=b:c";
   char *argv[] = {
@@ -120,7 +120,7 @@ static void test_compile_time_definitions(size_t *passed, size_t *failed) {
     error,
     sizeof(error)
   );
-  check("typed compile-time arguments parse", status == CLI_PARSE_OK, passed, failed);
+  check("typed parse-time arguments parse", status == CLI_PARSE_OK, passed, failed);
 
   const ParseTimeDefinition *limit = options.compile_time_definitions;
   const ParseTimeDefinition *string = limit != NULL ? limit->next : NULL;

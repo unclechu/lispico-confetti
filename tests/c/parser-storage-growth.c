@@ -47,7 +47,7 @@ static void check_large_program(bool mapped) {
     "macro \"inner\" args {20 + 22}\n"
     "macro \"outer\" args {define \"i\" 0;\n"
     "  macro-repeat 800 seq {do {descend {str \"entry-\" {show i}}; 20 + 22};\n"
-    "    define \"i\" {i + 1}};\n"
+    "    define \"i\" {descend {i + 1}}};\n"
     "  expand-macro \"inner\"}\n"
     "do {0; 1 + 2}\n"
     "expand-macro \"outer\"\n"

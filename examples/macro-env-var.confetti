@@ -1,6 +1,6 @@
 # Read a computed environment key during parsing.
-define "KEY" {str "LISPICO_CONFETTI_TEST_ENV_" "PRESENT"}
-define "VALUE" {env-var-read KEY}
+define "KEY" {descend {str "LISPICO_CONFETTI_TEST_ENV_" "PRESENT"}}
+define "VALUE" {descend {env-var-read KEY}}
 macro-assert {env-var-has KEY}
 macro-assert {env-var-has "LISPICO_CONFETTI_TEST_ENV_EMPTY"}
 macro-assert {env-var-has "LISPICO_CONFETTI_TEST_ENV_UNSET" == false}

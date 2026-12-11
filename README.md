@@ -211,8 +211,8 @@ cleaned. This does not change Confetti’s parse-time argument handling.
 ### Parse-time includes and source-aware diagnostics
 
 `include "PATH"` inserts expressions from another Confetti source file during
-parsing and translation, **before evaluation**. The path is a restricted
-parse-time expression resolving to a nonempty string without embedded NUL
+parsing and translation, **before evaluation**. The path is a parse-time
+expression resolving to a nonempty string without embedded NUL
 bytes. For example, `include {str "lib/" "setup.confetti"}` computes the
 path during parsing. Relative paths resolve against the directory containing
 the source with the include directive; for stdin, they resolve against the
@@ -290,7 +290,7 @@ detection do not depend on source mapping.
 
 These forms are processed during translation rather than evaluation. They
 share Lispico’s AST macro expansion semantics, instruction metadata, and
-compile-time definition set. Definitions and instructions are visible across
+parse-time definition set. Definitions and instructions are visible across
 includes in encounter order; no runtime expressions are emitted for a macro,
 flag or instruction declaration.
 
@@ -311,7 +311,7 @@ sequence without adding a scope. An explicit trailing `do { … }` works as
 in ordinary calls: it emits one scoped sequence expression when selected.
 For example, `when-defined "DEBUG" do {id 1; id 2}` is equivalent to Lispico’s
 `(when-defined "DEBUG" (do 1 2))`. The same applies to `when-not-defined`.
-The flag name is a restricted expression resolving to a nonempty string
+The flag name is a parse-time expression resolving to a nonempty string
 without embedded NUL bytes. For a computed name, place it first in an
 argument block, followed by the body:
 
@@ -322,22 +322,28 @@ when-defined {
 }
 ```
 
-`define "NAME" [VALUE]` creates or replaces a global compile-time definition.
-`undefine "NAME"` removes a definition; removing an absent name is harmless.
-Omitting `VALUE` stores `u32:1`, as with the original flag syntax. The value
-may be a numeric or string literal, a reference to an existing definition
-or macro parameter, or a restricted parse-time expression producing a
-`u32`, `i32`, `f32`, `s` or `name` value:
+`define "NAME" [AST]` stores an unreduced AST fragment in a global
+parse-time binding. `undefine "NAME"` removes the binding; removing an
+absent name is harmless. Omitting the fragment stores the `u32` literal `1`.
+Definitions may contain literals, names, expressions or sequences.
 
 ```confetti
-define "smth"
-define "smth" 123
-define "smth" -123
-define "smth" 123.456
-define "smth" "some string"
-define "smth" {type name "some-name"}
-define "smth" {type name {str "some-" "name"}}
+define "FLAG"
+define "FOO" {1 + 2 + bar}
+define "bar" 321
+define "SNAPSHOT" {descend FOO}
+define "ITEMS" seq {1; 2; 3}
+define "EMPTY" seq {}
+define "ITEMS2" {seq {1; 2; 3}}
+define "EMPTY2" {seq {}}
 ```
+
+Both sequence forms store a single sequence AST, including when empty.
+An empty sequence is distinct from the flag’s literal `1`. `expand NAME`
+inserts the stored AST as descended expressions or values; `descend NAME`
+reduces it and inserts the descended value.
+For example, `println {expand FOO}` evaluates `bar` at runtime, whereas
+`println {descend FOO}` prints `324` without runtime lookup of `bar`.
 
 The CLI supports `-DNAME`, `-D NAME`, `--define NAME`, and `--define=NAME`,
 including `NAME=TYPE:VALUE` assignments in each form. The `=` is required to
@@ -351,85 +357,64 @@ lispico-confetti -DDEBUG -Dlimit=u32:123 -Doffset=i32:-123 \
   -Dratio=f32:1.25 '-Dmessage=s:Hello there' -Dtarget=name:foo program.confetti
 ```
 
-All definitions share one context and take effect in encounter order, across
-includes, selected conditions and macro expansions. Values are resolved before
-replacing the old entry, and stored as snapshots rather than deferred
-expressions or aliases. A newly bound macro parameter takes precedence over
-existing global definitions of the same name in restricted value expressions.
-A subsequent `define` of that name takes precedence over the parameter, even
-if the value does not change. Removing that definition reveals the parameter
-again. The definition remains global, so changes in nested expansions and
-included files take effect in encounter order as well:
+Definitions take effect in encounter order across includes, selected
+conditions and macro expansions. Macro parameters shadow earlier definitions;
+a subsequent definition shadows the parameter until removed. Definitions are
+global. Within macros, bound names are automatically substituted, including
+in function-name positions. Outside macros, ordinary runtime names remain
+unchanged unless explicitly expanded.
+
+Use explicit reduction when updating a counter; otherwise a definition can
+accumulate expression trees or contain a self-reference:
 
 ```confetti
-define "smth" "hello"
-define "smth2" "there"
-macro "greet" args smth {
-  println {descend {type s smth}; " "; descend {type s smth2}}
-}
-expand-macro "greet" "hi" # Prints “hi there”.
+define "i" 0
+define "i" {descend {i + 1}}
 ```
+
+The previous binding is available while constructing the replacement AST.
+Forward references are allowed. Dedicated circular-dependency and infinite-
+reduction detection is deferred; existing parser limits still apply.
+
+Authored references inside a macro are substituted when constructing a
+stored AST, but inserted fragments are not recursively substituted:
 
 ```confetti
-macro "test" args foo {
-  define "foo" {show foo}
-  error {show foo}
+define "FOO" {2 + x}
+macro "save" args x {
+  define "SAVED" FOO
+  define "CAPTURED" {2 + x}
 }
-expand-macro "test" {descend {1 < 2}}
-# Parsing fails with TYPE_STRING("TYPE_U32(1)").
+expand-macro "save" {5 - 3}
+expand SAVED # (+ 2 x)
+expand CAPTURED # (+ 2 (- 5 3))
 ```
 
-The initializer reads the parameter before the definition is replaced.
-`type-is` and `type-is-not` follow the same encounter-order
-resolution rules, including definitions that shadow parameters.
+Stored or supplied syntax inserted into the runtime AST is not reprocessed
+for parse-time functions such as `define`, `expand-macro` or `when-defined`.
+Such calls remain ordinary runtime calls. Sequences are spliced in place.
 
-A bare name used as a `define` initializer must resolve to an existing
-compile-time value, including through macro parameter forwarding. An
-unresolved name is a parse-time error, never an implicit name literal.
-Construct a name explicitly with `type name "foo"`, regardless of
-whether a definition of that spelling exists. For example:
+`get` accepts a name or string key, which must be nonempty and contain no
+embedded NUL bytes. An absent target is a parse-time error. Explicitly
+constructed name literals (using `type name "foo"`) remain names; use
+`get` to resolve their spelling. String keys are not subject to the runtime
+symbol-name length limit.
 
 ```confetti
 define "foo" 123
-define "bar" foo # Copies the u32 value 123.
-define "baz" {type name "foo"} # Stores the literal name foo.
-```
-
-Stored name values are not implicitly looked up a second time. Use
-`get` to explicitly resolve a name or string-valued expression:
-
-```confetti
-define "foo" 123
-define "bar" {type name "foo"}
-100 + descend {get bar} # 223
-descend {get {type name "foo"}} # 123
-```
-
-`get` accepts exactly one expression yielding a `name` or string.
-It looks up the target using the ordinary restricted value-resolution rules
-and fails if that target is absent. The key must be nonempty and contain
-no embedded NUL bytes. If the target stores another name or string, the
-result is that literal, not a further implicit lookup. String keys are not
-subject to the runtime symbol-name length limit. For example:
-
-```confetti
-define "key" "foo"
-descend {get "foo"} # 123
+define "key" {descend {type name "foo"}}
 descend {get key} # 123
 descend {get {str "f" "oo"}} # 123
 ```
 
-The operation returns a value within restricted expressions.
-Use `descend {id NAME}` to emit a definition’s literal value without
-indirection. Syntax-inspection operations such as `stringify` and
-`show` still accept raw name syntax. All internal function operands,
-including the conversion target of `type`, are value expressions.
-Operation names remain syntax positions. Ordinary
-runtime names and raw macro syntax substitution are unaffected.
+Syntax inspection preserves the stored or supplied AST kind. `stringify`
+and `show` render literal values, not entire expression trees. Arithmetic
+and other value-consuming functions reduce operands as needed without
+changing the stored AST.
 
 Presence tests are independent of truth values: a definition containing
 `0` or `""` still satisfies `is-defined` and `when-defined`. Numeric
-values may be tested for truth in restricted boolean expressions.
+values may be tested for truth in parse-time boolean expressions.
 
 ```confetti
 # Run with `-DDEBUG=i32:42`.
@@ -440,11 +425,11 @@ define "DEBUG" # Restores presence with the default u32 value 1.
 when-defined "DEBUG" {println "Defined again"}
 ```
 
-Both forms accept a restricted parse-time expression producing a string as
+Both forms accept a parse-time expression producing a string as
 the key. For example:
 
 ```confetti
-define "foo" {str "some" "-" "name"}
+define "foo" {descend {str "some" "-" "name"}}
 define {id foo; 123}
 define {str "b" "ar"; 321}
 descend {type s some-name} # "123"
@@ -453,10 +438,11 @@ undefine {str "some-" "name"}
 ```
 
 A standalone `bar` is still a zero-argument runtime call; `descend {id bar}`
-is required to emit the compile-time value. Keys must be nonempty strings
-without embedded NUL bytes, a leading dash or an `=` character. Both the key
-and the value are resolved before the entry is modified. CLI `name` values
-follow the symbol-key size and nonempty requirements of `type name`.
+or `expand bar` is required to insert the parse-time binding. Keys must be
+nonempty strings without embedded NUL bytes, a leading dash or an `=`
+character. The key is reduced and the AST is captured before the entry is
+modified. CLI `name` values follow the symbol-key size and nonempty
+requirements of `type name`.
 Both operations are allowed before `include-once` and consume no runtime
 expressions, symbols, expression allocations or program instruction metadata.
 Source changes are stored separately from borrowed host definitions. An
@@ -473,7 +459,7 @@ normalizer retains conditional bodies and defers lowering errors in those
 bodies until the corresponding branch is selected. This lets a condition in
 a macro template observe flags defined *after* the macro was declared, and a
 nested condition observe definitions in earlier siblings of the same block.
-Instructions take restricted parse-time name and argument expressions and are
+Instructions take parse-time name and argument expressions and are
 collected for the host, including custom instruction names. The name must
 resolve to a nonempty string without embedded NUL bytes. Arguments must resolve
 to `u32`, `i32`, `f32`, or string values; `name` values are rejected. For
@@ -522,7 +508,7 @@ assert {42 == expand-macro "answer"}
 As with `fn`, `var-args` accepts any number of arguments when no formal
 names are supplied, or at least the number of declared names otherwise.
 `args` still requires exact arity. Every macro invocation has an implicit
-restricted `argc` (`u32`) counting all supplied source arguments, including
+parse-time `argc` (`u32`) counting all supplied source arguments, including
 the named ones. Use `descend argc` to emit the count; a bare `argc` in
 ordinary syntax is still a runtime name unless explicitly declared as a
 macro parameter. A parameter named `argc` shadows the implicit binding.
@@ -530,8 +516,8 @@ The usual encounter-order definition rules also apply.
 
 `macro-get-arg INDEX` selects a zero-based argument, including named ones.
 The index must resolve to a `u32` within the actual argument count.
-Outside restricted expressions the helper substitutes raw syntax, like a
-named parameter; inside restricted expressions it resolves the selected
+Outside parse-time expressions the helper substitutes raw syntax, like a
+named parameter; inside parse-time expressions it resolves the selected
 argument in its caller’s environment. It is not a runtime function.
 
 ```confetti
@@ -542,7 +528,7 @@ macro "sum" var-args first {
     define "i" 1
     macro-while i < argc seq {
       macro-get-arg i
-      define "i" {i + 1}
+      define "i" {descend {i + 1}}
     }
     undefine "i"
   }
@@ -587,7 +573,7 @@ when substituting a function or operator name.
 
 The ordinary declaration-block syntax, `macro "identity" {args "x"; id x}`,
 is also supported. Both macro declaration and expansion names can be
-computed using restricted expressions:
+computed using parse-time expressions:
 
 ```confetti
 macro {
@@ -622,14 +608,23 @@ source registry. Existing parser entry points remain available.
 This section documents Confetti notation for Lispico’s implemented parse-time
 extensions. See Lispico’s parse-time extensions for the shared expression-tree
 semantics. All transformations happen during parsing, never by evaluating
-runtime functions. Structural directives consume restricted values directly;
-`descend` emits one restricted value into ordinary expression syntax.
-`macro-get-arg` substitutes argument syntax and also works in restricted
+runtime functions. Structural directives consume parse-time values or AST
+fragments directly;
+`descend` emits one descended value into ordinary expression syntax.
+`expand NAME` inserts stored AST without reduction, splicing sequences in
+place. It works inside and outside macros.
+`macro-get-arg` substitutes argument syntax and also works in parse-time
 expressions, like a named macro argument.
+
+#### `expand` — inserting stored AST
+
+`expand NAME` inserts the syntax of a parse-time binding, without reduction
+or recursive processing of inserted parse-time calls. Sequences splice their
+elements in place, and the short form of `define` expands as `1`.
 
 #### `descend` — emitting parse-time literals
 
-`descend` evaluates one restricted parse-time expression and emits its
+`descend` evaluates one parse-time expression and emits its
 resulting literal without a runtime wrapper. Numeric types are preserved;
 boolean results are `u32` values `0` or `1`. Resolved names (bound macro
 arguments or names produced by `type`) become runtime name
@@ -647,13 +642,13 @@ descend {or 1 {type-is unknown u32}}
 # Emits 1 without evaluating the second operand.
 ```
 
-All internal function names remain ordinary call heads outside restricted
+All internal function names remain ordinary call heads outside parse-time
 expressions. A runtime counterpart uses its runtime semantics there. Use
-`descend` to emit a restricted result; nested operands and directives such as
+`descend` to emit a parse-time result; nested operands and directives such as
 `define`, `instruction`, `error`, and `macro-assert` need no additional bridge.
 
 `str` concatenates zero or more parse-time strings, including strings
-produced by other restricted functions. It inserts no separators, preserves
+produced by other parse-time functions. It inserts no separators, preserves
 embedded NUL bytes, and returns `""` with no arguments. Numeric results
 require explicit stringification or conversion. Use a single argument block
 for multiple nested expressions:
@@ -695,7 +690,7 @@ macro-if { is-defined "DEBUG" && not-defined "RELEASE" } seq {
 ```
 
 `macro-if` works at top level, in included files, inside macros, and inside
-other selected parse-time conditions. It uses the same typed compile-time
+other selected parse-time conditions. It uses the same typed parse-time
 definitions as `-D`, `define`, `undefine`, `when-defined`, and
 `when-not-defined`. Only the selected branch is expanded. Confetti normalizes
 branch syntax without evaluating it; semantic lowering diagnostics are deferred
@@ -764,7 +759,7 @@ when an explicit runtime scope is intended.
 define "i" 0
 macro-repeat 5 seq {
   descend i
-  define "i" {i + 1}
+  define "i" {descend {i + 1}}
 }
 undefine "i"
 # Emits five sibling literals: 0 1 2 3 4.
@@ -772,7 +767,7 @@ undefine "i"
 define "i" 0
 macro-while i < 5 seq {
   descend i
-  define "i" {i + 1}
+  define "i" {descend {i + 1}}
 }
 undefine "i"
 # Emits the same five literals.
@@ -833,8 +828,8 @@ The first condition translates **without `id`** to Lispico:
 ```
 
 The Lispico parser evaluates **only known parse-time operations**.
-Internal parse-time functions resolve their operands during parsing and return
-values only in restricted expressions. Use `descend` in ordinary source.
+Parse-time value functions resolve their operands during parsing and return
+values only in parse-time expressions. Use `descend` in ordinary source.
 
 | Internal parse-time function   | Meaning                                |
 | ---                            | ---                                    |
@@ -887,9 +882,9 @@ literal strings, not borrowed runtime views. None of these operations
 modifies its operands.
 
 ```confetti
-define "LOWER" {str-char "a"}
-define "UPPER" {LOWER - 32}
-define "LETTER" {str-from-chars UPPER}
+define "LOWER" {descend {str-char "a"}}
+define "UPPER" {descend {LOWER - 32}}
+define "LETTER" {descend {str-from-chars UPPER}}
 println {descend LETTER} # A
 ```
 
@@ -905,19 +900,19 @@ process environment. The emitted values do not read the environment again
 at runtime.
 
 ```confetti
-define "KEY" {str "HO" "ME"}
+define "KEY" {descend {str "HO" "ME"}}
 descend {env-var-has KEY}
 descend {env-var-read KEY "/"}
 ```
 
 `macro-assert` is a parse-time assertion, not a value-producing function.
 Structural directives (`include`, `instruction`, `macro`, `expand-macro`,
-`when-defined`, and `when-not-defined`) use restricted evaluation for their
+`when-defined`, and `when-not-defined`) use parse-time evaluation for their
 name, path and value operands. Their argument declarations and bodies retain
 their syntax-specific expansion rules.
 
 The following additional internal functions share their spelling with runtime
-operations. They also evaluate during parsing only in restricted contexts:
+operations. They also evaluate during parsing only in parse-time contexts:
 
 | Internal parse-time function         | Meaning                                          |
 | ---                                  | ---                                              |
@@ -939,7 +934,7 @@ truth conversion and diagnostics. Unlike `and` and `or`, they eagerly
 resolve all operands from left to right. Numeric types may be mixed, and
 both operations return normalized `u32` booleans. Empty `xor` is false;
 `not` requires exactly one operand. The runtime argument capacity does
-not apply to restricted `xor`. A skipped operand of an outer `and` or `or`
+not apply to parse-time `xor`. A skipped operand of an outer `and` or `or`
 is still not evaluated. Ordinary `not` and `xor` calls remain runtime calls.
 
 ```confetti
@@ -954,23 +949,23 @@ arithmetic, overflow checks and finite-value behavior are unchanged. In
 particular, unsigned basic arithmetic wraps modulo 2³², signed overflow
 fails, and operations that permit non-finite `f32` results at runtime also
 permit them during parsing. No runtime argument capacity limit applies to
-restricted arithmetic. The arguments are resolved eagerly from left to right.
+parse-time arithmetic. The arguments are resolved eagerly from left to right.
 Generated numeric results have canonical spelling and retain their exact
 typed bits; they are not reparsed from decimal text.
 
-The [bitwise operations](#bitwise-operators) also use the shared restricted
+The [bitwise operations](#bitwise-operators) also use the shared parse-time
 numeric evaluator. `bit-cast` and other bitwise functions remain runtime calls
-outside a restricted expression; use `descend` to emit their values.
+outside a parse-time expression; use `descend` to emit their values.
 
 ```confetti
-define "MASK" {1 << 7}
+define "MASK" {descend {1 << 7}}
 macro-assert {MASK == 128}
 descend {MASK | 15}
 descend {bit-cast f32 0x3F800000}
 ```
 
 ```confetti
-define "CAPACITY" {80 * 25}
+define "CAPACITY" {descend {80 * 25}}
 macro-assert {CAPACITY == 2000}
 descend {CAPACITY + 1}
 descend {type s {2 ** 10}}
@@ -991,20 +986,20 @@ parameter. The type predicates and `type` resolve their type operands
 using ordinary encounter-order lookup. All predicates produce `u32` booleans.
 
 ```confetti
-define "FLAG" false
+define "FLAG" {descend false}
 2 + descend {is-defined {str "FL" "AG"}} # 3
 descend {not-defined "FLAG"} # 0
-define "KEY" {type name "FLAG"}
+define "KEY" {descend {type name "FLAG"}}
 descend {is-defined KEY} # 1
 descend {not-defined {type name "MISSING"}} # 1
-define "TYPE" i32
+define "TYPE" {descend i32}
 descend {type TYPE 42}
 descend {type {get "s"; 42}} # "42"
 descend true # 1
 descend false # 0
 ```
 
-The parser initially defines these ordinary compile-time values:
+The parser initially defines these ordinary parse-time values:
 
 | Name    | `u32` value           |
 | ---     | ---:                  |
@@ -1048,33 +1043,32 @@ definitions are independent of their runtime counterparts. Use
 `type name "true"` to produce literal name syntax instead of the defined
 value.
 
-Ordinary restricted expressions are reduced before classification. Named
-and indexed macro arguments instead preserve supplied expression lists,
-even if the lists could be reduced to restricted values. This also applies
-to forwarded arguments and arguments captured into generated macros. Use
-an explicit `descend` at the expansion site or the inspection site to
-request reduction. Other restricted operations still reduce arguments
-normally. Bare names continue to follow encounter-order definition lookup.
+Ordinary parse-time expressions are reduced before classification. Named
+and indexed macro arguments and definitions instead expose their stored or
+supplied AST kind. A supplied defined name remains `name`, and an expression
+list remains `expr`. Explicit `descend` requests reduction.
 
 ```confetti
-macro-assert {type-is {20 + 22; id u32}}
+define "FOO" 42
 macro "inspect" args x {
-  macro-assert {type-is x expr}
+  macro-assert {type-is x name}
+  macro-assert {stringify x == "FOO"}
+  macro-assert {type-is {macro-get-arg 0; id name}}
   macro-assert {type-is {descend x; id u32}}
 }
-expand-macro "inspect" {20 + 22}
+expand-macro "inspect" FOO
 ```
 
-The type identifier `expr` is a normal restricted value, distinct from
+The type identifier `expr` is a normal parse-time value, distinct from
 Confetti’s `expr { … }` translation helper. In positions that expect a
 standalone source expression, use `id expr` to refer to the identifier.
 
 ```confetti
-define "TYPE" u32
+define "TYPE" {descend u32}
 descend {type-is {123 < 321; id TYPE}} # 1
 descend {type-is-not {123 < 321; 3}} # 1
 arr-new "foo" {descend u32; 16}
-define "ARR-TYPE" u32
+define "ARR-TYPE" {descend u32}
 arr-new "bar" {descend ARR-TYPE; 16}
 ```
 
@@ -1087,8 +1081,8 @@ String literals compare their actual bytes using the evaluator’s
 versus string, or any other incompatible type combination, also fails during
 parsing **if reached**.
 
-Inside restricted comparisons, bare operands such as `left` and `right`
-refer to declared macro parameters or global compile-time definitions, not
+Inside parse-time comparisons, bare operands such as `left` and `right`
+refer to declared macro parameters or global parse-time definitions, not
 standalone unquoted name literals. Resolved literal values may be compared
 when their types match, including names with `==` and `!=`, which compare
 their exact spelling. A bare operand without a binding or definition is a
@@ -1116,7 +1110,7 @@ macro "check-spelling" args value seq {
 }
 ```
 
-Explicit conversions use `type` within restricted expressions:
+Explicit conversions use `type` within parse-time expressions:
 
 ```confetti
 macro "compare" args left right seq {
@@ -1130,12 +1124,12 @@ macro "compare" args left right seq {
 
 The conversion has exactly the runtime `(type)` conversion semantics,
 including bounds checks and numeric formatting; the comparison is then
-strict between two `f32` literal values. Restricted `type` never invokes
+strict between two `f32` literal values. Parse-time `type` never invokes
 the runtime evaluator.
 
 #### `stringify`, `type`, and `show`
 
-All three functions accept restricted values, including raw names where
+All three functions accept parse-time values, including raw names where
 applicable, bound macro arguments and supported internal function results.
 They do not execute runtime-only calls or look up runtime variables.
 
@@ -1158,11 +1152,11 @@ expand-macro "print-number-spelling" 1_000_000
 # Expands to: (println "1_000_000")
 ```
 
-`type TYPE VALUE` is a conversion within restricted expressions.
+`type TYPE VALUE` is a conversion within parse-time expressions.
 Use `descend` to emit its resulting typed literal into the Lispico tree.
 Its conversions, range checks, numeric truncation, and string formatting
-match runtime `(type)` for scalar types. `TYPE` is a restricted
-expression resolving to a supported `u32` type number. Initial type
+match runtime `(type)` for scalar types. `TYPE` is a parse-time expression
+resolving to a supported `u32` type number. Initial type
 definitions, macro parameters, and computed type identifiers all work.
 The `name` target is parse-time only and converts strings into name
 expressions. Unquoted names are not runtime variable references and cannot
@@ -1214,7 +1208,7 @@ converted literals use their new type and canonical representation:
 | `foo`                         | `TYPE_NAME(foo)`         |
 | `type i32 123` (nested block) | `TYPE_I32(123)`          |
 
-Both `stringify` and `show` accept supported restricted expressions.
+Both `stringify` and `show` accept supported parse-time expressions.
 Unsupported runtime-only calls cause a parse-time failure. Nested macro
 forwarding preserves
 numeric literal types and original spellings until an explicit transformation
@@ -1230,7 +1224,7 @@ reports the default message `Parse-time error`. Literal strings, substituted
 string arguments (including nested forwarding), and string-producing
 literal transformations are supported.
 Non-string results and unsupported runtime-only calls are rejected.
-Restricted `str` and `type` use their parse-time implementations.
+Parse-time `str` and `type` use their parse-time implementations.
 
 ```confetti
 error "Expected " "a supported configuration" "."
@@ -1261,7 +1255,7 @@ The diagnostic is bounded by `ERR_MSG_SIZE`, with an embedded NUL terminating
 its visible message, just as in Lispico. All arguments are validated even
 when the message has been truncated.
 
-`error` accepts string-valued restricted expressions directly. As with
+`error` accepts string-valued parse-time expressions directly. As with
 ordinary Confetti calls, multiple expression arguments can share one native
 argument block. A trailing block ends the directive; do not interleave
 separate trailing blocks and inline arguments. For example:
@@ -1282,7 +1276,7 @@ followed by zero or more parse-time string expressions. Numeric zero is
 false and nonzero is true. Every message fragment is resolved and validated
 in encounter order even when the assertion succeeds, like runtime `assert`.
 An argument block permits the condition and message to contain nested
-restricted expressions without invoking the runtime evaluator.
+parse-time expressions without invoking the runtime evaluator.
 
 ```confetti
 define "LIMIT" 100
@@ -1391,7 +1385,7 @@ the registration appeared inside an ordinary `do` or argument list.
 
 ```confetti
 macro "calculate" args a b {
-  define "temporary" {a + b}
+  define "temporary" {descend {a + b}}
   macro-defer {undefine "temporary"}
   descend {temporary * 2}
 }
@@ -2007,7 +2001,7 @@ using Confetti’s native operator and operand arguments.
 
 A logical chain can likewise continue a plain call with inline arguments
 across several native directives. The following `id` block is one expression,
-not a sequence. The same grouping works in restricted expressions such as
+not a sequence. The same grouping works in parse-time expressions such as
 `macro-assert` conditions:
 
 ```confetti

@@ -173,7 +173,8 @@ int main(void) {
     "id v\n", NULL, 42, 0);
   check_program(&interpreter,
     "macro \"one\" args x {x + 1}\n"
-    "expand-macro \"one\" {expand-macro \"one\" 40}\n", NULL, 42, 0);
+    "macro \"twice\" args x {expand-macro \"one\" x + 1}\n"
+    "expand-macro \"twice\" 40\n", NULL, 42, 0);
   check_program(&interpreter,
     "macro \"generate\" args n {\n"
     "  macro \"inner\" args x {x + n}\n"

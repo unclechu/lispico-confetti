@@ -52,12 +52,12 @@ static void check_program(
     &error,
     &diagnostic
   );
-  if (!success) fprintf(stderr, "Parse failed: %s\n", error);
+  if (!success) fprintf(stderr, "Parse failed: %s\nSource: %s\n", error, source);
   assert(success);
   assert(metadata.instructions_count == instruction_count);
   EvalOutcome result = evaluate(interpreter, NULL, NULL);
   if (result.kind != EVAL_OK)
-    fprintf(stderr, "Evaluation failed: %s\n", result.as.fail_msg);
+    fprintf(stderr, "Evaluation failed: %s\nSource: %s\n", result.as.fail_msg, source);
   assert(result.kind == EVAL_OK);
   assert(result.result.kind == SYM_VARIABLE);
   assert(result.result.as.value.type == TYPE_U32);
@@ -355,7 +355,7 @@ int main(void) {
       "    define \"i\" 1\n"
       "    macro-while i < argc seq {\n"
       "      macro-get-arg i\n"
-      "      define \"i\" {i + 1}\n"
+      "      define \"i\" {descend {i + 1}}\n"
       "    }\n"
       "    undefine \"i\"\n"
       "  }\n"
@@ -513,7 +513,7 @@ int main(void) {
     check_program(
       &interpreter,
       "macro \"pick\" var-args {macro-get-arg 0}\n"
-      "expand-macro \"pick\" {expand-macro \"pick\" 42}",
+      "expand-macro \"pick\" 42",
       NULL,
       42,
       0,
@@ -719,7 +719,7 @@ int main(void) {
     );
     check_program(
       &interpreter,
-      "macro \"choose\" args x {macro-if {type-is x u32} seq {define \"TEMP\" x; "
+      "macro \"choose\" args x {macro-if {type-is x u32} seq {define \"TEMP\" {descend x}; "
       "macro-defer {macro-if {TEMP == 40} seq {descend TEMP; undefine \"TEMP\"} "
       "else {error \"late\"}}; 2} else {macro-defer {error \"excluded\"}}}; "
       "+ {expand-macro \"choose\" 40}; macro-assert {not-defined \"TEMP\"}",
@@ -870,9 +870,9 @@ int main(void) {
   // Only the six emitted literals survive; loop control operands and
   // definition updates must not occupy runtime expression slots.
   const char *loop_source =
-    "define \"i\" 1; macro-repeat 2 seq {descend i; define \"i\" {i + 1}; "
-    "descend i; define \"i\" {i + 1}}; "
-    "macro-while i <= 6 seq {descend i; define \"i\" {i + 1}}";
+    "define \"i\" 1; macro-repeat 2 seq {descend i; define \"i\" {descend {i + 1}}; "
+    "descend i; define \"i\" {descend {i + 1}}}; "
+    "macro-while i <= 6 seq {descend i; define \"i\" {descend {i + 1}}}";
   assert(parse_confetti_source(
     &interpreter,
     loop_source,
@@ -895,7 +895,7 @@ int main(void) {
   for (int mapped = 0; mapped <= 1; ++mapped) {
     check_program(
       &interpreter,
-      "define \"n\" 3; 30 + {macro-repeat n seq {descend n; define \"n\" {n + 1}}}",
+      "define \"n\" 3; 30 + {macro-repeat n seq {descend n; define \"n\" {descend {n + 1}}}}",
       NULL,
       42,
       0,
@@ -903,7 +903,7 @@ int main(void) {
     );
     check_program(
       &interpreter,
-      "define \"i\" 0; macro-repeat 5000 {define \"i\" {i + 1}}; macro-assert {i == "
+      "define \"i\" 0; macro-repeat 5000 {define \"i\" {descend {i + 1}}}; macro-assert {i == "
       "5000}; 42",
       NULL,
       42,
@@ -913,7 +913,7 @@ int main(void) {
     check_program(
       &interpreter,
       "define \"i\" 0; 30 + {macro-repeat 2 seq {macro-while i < 3 seq {2; define \"i\" "
-      "{i + 1}}; define \"i\" 0}}",
+      "{descend {i + 1}}}; define \"i\" 0}}",
       NULL,
       42,
       0,
@@ -948,7 +948,7 @@ int main(void) {
     check_program(
       &interpreter,
       "macro \"loop\" args n {macro-defer {undefine \"i\"}; define \"i\" 0; macro-repeat "
-      "n seq {macro-defer {descend i}; descend i; define \"i\" {i + 1}}}; 30 + "
+      "n seq {macro-defer {descend i}; descend i; define \"i\" {descend {i + 1}}}}; 30 + "
       "{expand-macro \"loop\" 3}; macro-assert {not-defined \"i\"}",
       NULL,
       42,
@@ -966,7 +966,7 @@ int main(void) {
     );
     check_program(
       &interpreter,
-      "define \"i\" 0; macro-while i < 2 seq {macro-if i == 1 {42}; define \"i\" {i + 1}}",
+      "define \"i\" 0; macro-while i < 2 seq {macro-if i == 1 {42}; define \"i\" {descend {i + 1}}}",
       NULL,
       42,
       0,
@@ -1027,7 +1027,7 @@ int main(void) {
     );
     check_parse_failure(
       &interpreter,
-      "define \"cond\" true; macro-while cond {define \"cond\" \"invalid\"}",
+      "define \"cond\" {descend true}; macro-while cond {define \"cond\" \"invalid\"}",
       "condition must be a numeric value",
       mapped
     );
@@ -1045,7 +1045,7 @@ int main(void) {
     );
     check_parse_failure_impl(
       &interpreter,
-      "define \"i\" 0; macro-repeat 3 seq {define \"i\" {i + 1}; macro-if i == 2 {error "
+      "define \"i\" 0; macro-repeat 3 seq {define \"i\" {descend {i + 1}}; macro-if i == 2 {error "
       "\"later iteration\"}}; error \"after loop\"",
       "later iteration",
       mapped,
@@ -1105,7 +1105,7 @@ int main(void) {
       &interpreter,
       "macro \"inner\" args key {macro-defer {undefine key}; "
       "macro-defer {descend {get key}}; define {id key; 20}; 1}; "
-      "macro \"outer\" args x {define \"TEMP\" x; "
+      "macro \"outer\" args x {define \"TEMP\" {descend x}; "
       "macro-defer {undefine \"TEMP\"}; macro-defer {descend TEMP}; "
       "expand-macro \"inner\" \"OTHER\"; "
       "macro-assert {not-defined \"OTHER\"}; define \"TEMP\" 21}; "
@@ -1115,12 +1115,11 @@ int main(void) {
       0,
       mapped
     );
-    // Raw arguments can register defers on the current invocation. The
-    // deferred operand must retain its caller’s binding environment.
+    // An authored deferred operand retains its macro’s binding environment.
     check_program(
       &interpreter,
       "macro \"identity\" args value {id value; 2}; "
-      "macro \"outer\" args x {expand-macro \"identity\" {macro-defer {descend x}}; 3}; "
+      "macro \"outer\" args x {macro-defer {descend x}; expand-macro \"identity\" {seq {}}; 3}; "
       "+ {expand-macro \"outer\" 37}",
       NULL,
       42,
@@ -1286,7 +1285,7 @@ int main(void) {
 
   check_program(
     &interpreter,
-    "macro \"one\" args \"x\" {+ x 1}; expand-macro \"one\" {expand-macro \"one\" 40}",
+    "macro \"one\" args \"x\" {+ x 1}; expand-macro \"one\" {40 + 1}",
     NULL,
     42,
     0,
@@ -1430,9 +1429,9 @@ int main(void) {
       "assert {descend {HOST == 41}}\n"
       "define \"HOST\" 42\n"
       "assert {descend {HOST == 42}}\n"
-      "define \"HOST\" {type i32 HOST}\n"
+      "define \"HOST\" {descend {type i32 HOST}}\n"
       "assert {descend {HOST == {type i32 42}}}\n"
-      "define \"HOST\" HOST\n"
+      "define \"HOST\" {descend HOST}\n"
       "assert {id {descend {show HOST}} == \"TYPE_I32(42)\"}\n"
       "undefine \"HOST\"\n"
       "assert {descend {not-defined \"HOST\"}}\n"
@@ -1443,9 +1442,9 @@ int main(void) {
       "assert {id {descend {or ZERO}} == 0}\n"
       "when-defined \"ZERO\" {define \"TEXT\" \"a\\\\0b\"}\n"
       "assert {descend {TEXT == \"a\\\\0b\"}}\n"
-      "define \"TEXT\" {str TEXT \"c\"}\n"
+      "define \"TEXT\" {descend {str TEXT \"c\"}}\n"
       "assert {descend {TEXT == \"a\\\\0bc\"}}\n"
-      "define \"COPY\" TEXT\n"
+      "define \"COPY\" {descend TEXT}\n"
       "undefine \"TEXT\"\n"
       "assert {descend {COPY == \"a\\\\0bc\"}}\n"
       "define \"EMPTY\" \"\"\n"
@@ -1457,18 +1456,18 @@ int main(void) {
       "define \"N\" 1.25\n"
       "assert {id {descend {show N}} == \"TYPE_F32(1.25)\"}\n"
       "define \"foo\" 123\n"
-      "define \"bar\" foo\n"
-      "define \"baz\" {type name \"foo\"}\n"
-      "define \"copy-name\" baz\n"
+      "define \"bar\" {descend foo}\n"
+      "define \"baz\" {descend {type name \"foo\"}}\n"
+      "define \"copy-name\" {descend baz}\n"
       "assert {descend {bar == 123}}\n"
       "assert {id {descend {show baz}} == \"TYPE_NAME(foo)\"}\n"
       "assert {id {descend {show copy-name}} == \"TYPE_NAME(foo)\"}\n"
-      "macro \"save\" args value {define \"SAVED-NAME\" value}\n"
+      "macro \"save\" args value {define \"SAVED-NAME\" {descend value}}\n"
       "macro \"forward\" args value {expand-macro \"save\" value}\n"
       "expand-macro \"forward\" {descend {type name \"unbound\"}}\n"
       "assert {id {descend {show SAVED-NAME}} == \"TYPE_NAME(unbound)\"}\n"
       "assert {id {descend {stringify unbound}} == \"unbound\"}\n"
-      "define \"N\" {type name {str \"some-\" \"name\"}}\n"
+      "define \"N\" {descend {type name {str \"some-\" \"name\"}}}\n"
       "define \"some-name\" 99\n"
       "assert {id {descend {show N}} == \"TYPE_NAME(some-name)\"}\n"
       "var \"some-name\" 9\n"
@@ -1478,14 +1477,14 @@ int main(void) {
       "macro \"shadow\" args PARAM {\n"
       "  assert {id {descend {str PARAM \" \" SUFFIX}} == \"hi there\"}\n"
       "  assert {descend {type-is PARAM s}}\n"
-      "  define \"SAVED\" PARAM\n"
+      "  define \"SAVED\" {descend PARAM}\n"
       "}\n"
       "expand-macro \"shadow\" \"hi\"\n"
       "assert {descend {PARAM == \"global\"}}\n"
       "assert {descend {SAVED == \"hi\"}}\n"
       "when-defined \"ABSENT\" {define \"PARAM\" 0}\n"
       "assert {descend {PARAM == \"global\"}}\n"
-      "define \"PARAM\" {or {0; 1; error \"unreachable\"}}\n"
+      "define \"PARAM\" {descend {or {0; 1; error \"unreachable\"}}}\n"
       "assert {descend {id PARAM}}\n"
       "42\n",
       &earlier_host,
@@ -1516,7 +1515,7 @@ int main(void) {
       "  assert {descend {x == 1}}\n"
       "  expand-macro \"inner\" 7\n"
       "  assert {descend {x == 4}}\n"
-      "  define \"x\" {show x}\n"
+      "  define \"x\" {descend {show x}}\n"
       "  assert {descend {x == \"TYPE_U32(4)\"}}\n"
       "  assert {descend {type-is x s}}\n"
       "  undefine \"x\"\n"
@@ -1558,13 +1557,13 @@ int main(void) {
     check_program(
       &interpreter,
       "define \"value\" 42\n"
-      "define \"key\" {str \"val\" \"ue\"}\n"
+      "define \"key\" {descend {str \"val\" \"ue\"}}\n"
       "macro-assert {get \"value\" == 42}\n"
       "macro-assert {get key == 42}\n"
       "macro-assert {get {str \"val\" \"ue\"} == 42}\n"
-      "define \"long-compile-time-definition-key-beyond-the-runtime-symbol-name-limit-123\" 42\n"
+      "define \"long-parse-time-definition-key-beyond-the-runtime-symbol-name-limit-123\" 42\n"
       "macro-assert {get "
-      "\"long-compile-time-definition-key-beyond-the-runtime-symbol-name-limit-123\" == 42}\n"
+      "\"long-parse-time-definition-key-beyond-the-runtime-symbol-name-limit-123\" == 42}\n"
       "macro \"check\" args value {\n"
       "  macro-assert {get \"value\" == 7; show value}\n"
       "  define \"value\" 42\n"
@@ -1645,7 +1644,7 @@ int main(void) {
     check_parse_failure(
       &interpreter,
       "macro-assert {1; get \"missing\"}",
-      "references an undefined compile-time name",
+      "references an undefined parse-time name",
       mapped
     );
     check_parse_failure_impl(
@@ -1677,20 +1676,20 @@ int main(void) {
     check_parse_failure(
       &interpreter,
       "descend {get \"missing\"}",
-      "references an undefined compile-time name",
+      "references an undefined parse-time name",
       mapped
     );
     // The computed key can borrow the very definition being replaced or removed.
     check_program(
       &interpreter,
-      "define \"key\" {str \"some-\" \"name\"}\n"
+      "define \"key\" {descend {str \"some-\" \"name\"}}\n"
       "define {id key; 123}\n"
       "define {str \"b\" \"ar\"; 321}\n"
       "assert {descend {bar == 321}}\n"
-      "define \"target\" {type name key}\n"
+      "define \"target\" {descend {type name key}}\n"
       "assert {id {100 + descend {get target}} == 223}\n"
       "assert {descend {get {type name \"some-name\"}} == 123}\n"
-      "define \"alias\" {type name \"target\"}\n"
+      "define \"alias\" {descend {type name \"target\"}}\n"
       "assert {descend {show {get alias}} == \"TYPE_NAME(some-name)\"}\n"
       "assert {descend {get {get alias}} == 123}\n"
       "macro \"get-arg\" args x {descend {get {type name \"x\"}}}\n"
@@ -1707,7 +1706,7 @@ int main(void) {
     );
     check_parse_failure_impl(
       &interpreter,
-      "macro \"test\" args foo {define \"foo\" {show foo}; error {show foo}}; "
+      "macro \"test\" args foo {define \"foo\" {descend {show foo}}; error {show foo}}; "
       "expand-macro \"test\" {descend {1 < 2}}",
       "TYPE_STRING(\"TYPE_U32(1)\")",
       mapped,
@@ -1733,8 +1732,8 @@ int main(void) {
     );
     check_parse_failure(
       &interpreter,
-      "define \"ref\" {type name \"missing\"}; descend {get ref}",
-      "(get) references an undefined compile-time name",
+      "define \"ref\" {descend {type name \"missing\"}}; descend {get ref}",
+      "(get) references an undefined parse-time name",
       mapped
     );
     check_parse_failure(
@@ -1757,29 +1756,29 @@ int main(void) {
     );
     check_parse_failure(
       &interpreter,
-      "\"partial\"; define \"X\" {println \"abc\"}",
-      "(define) expects a parse-time literal value",
+      "\"partial\"; define \"X\" {descend {println \"abc\"}}",
+      "Unsupported parse-time expression",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "define \"bar\" unknown-name",
-      "(define) references an undefined compile-time name",
+      "define \"bar\" {descend unknown-name}",
+      "Unbound macro parameter",
       mapped
     );
     check_parse_failure(
       &interpreter,
-      "define \"foo\" 123; undefine \"foo\"; define \"bar\" foo",
-      "(define) references an undefined compile-time name",
+      "define \"foo\" 123; undefine \"foo\"; define \"bar\" {descend foo}",
+      "Unbound macro parameter",
       mapped
     );
     check_parse_failure(
       &interpreter,
       "define \"value\" 123; "
-      "macro \"save\" args value {define \"bar\" value}; "
+      "macro \"save\" args value {define \"bar\" {descend value}}; "
       "macro \"forward\" args arg {expand-macro \"save\" arg}; "
-      "expand-macro \"forward\" unknown-name",
-      "(define) references an undefined compile-time name",
+      "expand-macro \"forward\" {println \"unreducible\"}",
+      "Unsupported parse-time expression",
       mapped
     );
     check_parse_failure(
@@ -2103,7 +2102,7 @@ int main(void) {
   for (int mapped = 0; mapped <= 1; ++mapped) {
     check_program(
       &interpreter,
-      "define \"KEY\" {str \"LISPICO_MACRO_TEST_\" \"PRESENT\"}\n"
+      "define \"KEY\" {descend {str \"LISPICO_MACRO_TEST_\" \"PRESENT\"}}\n"
       "macro-assert {env-var-has KEY}\n"
       "macro-assert {env-var-has \"LISPICO_MACRO_TEST_EMPTY\"}\n"
       "macro-assert {env-var-read KEY \"unused\" == \"original\"}\n"
@@ -2289,7 +2288,7 @@ int main(void) {
       "expand-macro \"literal\" {descend {20 + 22}}\n"
       "expand-macro \"literal\" 42\n"
       "define \"VALUE\" 42\n"
-      "expand-macro \"literal\" VALUE\n"
+      "expand-macro \"literal\" {descend VALUE}\n"
       "macro \"shadow\" args x {\n"
       "  macro-assert {type-is x expr}\n"
       "  define \"x\" 1\n"
@@ -2322,7 +2321,7 @@ int main(void) {
       "macro \"forward-index\" var-args {expand-macro \"capture-index\" {macro-get-arg 0}}\n"
       "expand-macro \"forward-index\" {1 / 0}\n"
       "expand-macro \"captured-index\"\n"
-      "define \"expr\" u32\n"
+      "define \"expr\" {descend u32}\n"
       "macro-assert {type-is 1 expr}\n"
       "macro-assert {type-is {foo; 101}}\n"
       "undefine \"expr\"\n"
@@ -2408,7 +2407,7 @@ int main(void) {
       "macro \"not-kind\" args x t {descend {type-is-not x t}}\n"
       "macro \"forward-kind\" args x {expand-macro \"kind\" {descend {type i32 x}; id i32}}\n"
       "assert {expand-macro \"kind\" foo name}\n"
-      "assert {expand-macro \"kind\" true u32}\n"
+      "assert {expand-macro \"kind\" true name}\n"
       "assert {expand-macro \"kind\" \"foo\" s}\n"
       "assert {expand-macro \"kind\" 10 u32}\n"
       "assert {expand-macro \"kind\" 1 u32}\n"
@@ -2480,6 +2479,24 @@ int main(void) {
       0,
       mapped
     );
+    // Stored ASTs own the captured syntax and preserve its expansion boundary.
+    check_program(
+      &interpreter,
+      "define \"FOO\" {2 + x}\n"
+      "macro \"save\" args x {define \"SAVED\" FOO}\n"
+      "expand-macro \"save\" {5 - 3}\n"
+      "undefine \"FOO\"\n"
+      "var \"x\" 40\n"
+      "expand SAVED",
+      NULL, 42, 0, mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"TREE\" seq {1 + 2; println \"owned\"}\n"
+      "define \"TREE\" {descend {1 / 0}}",
+      "division by zero",
+      mapped
+    );
     check_program(
       &interpreter,
       "define \"LATER\"\n"
@@ -2487,25 +2504,25 @@ int main(void) {
       "assert {descend {not-defined \"ABSENT\"}}\n"
       "define \"KEY\" \"LATER\"\n"
       "macro-assert {is-defined KEY}\n"
-      "define \"NAME-KEY\" {type name {str \"LA\" \"TER\"}}\n"
+      "define \"NAME-KEY\" {descend {type name {str \"LA\" \"TER\"}}}\n"
       "macro-assert {is-defined NAME-KEY}\n"
       "macro-assert {not-defined NAME-KEY == 0}\n"
       "undefine \"LATER\"\n"
       "macro-assert {not-defined NAME-KEY}\n"
       "macro-assert {is-defined NAME-KEY == 0}\n"
-      "macro \"presence\" args key {macro-assert {not-defined key}}\n"
+      "macro \"presence\" args key {macro-assert {not-defined {descend key}}}\n"
       "expand-macro \"presence\" NAME-KEY\n"
       "macro-assert {type-is true u32}\n"
       "macro-assert {false == 0}\n"
-      "define \"CONVERSION\" i32\n"
+      "define \"CONVERSION\" {descend i32}\n"
       "macro-assert {type-is {type CONVERSION 42; id i32}}\n"
       "macro-assert {type-is {type {get \"f32\"; 42}; id f32}}\n"
       "macro-assert {type 4 42 == \"42\"}\n"
       "macro-assert {type-is {type {1 < 2; 42}; id u32}}\n"
-      "define \"T\" u32\n"
+      "define \"T\" {descend u32}\n"
       "macro \"convert\" args T {\n"
       "  macro-assert {type-is {type T 42; id i32}}\n"
-      "  define \"T\" s\n"
+      "  define \"T\" {descend s}\n"
       "  macro-assert {type T 42 == \"42\"}\n"
       "  undefine \"T\"\n"
       "  macro-assert {type-is {type T 42; id i32}}\n"
@@ -3315,7 +3332,7 @@ int main(void) {
   ParseTimeDefinition include_host = { .name = "HOST" };
   write_file(
     include_path,
-    "define \"FROM_INCLUDE\" FROM_PARENT; descend {FROM_INCLUDE == \"shared\"}; "
+    "define \"FROM_INCLUDE\" {descend FROM_PARENT}; descend {FROM_INCLUDE == \"shared\"}; "
     "undefine \"FROM_PARENT\"; undefine \"HOST\"; descend {not-defined \"HOST\"}"
   );
   const char *included_condition =

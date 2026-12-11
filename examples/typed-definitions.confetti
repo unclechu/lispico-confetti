@@ -1,6 +1,6 @@
 define "amount" 1_000
 println {descend {show amount}}
-define "amount" {type i32 amount}
+define "amount" {descend {type i32 amount}}
 println {descend {show amount}}
 define "greeting" "hello"
 define "suffix" "there"
@@ -8,7 +8,7 @@ macro "greet" args greeting {
   println {descend {str greeting " " suffix}}
 }
 expand-macro "greet" "hi"
-define "target" {type name {str "some-" "name"}}
+define "target" {descend {type name {str "some-" "name"}}}
 var "some-name" 42
 assert {id {descend {id target}} == 42}
 undefine "amount"

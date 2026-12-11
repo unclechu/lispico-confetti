@@ -6,7 +6,7 @@ macro "sum" var-args first {
     define "i" 1
     macro-while i < argc seq {
       macro-get-arg i
-      define "i" {i + 1}
+      define "i" {descend {i + 1}}
     }
     undefine "i"
   }
