@@ -212,6 +212,24 @@ static void check_stringification(TestProgram *expanded, TestProgram *stringifie
   );
   assert(text != NULL && text->length == length);
   assert(memcmp(text->data, rendered, length) == 0);
+
+  // Show wraps the exact same rendered bytes, without allocating AST slots.
+  snprintf(source, sizeof(source), "%sdescend {show AST}", definition);
+  parse(stringified, source);
+  assert(stringified->interpreter.expression_count == 1u);
+  assert(stringified->interpreter.expression_allocation_count == 1u);
+  literal = &stringified->expressions[0];
+  assert(literal->kind == EXPR_STRING);
+  text = get_expression_allocation(&stringified->interpreter, literal->data);
+  // The prefix includes the opening parenthesis, but not the terminating NUL.
+  const char prefix[] = "TYPE_EXPR(";
+  size_t prefix_length = sizeof(prefix) - 1u;
+  assert(text != NULL);
+  assert(text->length == ((prefix_length + length) + 1u)); // +1 for the closing parenthesis.
+  assert(memcmp(text->data, prefix, prefix_length) == 0);
+  const char *shown = text->data;
+  assert(memcmp(shown + prefix_length, rendered, length) == 0);
+  assert(shown[prefix_length + length] == ')');
   free(rendered);
 }
 

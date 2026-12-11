@@ -1,3 +1,0 @@
-[FAIL] Parsing failed: examples/fail/macro-show-runtime-expression.confetti:1:1: (show) expects a literal
-1 | descend {show { println "x" }}
-  | ↑

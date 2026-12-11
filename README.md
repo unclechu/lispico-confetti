@@ -408,8 +408,8 @@ descend {get {str "f" "oo"}} # 123
 ```
 
 Syntax inspection preserves the stored or supplied AST kind. `stringify`
-renders literals and unreduced expression trees; `show` renders literal
-values with their types. Arithmetic and other value-consuming functions
+renders literals and unreduced expression trees; `show` renders the same
+syntax with its type. Arithmetic and other value-consuming functions
 reduce operands as needed without changing the stored AST.
 
 Presence tests are independent of truth values: a definition containing
@@ -842,7 +842,7 @@ values only in parse-time expressions. Use `descend` in ordinary source.
 | `bit-cast TYPE VALUE`          | Reinterpret all 32 numeric bits.              |
 | `type-of AST`                  | Return the type of an unreduced AST fragment. |
 | `stringify ARG`                | Render literal or expression syntax.          |
-| `show ARG`                     | Render a literal with its type.               |
+| `show ARG`                     | Render typed literal or expression.           |
 | `str STRING-EXPR…`             | Concatenate string expressions.               |
 | `str-len STRING`               | Byte count before the first NUL.              |
 | `str-size STRING`              | Full byte count, including NULs.              |
@@ -853,6 +853,83 @@ values only in parse-time expressions. Use `descend` in ordinary source.
 | `str-drop STRING N`            | Skip the first N bytes.                       |
 | `has-env-var KEY`              | Test environment variable presence.           |
 | `read-env-var KEY [DEFAULT]`   | Read an environment string.                   |
+
+#### Operand reduction rules
+
+Reduction is lazy: an expression remains syntax until `descend` explicitly
+requests reduction or a value-consuming parse-time function needs its
+value. Invoking a function is distinct from inspecting the AST representing
+that invocation. For example, inspecting an arithmetic call does not perform
+arithmetic, even when all of its operands are literals.
+
+**Value-consuming functions** reduce their operands as needed:
+
+- Arithmetic: `+`, `-`, `*`, `/`, `div`, `mod`, `floor`, `ceiling`, `round`,
+  `trunc`, `abs`, `min`, `max`, `clamp`, `pow`, `sqrt`, `log`, `log10`,
+  `exp`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `hypot`.
+- Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`.
+- Boolean operations: `and`, `or`, `not`, `xor`. `and` and `or` reduce only
+  operands reached by short-circuit evaluation.
+- Bitwise operations: `bit-and`, `bit-or`, `bit-xor`, `bit-not`, `bit-shl`,
+  `bit-shr`, `bit-sar`, `bit-rol`, `bit-ror`, `bit-cast`.
+- Optional bitwise operations (unless `LISPICO_NO_BITWISE_EXTRAS` is
+  defined): `bit-count`, `bit-clz`, `bit-ctz`, `bit-test`, `bit-set`,
+  `bit-clear`, `bit-toggle`, `bit-reverse`.
+- String operations: `str`, `str-from-chars`, `str-len`, `str-size`,
+  `str-char`, `str-slice`, `str-take`, `str-drop`.
+- Type conversion: `type` (both the target type and the operand).
+- Environment access: `has-env-var`, `read-env-var` (including an optional
+  default value).
+- Namespace inspection: `kind-of` (the string key, not the bound AST).
+- Explicit reduction: `descend`.
+- Standalone operations: `undefine` (name), `include` (path), `instruction`
+  (name and arguments), `macro-assert` (condition and diagnostic string
+  fragments, even on success), `error` (string fragments).
+
+**Syntax-consuming functions** do not implicitly reduce the inspected,
+stored or substituted AST:
+
+- `type-of`, `stringify`, `show` — inspect AST, regardless of whether it
+  could be reduced.
+- `expand` — substitute a bound AST; a surrounding value-consuming
+  function may subsequently reduce it.
+- `seq` — splice sibling expressions without reducing them to values.
+- `macro-defer` — register body syntax for later structural processing.
+
+Explicit reduction and substitution wrappers are still recognized by
+syntax inspection. Structural processing of a body can execute authored
+parse-time functions; it is not the same as reducing a body to a value.
+
+Confetti’s `id`, `expr` and other translation helpers are not native
+parse-time functions. They are processed before AST storage, including
+within the initializer of a definition. For example:
+
+```confetti
+define "FOO" {expr {id smth; id 1; id 2}}
+```
+
+stores the Lispico expression `(smth 1 2)`.
+
+**Mixed-operand functions** reduce particular operands but preserve others:
+
+| Function                           | Reduced operands            | Preserved syntax                      |
+| ---                                | ---                         | ---                                   |
+| `define`                           | Name                        | Initializer                           |
+| `macro`                            | Name                        | Parameters and body                   |
+| `expand-macro`                     | Name                        | Actual arguments                      |
+| `macro-get-arg`                    | Index                       | Selected argument, in syntax contexts |
+| `get`                              | Computed key, if needed     | Name key or retrieved AST             |
+| `macro-if`                         | Condition                   | Selected branch                       |
+| `macro-repeat`                     | Count                       | Body                                  |
+| `macro-while`                      | Condition on each iteration | Body                                  |
+| `when-defined`, `when-not-defined` | Lookup key                  | Selected body                         |
+
+For `get` and `macro-get-arg`, the surrounding context determines whether
+retrieved syntax is reduced. An inspection function preserves a direct
+ordinary call to `get` as an expression; use `descend` to invoke it there.
+`macro-get-arg` is itself an explicit substitution wrapper, so its index
+is resolved even in syntax inspection. Reduction never updates the stored
+AST of a definition or argument.
 
 The three string queries share their runtime counterparts’ implementations
 and return `u32` values. `str-len` counts bytes before the
@@ -1230,27 +1307,32 @@ can be forwarded through macros, inspected by `type-of`, compared with
 other names, or emitted via `descend`. They are not a new runtime type.
 Generating a name does not reparse it as a new parse-time operation.
 
-`show ARG` returns a **type-aware string value**, using the
-inner `TYPE_…` representation associated with runtime `show` but **without
-`SYM_VARIABLE`**. For numeric source literals it preserves the source text;
-converted literals use their new type and canonical representation:
+`show ARG` inspects a literal or unreduced expression tree, like `type-of`
+and `stringify`. It returns a type-aware string without the runtime
+`SYM_VARIABLE` wrapper. Numbers preserve their original source spelling;
+strings use the runtime value formatter’s quoted and escaped representation.
+Expression trees use the same Confetti renderer as `stringify`, enclosed
+in `TYPE_EXPR(…)`. Sequences render as sibling directives separated by
+newlines, without their `seq` wrapper.
 
-| Argument                      | Resulting string content |
-| ---                           | ---                      |
-| `123_000`                     | `TYPE_U32(123_000)`      |
-| `-1_000`                      | `TYPE_I32(-1_000)`       |
-| `1.25e+3`                     | `TYPE_F32(1.25e+3)`      |
-| `"foo"`                       | `TYPE_STRING("foo")`     |
-| `foo`                         | `TYPE_NAME(foo)`         |
-| `type i32 123` (nested block) | `TYPE_I32(123)`          |
+| Argument                   | Resulting string content                    |
+| ---                        | ---                                         |
+| `123_000`                  | `TYPE_U32(123_000)`                         |
+| `-1_000`                   | `TYPE_I32(-1_000)`                          |
+| `1.25e+3`                  | `TYPE_F32(1.25e+3)`                         |
+| `"foo"`                    | `TYPE_STRING("foo")`                        |
+| `foo`                      | `TYPE_NAME(foo)` (unbound or supplied name) |
+| `{type i32 123}`           | `TYPE_EXPR(type i32 123)`                   |
+| `{descend {type i32 123}}` | `TYPE_I32(123)`                             |
+| `{println "x"}`            | `TYPE_EXPR(println "x")`                    |
+| `{seq {}}`                 | `TYPE_EXPR()`                               |
 
-`show` accepts supported parse-time computations and rejects unreduced
-expression trees. `stringify` renders expression trees without invoking
-their functions, unless explicit reduction via `descend` is requested.
-Nested macro forwarding preserves numeric literal types and original
-spellings until an explicit transformation changes them. After `stringify`,
-the receiving macro sees an `s`
-literal; after `type i32`, it sees a genuine `i32` literal.
+Use `descend` to request reduction explicitly. Direct, stored and supplied
+expression trees follow the same inspection rules. Nested macro forwarding
+preserves numeric literal types and original spellings until an explicit
+transformation changes them. After `show` or `stringify`, the receiving
+macro sees an `s` literal; after a reduced `type i32` call, it sees an `i32`
+literal.
 
 #### Variadic parse-time `error`
 
