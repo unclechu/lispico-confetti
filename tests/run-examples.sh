@@ -15,6 +15,7 @@ SCRIPT_DIR=$(dirname -- "${BASH_SOURCE[0]}")
 cd -- "$SCRIPT_DIR/.." # Switch to project root
 
 : "${LISPICO_EXECUTABLE:=./lispico-confetti}"
+: "${LISPICO_SKIP_HEAVY_EXAMPLES:=0}"
 : "${EXPECTED_PORTED_LISPICO_EXAMPLES_DIR:=lispico/tests/expected-examples}"
 : "${EXPECTED_PORTED_LISPICO_EXAMPLES_EXCEPTIONS_DIR:=tests/expected-ported-examples}"
 
@@ -64,6 +65,13 @@ run_test() {
   local SOURCE="$1"
   local EXPECTED="$2"
   local NAME="${SOURCE#./}"
+
+  if (( LISPICO_SKIP_HEAVY_EXAMPLES == 1 )); then
+    if [[ "$NAME" == */count-to-one-million* ]]; then
+      >&2 printf '%s[SKIP]%s %s\n' "$E_SECONDARY_COLOR" "$E_RESET_COLOR" "$NAME"
+      return 0
+    fi
+  fi
 
   if [[ "${SOURCE%/*}" == examples/ported-lispico-examples ]]; then
     local CHECK_FOR_EXCEPTIONS=1
