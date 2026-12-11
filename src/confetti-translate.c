@@ -3854,6 +3854,7 @@ static bool parse_confetti_source_impl(
   IncludeOnceEntry *include_once_entries = NULL;
   Parser parser = {
     .interpreter = interpreter,
+    .syntax_renderer = EXPRESSION_RENDER_CONFETTI,
     .source = source,
     .length = length,
     .path = path,

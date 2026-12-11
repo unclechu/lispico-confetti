@@ -1,3 +1,0 @@
-[FAIL] Parsing failed: examples/fail/macro-stringify-runtime-expression.confetti:1:1: (stringify) expects a literal
-1 | descend {stringify { println "abc" }}
-  | ↑

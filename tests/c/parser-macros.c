@@ -2916,10 +2916,19 @@ int main(void) {
       mapped
     );
     check_parse_failure(&interpreter, "descend {type f32 \"1e999\"}", "out of range", mapped);
-    check_parse_failure(
+    check_program(
       &interpreter,
-      "descend {stringify { println \"abc\" }}",
-      "expects a literal",
+      "macro-assert {stringify {println \"abc\"} == \"println \\\\\\\"abc\\\\\\\"\"}\n"
+      "define \"ITEMS\" seq {1; seq {}; seq {2; 3}}\n"
+      "macro-assert {stringify ITEMS == \"1\\\\n2\\\\n3\"}\n"
+      "define \"EMPTY\" {seq {}}\n"
+      "macro-assert {stringify EMPTY == \"\"}\n"
+      "define \"TREE\" {1 / 0}\n"
+      "macro-assert {stringify TREE == \"expr {\\\\n  id /\\\\n  1\\\\n  0\\\\n}\"}\n"
+      "42",
+      NULL,
+      42,
+      0,
       mapped
     );
     check_parse_failure(

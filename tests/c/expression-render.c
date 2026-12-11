@@ -178,6 +178,43 @@ static void round_trip(TestProgram *original, TestProgram *reparsed) {
   compare_metadata(&original->metadata, &reparsed->metadata);
 }
 
+// Both rendering paths must produce the same bytes for an ordinary tree,
+// including reconstructed typed literals and escaped byte strings. The debug
+// stream adds a final newline; the string value deliberately does not.
+static void check_stringification(TestProgram *expanded, TestProgram *stringified) {
+  static const char definition[] =
+    "define \"AST\" {foo {42 + 2; \"A\\\\0B\\\\n\"; "
+    "descend {type i32 42}; descend {bit-cast f32 0x7F800000}; "
+    "descend {type name \"some name\"}}}\n";
+  char source[1024] = {0};
+  snprintf(source, sizeof(source), "%sexpand AST", definition);
+  parse(expanded, source);
+  FILE *output = tmpfile();
+  assert(output != NULL);
+  char error[ERR_MSG_SIZE] = {0};
+  assert(render_expressions(&expanded->interpreter, NULL, RENDERER, output, &error));
+  char *rendered = read_stream(output);
+  assert(fclose(output) == 0);
+  size_t length = strlen(rendered);
+  assert(length != 0 && rendered[length - 1u] == '\n');
+  length--; // Exclude the debug stream’s terminating newline.
+
+  snprintf(source, sizeof(source), "%sdescend {stringify AST}", definition);
+  parse(stringified, source);
+  // Stringifying an AST must not reserve slots for the rendered tree itself.
+  assert(stringified->interpreter.expression_count == 1u);
+  assert(stringified->interpreter.expression_allocation_count == 1u);
+  const Expression *literal = &stringified->expressions[0];
+  assert(literal->kind == EXPR_STRING);
+  const ExpressionAllocation *text = get_expression_allocation(
+    &stringified->interpreter,
+    literal->data
+  );
+  assert(text != NULL && text->length == length);
+  assert(memcmp(text->data, rendered, length) == 0);
+  free(rendered);
+}
+
 static void cleanup(TestProgram *program) {
   free_program_metadata(&program->metadata);
   clean_expressions(&program->interpreter);
@@ -190,6 +227,7 @@ int main(void) {
   configure(&reparsed);
   parse(&original, "");
   round_trip(&original, &reparsed);
+  check_stringification(&original, &reparsed);
 
   // Generate all 256 possible byte values, split into source literals. This
   // checks hexadecimal decoding, long strings and both escaping layers.

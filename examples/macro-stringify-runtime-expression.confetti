@@ -1,0 +1,33 @@
+# Stringification of an unreduced tree never invokes its functions.
+define "TREE" {1 + bar}
+define "UNSAFE" {1 / 0}
+define "ITEMS" seq {1; 2; 3}
+define "EMPTY" seq {}
+define "ITEMS2" {seq {1; 2; 3}}
+define "EMPTY2" {seq {}}
+define "NESTED" seq {1; seq {}; seq {2; 3}; 4}
+define "FLAG"
+macro-assert {stringify TREE == "expr {\\n  id +\\n  1\\n  id bar\\n}"}
+macro-assert {stringify UNSAFE == "expr {\\n  id /\\n  1\\n  0\\n}"}
+macro-assert {stringify ITEMS == "1\\n2\\n3"}
+macro-assert {stringify EMPTY == ""}
+macro-assert {stringify ITEMS2 == "1\\n2\\n3"}
+macro-assert {stringify EMPTY2 == ""}
+macro-assert {stringify NESTED == "1\\n2\\n3\\n4"}
+macro-assert {stringify FLAG == "1"}
+macro-assert {stringify {expand TREE} == "expr {\\n  id +\\n  1\\n  id bar\\n}"}
+macro-assert {stringify {println "abc"} == "println \\\"abc\\\""}
+
+# Named and indexed argument inspection preserve the unreduced syntax.
+macro "inspect" args x {
+  macro-assert {stringify x == "expr {\\n  id +\\n  2\\n  3\\n}"}
+  macro-assert {stringify {macro-get-arg 0} == "expr {\\n  id +\\n  2\\n  3\\n}"}
+  macro-assert {stringify {descend x} == "5"}
+}
+expand-macro "inspect" {2 + 3}
+
+# Scalar spellings and direct value computations are unchanged.
+macro-assert {stringify 0x2A == "0x2A"}
+macro-assert {stringify {1 + 2} == "3"}
+macro-assert {stringify {str "a" "b"} == "ab"}
+println "AST stringification passed"

@@ -408,9 +408,9 @@ descend {get {str "f" "oo"}} # 123
 ```
 
 Syntax inspection preserves the stored or supplied AST kind. `stringify`
-and `show` render literal values, not entire expression trees. Arithmetic
-and other value-consuming functions reduce operands as needed without
-changing the stored AST.
+renders literals and unreduced expression trees; `show` renders literal
+values with their types. Arithmetic and other value-consuming functions
+reduce operands as needed without changing the stored AST.
 
 Presence tests are independent of truth values: a definition containing
 `0` or `""` still has kind `var-kind` and satisfies `when-defined`. Numeric
@@ -841,7 +841,7 @@ values only in parse-time expressions. Use `descend` in ordinary source.
 | `type TYPE VALUE`              | Convert a literal to a resolved type.         |
 | `bit-cast TYPE VALUE`          | Reinterpret all 32 numeric bits.              |
 | `type-of AST`                  | Return the type of an unreduced AST fragment. |
-| `stringify ARG`                | Convert literal syntax to a string.           |
+| `stringify ARG`                | Render literal or expression syntax.          |
 | `show ARG`                     | Render a literal with its type.               |
 | `str STRING-EXPR…`             | Concatenate string expressions.               |
 | `str-len STRING`               | Byte count before the first NUL.              |
@@ -1144,9 +1144,10 @@ All three functions accept parse-time values, including raw names where
 applicable, bound macro arguments and supported internal function results.
 They do not execute runtime-only calls or look up runtime variables.
 
-`stringify ARG` converts a name, existing string, or numeric literal
-to a string literal. Numeric literals retain the **exact original source
-spelling**, including underscores, signs, and exponent notation:
+`stringify ARG` converts a name, existing string, numeric literal or
+unreduced expression tree to a string literal. Direct numeric literals
+retain the **exact original source spelling**, including underscores,
+signs, and exponent notation:
 
 ```confetti
 macro "freeze-target" args target {
@@ -1162,6 +1163,27 @@ macro "print-number-spelling" args value {
 expand-macro "print-number-spelling" 1_000_000
 # Expands to: (println "1_000_000")
 ```
+
+Unreduced expression trees use the native Confetti expression renderer
+shared with `--debug-expressions`, without evaluating or emitting their
+contents. Nested literals use the renderer’s canonical source spelling,
+escaping and reconstruction rules. Direct supported parse-time value
+functions still compute their results as before.
+
+```confetti
+define "FOO" {println "Hello"}
+define "ITEMS" seq {1; 2; 3}
+define "EMPTY" {seq {}}
+descend {stringify FOO} # "println \"Hello\""
+descend {stringify ITEMS} # "1\\n2\\n3"
+descend {stringify EMPTY} # ""
+```
+
+A stored sequence is rendered as separate directives, one per line,
+without a `seq` wrapper or trailing newline. Nested sequence wrappers at
+the sequence level are flattened; empty sequences contribute no text.
+Both `define NAME seq {…}` and `define NAME {seq {…}}` store sequences
+with the same rendering. A flag definition renders as `"1"`.
 
 `type TYPE VALUE` is a conversion within parse-time expressions.
 Use `descend` to emit its resulting typed literal into the Lispico tree.
@@ -1220,8 +1242,8 @@ converted literals use their new type and canonical representation:
 | `type i32 123` (nested block) | `TYPE_I32(123)`          |
 
 Both `stringify` and `show` accept supported parse-time expressions.
-Unsupported runtime-only calls cause a parse-time failure. Nested macro
-forwarding preserves
+`show` still rejects unreduced expression trees, while `stringify` renders
+them without invoking their functions. Nested macro forwarding preserves
 numeric literal types and original spellings until an explicit transformation
 changes them. After `stringify`, the receiving macro sees an `s`
 literal; after `type i32`, it sees a genuine `i32` literal.
