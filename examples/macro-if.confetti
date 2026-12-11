@@ -1,12 +1,12 @@
 define "LIMIT" 20
 
 macro "choose" args value {
-  macro-if {type-is value u32} seq {
+  macro-if {type-of value == u32} seq {
     define "temporary" {descend {value + LIMIT}}
     macro-defer {undefine "temporary"}
     descend temporary
     2
-  } else macro-if {descend {type-is value s}} seq {
+  } else macro-if {descend {type-of value == s}} seq {
     40
     2
   } else {
@@ -16,7 +16,7 @@ macro "choose" args value {
 
 assert {id {+ {expand-macro "choose" 20}} == 42}
 assert {id {+ {expand-macro "choose" "text"}} == 42}
-macro-assert {not-defined "temporary"}
+macro-assert {kind-of "temporary" == empty-kind}
 
 macro-if {true || get "missing"} then {
   println "Selected branch"

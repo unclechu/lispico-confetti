@@ -207,9 +207,9 @@ println {descend {show S}}
 println {descend {show N}}
 println {descend {show FLAG}}
 define "U" 0
-assert {descend {is-defined "U"}}
+assert {descend {kind-of "U" != empty-kind}}
 undefine "U"
-assert {descend {not-defined "U"}}
+assert {descend {kind-of "U" == empty-kind}}
 define "U" 42
 descend {id U}
 SOURCE
@@ -229,11 +229,11 @@ run_case 'reject empty definition name' 1 '' 'must be nonempty' -D=s:foo
 cat > "$TMP_DIR/type-definitions.confetti" <<'SOURCE'
 assert {descend {get "u32"} == "overridden"}
 define "u32" s
-assert {descend {type-is "text" u32}}
+assert {descend {type-of "text" == u32}}
 undefine "u32"
-assert {descend {not-defined "u32"}}
+assert {descend {kind-of "u32" == empty-kind}}
 define "u32" 1
-descend {type-is 42 u32}
+descend {type-of 42 == u32}
 SOURCE
 run_case 'CLI type definition overrides an initial type identifier' 0 \
   $'SYM_VARIABLE(TYPE_U32(1))\n' '' \
@@ -245,7 +245,7 @@ assert {descend true == 7}
 assert {true == 1}
 assert {descend false == 0}
 assert {descend {type u32 42} == "42"}
-descend {is-defined {str "tr" "ue"}}
+descend {kind-of {str "tr" "ue"} != empty-kind}
 SOURCE
 run_case 'CLI overrides initial boolean and conversion type definitions' 0 \
   $'SYM_VARIABLE(TYPE_U32(1))\n' '' \
@@ -256,7 +256,7 @@ cat > "$TMP_DIR/numeric-definitions.confetti" <<'SOURCE'
 macro-assert {id {pi + 1} == 43}
 assert {pi > 3.0}
 undefine "pi"
-macro-assert {not-defined "pi"}
+macro-assert {kind-of "pi" == empty-kind}
 descend {u32-max + 1}
 SOURCE
 run_case 'CLI override of a numeric constant leaves runtime unchanged' 0 \

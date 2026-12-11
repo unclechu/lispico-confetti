@@ -12,6 +12,6 @@ define "target" {descend {type name {str "some-" "name"}}}
 var "some-name" 42
 assert {id {descend {id target}} == 42}
 undefine "amount"
-assert {descend {not-defined "amount"}}
+assert {descend {kind-of "amount" == empty-kind}}
 define "amount"
 assert {descend {id amount}}

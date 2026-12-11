@@ -413,7 +413,7 @@ and other value-consuming functions reduce operands as needed without
 changing the stored AST.
 
 Presence tests are independent of truth values: a definition containing
-`0` or `""` still satisfies `is-defined` and `when-defined`. Numeric
+`0` or `""` still has kind `var-kind` and satisfies `when-defined`. Numeric
 values may be tested for truth in parse-time boolean expressions.
 
 ```confetti
@@ -633,12 +633,12 @@ expressions. Bare operands without a binding or definition remain invalid — us
 for its text.
 
 ```confetti
-descend {is-defined "DEBUG"}
+descend {id {kind-of "DEBUG" != empty-kind}}
 descend {10 > 2}
 # Emits 1 (u32).
 descend {type s {10 > 2}}
 # Emits "1".
-descend {or 1 {type-is unknown u32}}
+descend {or 1 {id {type-of unknown == u32}}}
 # Emits 1 without evaluating the second operand.
 ```
 
@@ -680,7 +680,10 @@ error {str {"Comparison: "; type s {10 > 2}}}
 #### `macro-if` and branch styles
 
 ```confetti
-macro-if { is-defined "DEBUG" && not-defined "RELEASE" } seq {
+macro-if {
+  id {kind-of "DEBUG" != empty-kind}
+  && id {kind-of "RELEASE" == empty-kind}
+} seq {
   include "debug.confetti"
   println "Debug build"
 } else seq {
@@ -721,7 +724,7 @@ For example, the following macro may supply **two arguments** to `+`:
 
 ```confetti
 macro "choose" args value {
-  macro-if {type-is value u32} seq {
+  macro-if {id {type-of value == u32}} seq {
     2
     3
   } else {
@@ -801,14 +804,14 @@ remain accepted wherever the normal translator accepts them.
 ```confetti
 macro "select" args arg1 arg2 {
   macro-if {
-    id { type-is arg1 u32 || type-is arg1 i32 }
-    && type-is arg2 s
+    id { id {type-of arg1 == u32} || id {type-of arg1 == i32} }
+    && id {type-of arg2 == s}
   } seq {
     foo
     bar
   } else macro-if {
-    descend {type-is-not arg1 u32} && descend {type-is-not arg1 i32}
-    && type-is-not arg1 f32
+    descend {id {type-of arg1 != u32}} && descend {id {type-of arg1 != i32}}
+    && id {type-of arg1 != f32}
   } then {
     error "Expected numeric literal, got " { show arg1 }
   } else {
@@ -822,36 +825,34 @@ The first condition translates **without `id`** to Lispico:
 ```lisp
 (and
   (or
-    (descend (type-is arg1 u32))
-    (descend (type-is arg1 i32)))
-  (descend (type-is arg2 s)))
+    (descend (== (type-of arg1) u32))
+    (descend (== (type-of arg1) i32)))
+  (descend (== (type-of arg2) s)))
 ```
 
 The Lispico parser evaluates **only known parse-time operations**.
 Parse-time value functions resolve their operands during parsing and return
 values only in parse-time expressions. Use `descend` in ordinary source.
 
-| Internal parse-time function   | Meaning                                |
-| ---                            | ---                                    |
-| `get KEY`                      | Look up a name or string key.          |
-| `is-defined KEY`               | Test presence of a name or string key. |
-| `not-defined KEY`              | Test absence of a name or string key.  |
-| `type TYPE VALUE`              | Convert a literal to a resolved type.  |
-| `bit-cast TYPE VALUE`          | Reinterpret all 32 numeric bits.       |
-| `type-is VALUE TYPE`           | Test a literal or expression kind.     |
-| `type-is-not VALUE TYPE`       | Complement the type test.              |
-| `stringify ARG`                | Convert literal syntax to a string.    |
-| `show ARG`                     | Render a literal with its type.        |
-| `str STRING-EXPR…`             | Concatenate string expressions.        |
-| `str-len STRING`               | Byte count before the first NUL.       |
-| `str-size STRING`              | Full byte count, including NULs.       |
-| `str-char STRING [INDEX]`      | Read a byte as a `u32`.                |
-| `str-from-chars BYTE…`         | Construct a string from u32 bytes.     |
-| `str-slice STRING FROM LENGTH` | Select an exact byte range.            |
-| `str-take STRING N`            | Select the first N bytes.              |
-| `str-drop STRING N`            | Skip the first N bytes.                |
-| `env-var-has KEY`              | Test environment variable presence.    |
-| `env-var-read KEY [DEFAULT]`   | Read an environment string.            |
+| Internal parse-time function   | Meaning                                       |
+| ---                            | ---                                           |
+| `get KEY`                      | Look up a name or string key.                 |
+| `kind-of KEY`                  | Return the visible parse-time symbol kind.    |
+| `type TYPE VALUE`              | Convert a literal to a resolved type.         |
+| `bit-cast TYPE VALUE`          | Reinterpret all 32 numeric bits.              |
+| `type-of AST`                  | Return the type of an unreduced AST fragment. |
+| `stringify ARG`                | Convert literal syntax to a string.           |
+| `show ARG`                     | Render a literal with its type.               |
+| `str STRING-EXPR…`             | Concatenate string expressions.               |
+| `str-len STRING`               | Byte count before the first NUL.              |
+| `str-size STRING`              | Full byte count, including NULs.              |
+| `str-char STRING [INDEX]`      | Read a byte as a `u32`.                       |
+| `str-from-chars BYTE…`         | Construct a string from u32 bytes.            |
+| `str-slice STRING FROM LENGTH` | Select an exact byte range.                   |
+| `str-take STRING N`            | Select the first N bytes.                     |
+| `str-drop STRING N`            | Skip the first N bytes.                       |
+| `env-var-has KEY`              | Test environment variable presence.           |
+| `env-var-read KEY [DEFAULT]`   | Read an environment string.                   |
 
 The three string queries share their runtime counterparts’ implementations
 and return `u32` values. `str-len` counts bytes before the
@@ -979,19 +980,20 @@ type classification. Numeric zero is false and nonzero is true; empty
 or conversion in a skipped operand is not executed. The same applies to
 mathematical operations.
 
-Both definition predicates accept a dynamically resolved name or string key,
-like `get`. Keys must be nonempty and contain no NUL bytes. They test
-global definition presence, not the stored value or the presence of a macro
-parameter. The type predicates and `type` resolve their type operands
-using ordinary encounter-order lookup. All predicates produce `u32` booleans.
+`kind-of` accepts one expression resolving to a nonempty string without
+embedded NUL bytes. It returns the visible symbol kind, including temporary
+macro arguments. It does not accept a name literal; use `stringify` to
+convert name syntax to a string. `when-defined` and `when-not-defined`
+observe the same namespace. The result is independent of the stored value.
+`type-of` returns a `u32` AST type identifier, not a boolean.
 
 ```confetti
 define "FLAG" {descend false}
-2 + descend {is-defined {str "FL" "AG"}} # 3
-descend {not-defined "FLAG"} # 0
+2 + descend {id {kind-of {str "FL" "AG"} != empty-kind}} # 3
+descend {id {kind-of "FLAG" == empty-kind}} # 0
 define "KEY" {descend {type name "FLAG"}}
-descend {is-defined KEY} # 1
-descend {not-defined {type name "MISSING"}} # 1
+descend {id {kind-of {stringify KEY} != empty-kind}} # 1
+descend {id {kind-of {stringify {type name "MISSING"}} == empty-kind}} # 1
 define "TYPE" {descend i32}
 descend {type TYPE 42}
 descend {type {get "s"; 42}} # "42"
@@ -1001,16 +1003,20 @@ descend false # 0
 
 The parser initially defines these ordinary parse-time values:
 
-| Name    | `u32` value           |
-| ---     | ---:                  |
-| `u32`   | 1 (`TYPE_U32`)        |
-| `i32`   | 2 (`TYPE_I32`)        |
-| `f32`   | 3 (`TYPE_F32`)        |
-| `s`     | 4 (`TYPE_STRING`)     |
-| `name`  | 100 (parse-time only) |
-| `expr`  | 101 (classification)  |
-| `true`  | 1                     |
-| `false` | 0                     |
+| Name             | `u32` value               |
+| ---              | ---:                      |
+| `u32`            | 1 (`TYPE_U32`)            |
+| `i32`            | 2 (`TYPE_I32`)            |
+| `f32`            | 3 (`TYPE_F32`)            |
+| `s`              | 4 (`TYPE_STRING`)         |
+| `name`           | 100 (parse-time only)     |
+| `expr`           | 101 (classification)      |
+| `true`           | 1                         |
+| `false`          | 0                         |
+| `empty-kind`     | 0 (`SYM_EMPTY`)           |
+| `var-kind`       | 1 (`SYM_VARIABLE`)        |
+| `native-fn-kind` | 4 (`SYM_NATIVE_FUNCTION`) |
+| `macro-kind`     | 200 (parse-time only)     |
 
 The following eleven numeric constants are also initially defined, using
 exactly the same typed C values as runtime stdlib registration:
@@ -1029,32 +1035,37 @@ exactly the same typed C values as runtime stdlib registration:
 | `f32-true-min`     | `f32` | `FLT_TRUE_MIN` |
 | `f32-epsilon`      | `f32` | `FLT_EPSILON`  |
 
+Macros and definitions replace one another under the same name. `undefine`
+removes the global binding, including a macro or native parse-time function;
+an overridden initial binding does not reappear. Macro arguments shadow
+older global bindings, and newer global bindings shadow arguments until
+removed. An active macro invocation retains its original definition through
+its deferred operations, even when replaced or removed during expansion.
+
+All native parse-time functions have kind `native-fn-kind`. A standalone
+function such as `when-defined` or `macro` cannot be invoked in a parse-time
+value expression. Overriding a native function prevents invoking its
+original implementation. Runtime functions are independent of this namespace.
+
 CLI and host definitions override these initial values. Source `define`
 and `undefine` can replace or remove them; they are not reserved names.
-The type operand of `type-is` and `type-is-not` must resolve to a `u32`
-holding one of these six type numbers. Overriding a definition does not
-change its numeric identity. `name` means literal name syntax, not a runtime
-value. `expr` classifies expression lists, including empty `expr {}` lists;
-it is not a conversion target, storable definition value or CLI definition
-type. Unresolved bare value operands are raw names; unsupported runtime
-calls are classified as `expr` and are never executed. There is no aggregate
-`number` type: combine the numeric predicates with `or`. The initial
-definitions are independent of their runtime counterparts. Use
-`type name "true"` to produce literal name syntax instead of the defined
-value.
-
-Ordinary parse-time expressions are reduced before classification. Named
-and indexed macro arguments and definitions instead expose their stored or
-supplied AST kind. A supplied defined name remains `name`, and an expression
-list remains `expr`. Explicit `descend` requests reduction.
+`type-of` inspects the supplied or stored AST without reducing expression
+lists, even when they are valid parse-time expressions. A direct unbound
+name, macro or native parse-time function causes a parse-time failure; use
+`kind-of` to inspect symbol kinds. A bound AST containing a name remains
+`name` regardless of whether that name is defined. Explicit `descend`
+requests reduction. `expr` is an AST classification, not a conversion
+target or CLI definition type. Initial type identifiers are independent of
+their runtime counterparts. The numerical identifiers remain unchanged if
+their initial bindings are overridden.
 
 ```confetti
 define "FOO" 42
 macro "inspect" args x {
-  macro-assert {type-is x name}
+  macro-assert {id {type-of x == name}}
   macro-assert {stringify x == "FOO"}
-  macro-assert {type-is {macro-get-arg 0; id name}}
-  macro-assert {type-is {descend x; id u32}}
+  macro-assert {id {type-of {macro-get-arg 0} == name}}
+  macro-assert {id {type-of {descend x} == u32}}
 }
 expand-macro "inspect" FOO
 ```
@@ -1065,8 +1076,8 @@ standalone source expression, use `id expr` to refer to the identifier.
 
 ```confetti
 define "TYPE" {descend u32}
-descend {type-is {123 < 321; id TYPE}} # 1
-descend {type-is-not {123 < 321; 3}} # 1
+descend {id {type-of {descend {123 < 321}} == TYPE}} # 1
+descend {id {type-of {descend {123 < 321}} != 3}} # 1
 arr-new "foo" {descend u32; 16}
 define "ARR-TYPE" {descend u32}
 arr-new "bar" {descend ARR-TYPE; 16}
@@ -1095,7 +1106,7 @@ for unsupported name ordering should recommend it. For example:
 ```confetti
 macro "check" args left right seq {
   macro-if {
-    type-is left name && type-is right name
+    id {type-of left == name} && id {type-of right == name}
   } then {
     macro-if { left == right } then {
       println "Same name"
@@ -1114,7 +1125,7 @@ Explicit conversions use `type` within parse-time expressions:
 
 ```confetti
 macro "compare" args left right seq {
-  macro-if { type-is left u32 && type-is right f32 } then {
+  macro-if { id {type-of left == u32} && id {type-of right == f32} } then {
     macro-if { type f32 left < right } then {
       println "The first value is smaller"
     }
@@ -1190,7 +1201,7 @@ contain no embedded NUL. It is a symbol key, not source to reparse; keys
 such as `"a b"` and `"123"` work if defined through string-based symbol
 operations. The ordinary runtime name resolution rules apply, including
 undefined variables and reserved names such as `empty`. Generated names
-can be forwarded through macros, inspected by `type-is`, compared with
+can be forwarded through macros, inspected by `type-of`, compared with
 other names, or emitted via `descend`. They are not a new runtime type.
 Generating a name does not reparse it as a new parse-time operation.
 
@@ -1303,7 +1314,7 @@ A conditional diagnostic can use `macro-if`:
 
 ```confetti
 macro "require-u32" args value seq {
-  macro-if { type-is-not value u32 } then {
+  macro-if { id {type-of value != u32} } then {
     error {
       "Expected u32, received "
       show value
@@ -1391,7 +1402,7 @@ macro "calculate" args a b {
 }
 
 expand-macro "calculate" 10 20
-macro-assert {not-defined "temporary"}
+macro-assert {id {kind-of "temporary" == empty-kind}}
 # Emits the literal 60 and removes the temporary definition.
 ```
 

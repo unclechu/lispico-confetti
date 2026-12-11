@@ -48,8 +48,8 @@ assert {
 macro "check-reduced" args x y {
   macro-assert {
     id {
-      type-is-not x expr
-      && type-is-not y expr
+      id {type-of x != expr}
+      && id {type-of y != expr}
     }
     "Arguments must be reduced"
   }

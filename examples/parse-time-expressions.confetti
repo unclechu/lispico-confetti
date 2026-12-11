@@ -2,36 +2,36 @@ assert {descend {and}}
 assert {descend {or} == 0}
 assert {descend {and 2 -1 0.5}}
 assert {descend {and 1 0 {error "unreachable"}} == 0}
-assert {descend {or 0 -1 {type-is unknown u32}}}
+assert {descend {or 0 -1 {type-of unknown == u32}}}
 assert {descend {or 1 {1 == 1.0; str-len "abc"}}}
 assert {descend {and 0 {type u32 -1}} == 0}
 assert {descend {or 1 {define "UNREACHABLE"}}}
-assert {descend {not-defined "UNREACHABLE"}}
-assert {descend {not-defined "LATER"}}
+assert {descend {kind-of "UNREACHABLE" == empty-kind}}
+assert {descend {kind-of "LATER" == empty-kind}}
 define "LATER"
-assert {descend {is-defined "LATER"}}
-assert {descend {is-defined {str "LA" "TER"}}}
-assert {descend {not-defined "LATER"} == 0}
-assert {id {2 + descend {is-defined {str "LA" "TER"}}} == 3}
-assert {descend {not-defined "ABSENT"}}
+assert {descend {kind-of "LATER" != empty-kind}}
+assert {descend {kind-of {str "LA" "TER"} != empty-kind}}
+assert {descend {kind-of "LATER" == empty-kind} == 0}
+assert {id {2 + descend {kind-of {str "LA" "TER"} != empty-kind}} == 3}
+assert {descend {kind-of "ABSENT" == empty-kind}}
 define "KEY" "LATER"
-macro-assert {is-defined KEY}
+macro-assert {kind-of KEY != empty-kind}
 define "NAME-KEY" {descend {type name {str "LA" "TER"}}}
-macro-assert {is-defined NAME-KEY}
-macro-assert {not-defined NAME-KEY == 0}
+macro-assert {kind-of {stringify NAME-KEY} != empty-kind}
+macro-assert {id {kind-of {stringify NAME-KEY} == empty-kind} == 0}
 undefine "LATER"
-macro-assert {not-defined NAME-KEY}
-macro-assert {is-defined NAME-KEY == 0}
-macro-assert {type-is true u32}
+macro-assert {kind-of {stringify NAME-KEY} == empty-kind}
+macro-assert {id {kind-of {stringify NAME-KEY} != empty-kind} == 0}
+macro-assert {type-of true == u32}
 macro-assert {false == 0}
 define "CONVERSION" {descend i32}
-macro-assert {type-is {type CONVERSION 42; id i32}}
-macro-assert {type-is {type {get "f32"; 42}; id f32}}
+macro-assert {type-of {descend {type CONVERSION 42}} == i32}
+macro-assert {type-of {descend {type {get "f32"; 42}}} == f32}
 macro-assert {type 4 42 == "42"}
 define "true" 0
 macro-assert {true == 0}
 undefine "false"
-macro-assert {not-defined "false"}
+macro-assert {kind-of "false" == empty-kind}
 define "false" 0
 define "true" 1
 
@@ -56,31 +56,31 @@ assert {descend s == s}
 assert {descend name == 100}
 define "TYPE" {descend u32}
 arr-new "type-test-array" {descend TYPE; 16}
-assert {descend {type-is {123 < 321; id TYPE}}}
-assert {descend {type-is-not {123 < 321; 3}}}
-assert {id {2 + descend {type-is {type name "foo"; id name}}} == 3}
-assert {id {2 + descend {type-is 1 name}} == 2}
-assert {descend {type-is {type i32 1; get "i32"}}}
+assert {descend {type-of {descend {123 < 321}} == TYPE}}
+assert {descend {type-of {descend {123 < 321}} != 3}}
+assert {id {2 + descend {type-of {descend {type name "foo"}} == name}} == 3}
+assert {id {2 + descend {type-of 1 == name}} == 2}
+assert {descend {type-of {descend {type i32 1}} == {get "i32"}}}
 define "KIND" 7
 macro "shadow-kind" args KIND TYPE {
-  macro-assert {type-is KIND TYPE}
+  macro-assert {type-of KIND == TYPE}
   define "KIND" "new"
-  macro-assert {type-is KIND s}
-  macro-assert {type-is-not KIND TYPE}
+  macro-assert {type-of KIND == s}
+  macro-assert {type-of KIND != TYPE}
   undefine "KIND"
-  macro-assert {type-is KIND TYPE}
+  macro-assert {type-of KIND == TYPE}
   define "TYPE" {descend u32}
-  macro-assert {type-is-not KIND TYPE}
+  macro-assert {type-of KIND != TYPE}
 }
 expand-macro "shadow-kind" -1 i32
 define "u32" {descend s}
-assert {descend {type-is "text" u32}}
+assert {descend {type-of "text" == u32}}
 undefine "u32"
-assert {descend {not-defined "u32"}}
+assert {descend {kind-of "u32" == empty-kind}}
 define "u32" 1
 
-macro "kind" args x t {descend {type-is x t}}
-macro "not-kind" args x t {descend {type-is-not x t}}
+macro "kind" args x t {descend {type-of x == t}}
+macro "not-kind" args x t {descend {type-of x != t}}
 macro "forward-kind" args x {expand-macro "kind" {descend {type i32 x}; id i32}}
 assert {expand-macro "kind" foo name}
 assert {expand-macro "kind" true name}
@@ -143,10 +143,10 @@ expand-macro "query-text" "Z"
 macro-assert {or {id true; str-char ""}}
 
 macro "inspect-expr" args x {
-  macro-assert {type-is x expr}
-  macro-assert {type-is {descend x; id u32}}
+  macro-assert {type-of x == expr}
+  macro-assert {type-of {descend x} == u32}
 }
 expand-macro "inspect-expr" {20 + 22}
-macro-assert {type-is {20 + 22; id u32}}
+macro-assert {type-of {descend {20 + 22}} == u32}
 
 println "Parse-time expressions passed"

@@ -185,22 +185,22 @@ int main(void) {
     "macro \"check-reduced\" args buf buf-index x y seq {\n"
     "  macro-assert {\n"
     "    id {\n"
-    "      type-is-not buf expr\n"
-    "      && type-is-not buf-index expr\n"
-    "      && type-is-not x expr\n"
-    "      && type-is-not y expr\n"
+    "      id {type-of buf != expr}\n"
+    "      && id {type-of buf-index != expr}\n"
+    "      && id {type-of x != expr}\n"
+    "      && id {type-of y != expr}\n"
     "    }\n"
     "    \"Arguments must be reduced\"\n"
     "  }\n"
     "}\n"
     "expand-macro \"check-reduced\" buffer 0 1 2\n"
-    "macro-assert {id {type-is 1 u32; || error \"unreachable\"}}\n"
+    "macro-assert {id {id {type-of 1 == u32}; || error \"unreachable\"}}\n"
     "id 42\n"
   );
   check_invalid(
     &interpreter,
     "macro \"check-reduced\" args x {\n"
-    "  macro-assert {id {type-is-not x expr; && type-is 1 u32}; \"Must be reduced\"}\n"
+    "  macro-assert {id {id {type-of x != expr}; && id {type-of 1 == u32}}; \"Must be reduced\"}\n"
     "}\n"
     "expand-macro \"check-reduced\" {1 + 2}\n",
     "Must be reduced"

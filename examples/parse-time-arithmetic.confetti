@@ -17,7 +17,7 @@ macro "calculate" args pi {
   macro-assert {id {pi + 1} == 3}
 }
 expand-macro "calculate" 2
-macro-assert {not-defined "pi"}
+macro-assert {kind-of "pi" == empty-kind}
 define "pi" 3.0
 macro-assert {id {pi * 2.0} == 6.0}
 assert {pi > 3.0}

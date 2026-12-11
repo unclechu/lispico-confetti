@@ -1,0 +1,55 @@
+define "FOO" 42
+define "BAR" FOO
+macro-assert {type-of FOO == u32}
+macro-assert {type-of BAR == name}
+macro-assert {type-of {2 + 3} == expr}
+macro-assert {type-of {descend {2 + 3}} == u32}
+macro-assert {kind-of "type-of" == native-fn-kind}
+macro-assert {kind-of "FOO" == var-kind}
+macro "foo" args 123
+macro-assert {kind-of "foo" == macro-kind}
+macro "foo" args 321
+assert {expand-macro "foo" == 321}
+define "foo" 789
+macro-assert {kind-of "foo" == var-kind}
+assert {expand foo == 789}
+macro "foo" args {undefine "foo"; 456}
+assert {expand-macro "foo" == 456}
+macro-assert {kind-of "foo" == empty-kind}
+macro "foo" args {macro "foo" args 7; 6}
+assert {expand-macro "foo" == 6}
+assert {expand-macro "foo" == 7}
+macro "inspect" args foo {
+  macro-assert {kind-of "foo" == var-kind}
+  macro "foo" args 99
+  macro-assert {kind-of "foo" == macro-kind}
+  undefine "foo"
+  macro-assert {kind-of "foo" == var-kind}
+  macro-assert {foo == 42}
+}
+expand-macro "inspect" 42
+macro-assert {kind-of "foo" == empty-kind}
+macro-assert {kind-of "str-size" == native-fn-kind}
+define "str-size" 123
+macro-assert {kind-of "str-size" == var-kind}
+undefine "str-size"
+macro-assert {kind-of "str-size" == empty-kind}
+macro "sum" args a b { a + b }
+fn "product" args a b { a * b }
+macro "dispatch" args fn a b {
+  macro-assert { type-of fn == s }
+  macro-if { kind-of fn == macro-kind } seq {
+    expand-macro fn a b
+  } else seq {
+    expr { descend {type name fn}; id a; id b }
+  }
+}
+assert {expand-macro "dispatch" "sum" 3 4 == 7}
+assert {expand-macro "dispatch" "product" 3 4 == 12}
+macro "retire" args x {
+  macro-defer {macro-assert {x == 9}}
+  undefine "retire"
+  id x
+}
+assert {expand-macro "retire" 9 == 9}
+println "Parse-time namespace passed"

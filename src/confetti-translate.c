@@ -3349,6 +3349,11 @@ static bool emit_confetti_syntax(
     // "answer"` and `expand-macro "answer" == 42` reach this same branch.
     // `descend` emits a parse-time value; `macro-get-arg` substitutes raw
     // argument syntax. Internal functions remain ordinary runtime calls.
+    ParseNativeCapability capability = parse_native_capability(name);
+    if (
+      (capability == PARSE_NATIVE_STRUCTURAL || capability == PARSE_NATIVE_BOTH) &&
+      parse_time_kind(parser, NULL, name) != SYM_NATIVE_FUNCTION
+    ) return parser_fail(parser, "Attempt to call a non-function parse-time binding");
     bool descend = strcmp(name, "descend") == 0;
     if (
       strcmp(name, "macro") == 0 ||
@@ -3397,7 +3402,9 @@ static bool emit_confetti_syntax(
           "Parse-time flag name must be nonempty and contain no null bytes",
           &literal
         );
-        bool selected = valid && (flag_is_defined(parser, literal.node.text) == defined_case);
+        bool selected = valid && (
+          (parse_time_kind(parser, NULL, literal.node.text) != SYM_EMPTY) == defined_case
+        );
         clean_macro_literal(&literal);
         free_macro_nodes(raw);
         if (!valid) return false;

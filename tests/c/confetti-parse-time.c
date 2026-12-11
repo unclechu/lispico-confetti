@@ -54,9 +54,18 @@ static void check_failure(
   ProgramMetadata metadata = {0};
   ParseDiagnostic diagnostic = {0};
   char error[ERR_MSG_SIZE] = {0};
-  assert(!parse_confetti_source_with_includes_diagnostic_metadata(
-    interpreter, source, strlen(source), NULL, &registry, &metadata, &error, &diagnostic
-  ));
+  bool parsed = parse_confetti_source_with_includes_diagnostic_metadata(
+    interpreter,
+    source,
+    strlen(source),
+    NULL,
+    &registry,
+    &metadata,
+    &error,
+    &diagnostic
+  );
+  if (parsed) fprintf(stderr, "Unexpected parse success:\n%s\n", source);
+  assert(!parsed);
   if (strstr(error, expected) == NULL)
     fprintf(stderr, "Expected: %s\nActual: %s\nSource:\n%s\n", expected, error, source);
   assert(strstr(error, expected) != NULL);
@@ -439,7 +448,18 @@ int main(void) {
   free_program_metadata(&metadata);
 
   check_failure(&interpreter, "expand-macro \"unknown\" 1\n", "not defined before expansion");
-  check_failure(&interpreter, "macro \"x\" args {}; macro \"x\" args {}\n", "already defined");
+  // Redefinition replaces the visible macro without affecting earlier expansions.
+  check_program(
+    &interpreter,
+    "macro \"x\" args 123\n"
+    "var \"first\" {expand-macro \"x\"}\n"
+    "macro \"x\" args 42\n"
+    "assert {first == 123}\n"
+    "expand-macro \"x\"\n",
+    NULL,
+    42,
+    0
+  );
   check_failure(&interpreter, "macro \"x\" args a a {id a}\n", "Duplicate macro parameter");
   check_failure(&interpreter, "macro \"x\" {id 1}\n", "requires an (args");
   check_failure(&interpreter, "macro x args {};\n", "resolve to a string");

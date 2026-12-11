@@ -5,5 +5,5 @@ undefine "FEATURE"
 when-not-defined "FEATURE" {println "Undefined"}
 macro "enable" args flag {define flag}
 expand-macro "enable" "FEATURE"
-assert {descend {is-defined "FEATURE"}}
+assert {descend {kind-of "FEATURE" != empty-kind}}
 println "Defined again"
