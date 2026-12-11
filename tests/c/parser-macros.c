@@ -1476,7 +1476,7 @@ int main(void) {
       "macro \"forward\" args value {expand-macro \"save\" value}\n"
       "expand-macro \"forward\" {descend {type name \"unbound\"}}\n"
       "assert {id {descend {show SAVED-NAME}} == \"TYPE_NAME(unbound)\"}\n"
-      "assert {id {descend {stringify unbound}} == \"unbound\"}\n"
+      "assert {id {descend {stringify {descend {type name \"unbound\"}}}} == \"unbound\"}\n"
       "define \"N\" {descend {type name {str \"some-\" \"name\"}}}\n"
       "define \"some-name\" 99\n"
       "assert {id {descend {show N}} == \"TYPE_NAME(some-name)\"}\n"
@@ -1665,6 +1665,44 @@ int main(void) {
       mapped,
       true
     );
+    // Direct references require a visible variable, but stored and supplied
+    // name ASTs retain their spelling even when they designate other kinds.
+    check_program(
+      &interpreter,
+      "define \"foo\" 123\n"
+      "define \"ALIAS\" foo\n"
+      "define \"UNBOUND\" missing\n"
+      "define \"NAME\" {descend {type name \"foo\"}}\n"
+      "macro \"m\" args seq {}\n"
+      "macro-assert {type-of foo == u32}\n"
+      "macro-assert {show foo == \"TYPE_U32(123)\"}\n"
+      "macro-assert {stringify foo == \"123\"}\n"
+      "macro-assert {type-of ALIAS == name}\n"
+      "macro-assert {show ALIAS == \"TYPE_NAME(foo)\"}\n"
+      "macro-assert {stringify ALIAS == \"foo\"}\n"
+      "macro-assert {show UNBOUND == \"TYPE_NAME(missing)\"}\n"
+      "macro-assert {stringify UNBOUND == \"missing\"}\n"
+      "macro-assert {show {descend ALIAS} == \"TYPE_U32(123)\"}\n"
+      "macro-assert {show {descend NAME} == \"TYPE_NAME(foo)\"}\n"
+      "macro-assert {stringify {descend NAME} == \"foo\"}\n"
+      "macro \"inspect\" args x text typed {\n"
+      "  macro-assert {type-of x == name}\n"
+      "  macro-assert {stringify x == text}\n"
+      "  macro-assert {show x == typed}\n"
+      "  macro-assert {type-of {macro-get-arg 0} == name}\n"
+      "  macro-assert {show {macro-get-arg 0} == typed}\n"
+      "  macro-assert {stringify {macro-get-arg 0} == text}\n"
+      "}\n"
+      "expand-macro \"inspect\" missing \"missing\" \"TYPE_NAME(missing)\"\n"
+      "expand-macro \"inspect\" foo \"foo\" \"TYPE_NAME(foo)\"\n"
+      "expand-macro \"inspect\" m \"m\" \"TYPE_NAME(m)\"\n"
+      "expand-macro \"inspect\" str-size \"str-size\" \"TYPE_NAME(str-size)\"\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
     check_parse_failure(
       &interpreter,
       "descend {type-of unknown-name}",
@@ -1681,6 +1719,42 @@ int main(void) {
       &interpreter,
       "macro \"m\" args seq {}; descend {type-of m}",
       "(type-of) can’t inspect bound macro (use (kind-of))",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {show unknown-name}",
+      "(show) name is not defined",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {show str-size}",
+      "(show) can’t inspect parse-time function (use (kind-of))",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"m\" args seq {}; descend {show m}",
+      "(show) can’t inspect bound macro (use (kind-of))",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {stringify unknown-name}",
+      "(stringify) name is not defined",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "descend {stringify str-size}",
+      "(stringify) can’t inspect parse-time function (use (kind-of))",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"m\" args seq {}; descend {stringify m}",
+      "(stringify) can’t inspect bound macro (use (kind-of))",
       mapped
     );
     check_parse_failure(
@@ -2817,12 +2891,12 @@ int main(void) {
       "assert { descend {stringify -0} == \"-0\" };\n"
       "assert { descend {stringify 1_234.5_0} == \"1_234.5_0\" };\n"
       "assert { descend {stringify 1.25e+3} == \"1.25e+3\" };\n"
-      "assert { descend {stringify missing} == \"missing\" };\n"
+      "assert { descend {stringify {descend {type name \"missing\"}}} == \"missing\" };\n"
       "assert { descend {stringify \"a\\\\0b\"} == \"a\\\\0b\" };\n"
       "assert { descend {show 123_000} == \"TYPE_U32(123_000)\" };\n"
       "assert { descend {show -1_000} == \"TYPE_I32(-1_000)\" };\n"
       "assert { descend {show 1.25e+3} == \"TYPE_F32(1.25e+3)\" };\n"
-      "assert { descend {show missing} == \"TYPE_NAME(missing)\" };\n"
+      "assert { descend {show {descend {type name \"missing\"}}} == \"TYPE_NAME(missing)\" };\n"
       "assert { descend {show \"foo\"} == \"TYPE_STRING(\\\"foo\\\")\" };\n"
       "assert { descend {show {descend { type i32 123 }}} == \"TYPE_I32(123)\" };\n"
       "assert { descend {stringify {descend { type f32 123 }}} == \"123\" };\n"

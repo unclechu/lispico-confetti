@@ -1,6 +1,6 @@
 rec {
-  commit = "3f412f47eff12a51b41265186c696fad2eab68b7";
-  hash = "sha256:0j1q5mikwjlknglwj0vjjmq70ll3mhm0nnv11falpj9m2fg4gk1h";
+  commit = "5faefc01eeb9df0e4a62bcd7a3cd0dcd532e06b0";
+  hash = "sha256:1n1yvr4ah0zb62548qvpiq6m6dzyk9ljk43bzdqxd9skqpr1rz2k";
   url = "https://github.com/unclechu/lispico/archive/${commit}.tar.gz";
   pin = builtins.fetchTarball { inherit url; sha256 = hash; };
 }

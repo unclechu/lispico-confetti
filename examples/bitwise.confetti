@@ -31,12 +31,14 @@ assert {bit-ror 1 1 == 0x80000000}
 assert {bit-ror -2 31 == -3}
 assert {bit-rol 123 0 == 123}
 assert {bit-ror 123 0 == 123}
-assert {descend {show {operator {&}}} == "TYPE_NAME(bit-and)"}
-assert {descend {show {operator {|}}} == "TYPE_NAME(bit-or)"}
-assert {descend {show {operator {^}}} == "TYPE_NAME(bit-xor)"}
-assert {descend {show {operator {~}}} == "TYPE_NAME(bit-not)"}
-assert {descend {show {operator {<<}}} == "TYPE_NAME(bit-shl)"}
-assert {descend {show {operator {>>}}} == "TYPE_NAME(bit-shr)"}
+# The translator emits a bare name. Inspect it as supplied macro syntax.
+macro "show-operator" args op {descend {show op}}
+assert {expand-macro "show-operator" {operator {&}} == "TYPE_NAME(bit-and)"}
+assert {expand-macro "show-operator" {operator {|}} == "TYPE_NAME(bit-or)"}
+assert {expand-macro "show-operator" {operator {^}} == "TYPE_NAME(bit-xor)"}
+assert {expand-macro "show-operator" {operator {~}} == "TYPE_NAME(bit-not)"}
+assert {expand-macro "show-operator" {operator {<<}} == "TYPE_NAME(bit-shl)"}
+assert {expand-macro "show-operator" {operator {>>}} == "TYPE_NAME(bit-shr)"}
 
 # Compound assignments on variables, arrays and byte strings.
 var "flags" 1

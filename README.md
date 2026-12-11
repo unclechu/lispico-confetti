@@ -1223,6 +1223,13 @@ All three functions accept parse-time values, including raw names where
 applicable, bound macro arguments and supported internal function results.
 They do not execute runtime-only calls or look up runtime variables.
 
+All three syntax inspectors (`type-of`, `stringify` and `show`) resolve a
+directly referenced name to its visible binding without further reduction.
+Unbound names, macros and native parse-time functions cause parse-time
+failures. A stored or supplied name AST remains syntax even if unbound.
+Use `{descend {type name "foo"}}` to construct an explicit name literal,
+or `kind-of` to inspect namespace bindings.
+
 `stringify ARG` converts a name, existing string, numeric literal or
 unreduced expression tree to a string literal. Direct numeric literals
 retain the **exact original source spelling**, including underscores,
@@ -1315,17 +1322,19 @@ Expression trees use the same Confetti renderer as `stringify`, enclosed
 in `TYPE_EXPR(…)`. Sequences render as sibling directives separated by
 newlines, without their `seq` wrapper.
 
-| Argument                   | Resulting string content                    |
-| ---                        | ---                                         |
-| `123_000`                  | `TYPE_U32(123_000)`                         |
-| `-1_000`                   | `TYPE_I32(-1_000)`                          |
-| `1.25e+3`                  | `TYPE_F32(1.25e+3)`                         |
-| `"foo"`                    | `TYPE_STRING("foo")`                        |
-| `foo`                      | `TYPE_NAME(foo)` (unbound or supplied name) |
-| `{type i32 123}`           | `TYPE_EXPR(type i32 123)`                   |
-| `{descend {type i32 123}}` | `TYPE_I32(123)`                             |
-| `{println "x"}`            | `TYPE_EXPR(println "x")`                    |
-| `{seq {}}`                 | `TYPE_EXPR()`                               |
+| Argument                      | Resulting string content  |
+| ---                           | ---                       |
+| `123_000`                     | `TYPE_U32(123_000)`       |
+| `-1_000`                      | `TYPE_I32(-1_000)`        |
+| `1.25e+3`                     | `TYPE_F32(1.25e+3)`       |
+| `"foo"`                       | `TYPE_STRING("foo")`      |
+| `foo` (unbound direct name)   | Parse-time failure        |
+| `foo` (supplied name AST)     | `TYPE_NAME(foo)`          |
+| `{descend {type name "foo"}}` | `TYPE_NAME(foo)`          |
+| `{type i32 123}`              | `TYPE_EXPR(type i32 123)` |
+| `{descend {type i32 123}}`    | `TYPE_I32(123)`           |
+| `{println "x"}`               | `TYPE_EXPR(println "x")`  |
+| `{seq {}}`                    | `TYPE_EXPR()`             |
 
 Use `descend` to request reduction explicitly. Direct, stored and supplied
 expression trees follow the same inspection rules. Nested macro forwarding
