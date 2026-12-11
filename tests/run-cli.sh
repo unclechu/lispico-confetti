@@ -798,6 +798,20 @@ run_case 'storage usage suppressed during expression rendering' 0 \
   $'instruction "print-storage-usage"\n\n42\n' '' \
   --debug-expressions --no-print-storage-usage "$TMP_DIR/storage-usage-instruction.confetti"
 
+# Shredding instructions change the parse-time policy without emitting runtime
+# expressions. Explicit CLI options lock the policy for the whole invocation.
+printf 'instruction "memory-shredding"\ninstruction "no-memory-shredding"\n42\n' \
+  > "$TMP_DIR/memory-toggle.confetti"
+printf 'instruction "memory-shredding" 1\n' > "$TMP_DIR/memory-invalid.confetti"
+run_case 'memory shredding instructions' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
+  -p "$TMP_DIR/memory-toggle.confetti"
+run_case 'memory shredding locked on' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
+  --memory-shredding -p "$TMP_DIR/memory-toggle.confetti"
+run_case 'memory shredding locked off' 0 $'SYM_VARIABLE(TYPE_U32(42))\n' '' \
+  --memory-shredding --no-memory-shredding -p "$TMP_DIR/memory-toggle.confetti"
+run_case 'reject memory shredding arguments' 1 '' 'take no arguments' \
+  "$TMP_DIR/memory-invalid.confetti"
+
 if (( failed != 0 )); then
   PASS_HL=$O_SECONDARY_COLOR
   FAIL_HL=$O_FAIL_COLOR

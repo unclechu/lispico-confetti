@@ -66,30 +66,30 @@ static Expression *translation_expressions(ConfettiTranslator *translator) {
 
 // Retain the scratch arrays across logical source items. Macro definitions
 // have their own copied ASTs, so none of their nodes refer to these buffers.
-static void reset_confetti_syntax(ConfettiSyntax *syntax) {
+static void reset_confetti_syntax(const MemoryState *memory, ConfettiSyntax *syntax) {
   for (size_t i = 0; i < syntax->text_count; ++i) {
-    wipe_memory(syntax->texts[i].data, syntax->texts[i].size);
-    free(syntax->texts[i].data);
+    memory_shred(memory, syntax->texts[i].data, syntax->texts[i].size);
+    memory_deallocate(memory, syntax->texts[i].data);
   }
   // These arrays remain allocated for the next source item. Erase the used
   // entries now, including stale pointers to the text just released.
-  wipe_memory(syntax->texts, syntax->text_count * sizeof(*syntax->texts));
-  wipe_memory(syntax->expressions, syntax->count * sizeof(*syntax->expressions));
-  wipe_memory(syntax->sites, syntax->count * sizeof(*syntax->sites));
+  memory_reset(memory, syntax->texts, syntax->text_count * sizeof(*syntax->texts));
+  memory_reset(memory, syntax->expressions, syntax->count * sizeof(*syntax->expressions));
+  memory_reset(memory, syntax->sites, syntax->count * sizeof(*syntax->sites));
   syntax->text_count = 0;
   syntax->count = 0;
   syntax->allocation_failed = false;
 }
 
-static void clean_confetti_syntax(ConfettiSyntax *syntax) {
-  reset_confetti_syntax(syntax);
+static void clean_confetti_syntax(const MemoryState *memory, ConfettiSyntax *syntax) {
+  reset_confetti_syntax(memory, syntax);
   // Wipe the complete allocations, including unused capacity.
-  wipe_memory(syntax->texts, syntax->text_capacity * sizeof(*syntax->texts));
-  free(syntax->texts);
-  wipe_memory(syntax->expressions, syntax->capacity * sizeof(*syntax->expressions));
-  free(syntax->expressions);
-  wipe_memory(syntax->sites, syntax->capacity * sizeof(*syntax->sites));
-  free(syntax->sites);
+  memory_shred(memory, syntax->texts, syntax->text_capacity * sizeof(*syntax->texts));
+  memory_deallocate(memory, syntax->texts);
+  memory_shred(memory, syntax->expressions, syntax->capacity * sizeof(*syntax->expressions));
+  memory_deallocate(memory, syntax->expressions);
+  memory_shred(memory, syntax->sites, syntax->capacity * sizeof(*syntax->sites));
+  memory_deallocate(memory, syntax->sites);
   *syntax = (ConfettiSyntax) {0};
 }
 
@@ -111,12 +111,12 @@ static bool reserve_confetti_syntax(ConfettiTranslator *translator) {
   // pointers and recorded capacity inconsistent.
   size_t expressions_size = capacity * sizeof(*syntax->expressions);
   size_t sites_size = capacity * sizeof(*syntax->sites);
-  Expression *expressions = malloc(expressions_size);
+  Expression *expressions = memory_allocate(&translator->interpreter->memory, expressions_size);
   if (expressions == NULL) return false;
-  ConfettiSyntaxSite *sites = malloc(sites_size);
+  ConfettiSyntaxSite *sites = memory_allocate(&translator->interpreter->memory, sites_size);
   if (sites == NULL) {
-    wipe_memory(expressions, expressions_size);
-    free(expressions);
+    memory_shred(&translator->interpreter->memory, expressions, expressions_size);
+    memory_deallocate(&translator->interpreter->memory, expressions);
     return false;
   }
 
@@ -126,10 +126,14 @@ static bool reserve_confetti_syntax(ConfettiTranslator *translator) {
     memcpy(expressions, syntax->expressions, syntax->count * sizeof(*expressions));
     memcpy(sites, syntax->sites, syntax->count * sizeof(*sites));
   }
-  wipe_memory(syntax->expressions, syntax->capacity * sizeof(*expressions));
-  free(syntax->expressions);
-  wipe_memory(syntax->sites, syntax->capacity * sizeof(*sites));
-  free(syntax->sites);
+  memory_shred(
+    &translator->interpreter->memory,
+    syntax->expressions,
+    syntax->capacity * sizeof(*expressions)
+  );
+  memory_deallocate(&translator->interpreter->memory, syntax->expressions);
+  memory_shred(&translator->interpreter->memory, syntax->sites, syntax->capacity * sizeof(*sites));
+  memory_deallocate(&translator->interpreter->memory, syntax->sites);
 
   syntax->expressions = expressions;
   syntax->sites = sites;
@@ -271,7 +275,7 @@ static bool register_include_once(Parser *parser) {
     entry = entry->next;
   }
 
-  entry = malloc(sizeof(*entry));
+  entry = memory_allocate(&parser->interpreter->memory, sizeof(*entry));
   if (entry == NULL)
     return parser_fail(parser, "Unable to allocate include-once file identity");
 
@@ -395,7 +399,8 @@ static bool store_syntax_text(
       capacity > UINT32_MAX ||
       capacity > (SIZE_MAX / sizeof(*syntax->texts))
     ) goto syntax_fail;
-    ExpressionAllocation *texts = resize_memory(
+    ExpressionAllocation *texts = memory_resize(
+      &translator->interpreter->memory,
       syntax->texts,
       syntax->text_capacity * sizeof(*texts),
       capacity * sizeof(*texts)
@@ -404,7 +409,7 @@ static bool store_syntax_text(
     syntax->texts = texts;
     syntax->text_capacity = capacity;
   }
-  char *copy = malloc(length + 1u); // +1 for `\0`
+  char *copy = memory_allocate(&translator->interpreter->memory, length + 1u); // +1 for `\0`
   if (copy == NULL) goto syntax_fail;
   memcpy(copy, text, length);
   copy[length] = '\0';
@@ -561,7 +566,12 @@ static bool translate_bare_atom(
   // Parse a numeric literal.
   if (is_number_start(atom)) {
     Value number = {0};
-    NumberParseResult parsed = parse_number_text(atom, TYPE_VOID, &number);
+    NumberParseResult parsed = parse_number_text_with_memory(
+      &translator->interpreter->memory,
+      atom,
+      TYPE_VOID,
+      &number
+    );
     if (parsed != NUMBER_PARSE_OK) {
       const char *problem = "unknown numeric parsing error";
       switch (parsed) {
@@ -3270,7 +3280,7 @@ static bool copy_confetti_macro_node(
 
   const ConfettiSyntax *syntax = translator->syntax;
   const Expression *expression = &syntax->expressions[index];
-  MacroNode *node = malloc(sizeof(*node));
+  MacroNode *node = memory_allocate(&translator->interpreter->memory, sizeof(*node));
   if (node == NULL) return parser_fail(parser, "Unable to allocate macro expression");
   *node = (MacroNode) {
     .kind = expression->kind,
@@ -3376,14 +3386,14 @@ static bool emit_confetti_syntax(
       MacroNode *raw = NULL;
       bool success = copy_confetti_macro_node(translator, index, 0, &raw);
       if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);
-      free_macro_nodes(raw);
+      free_macro_nodes(&translator->interpreter->memory, raw);
       return success;
     }
     if (strcmp(name, "include") == 0 && parser->includes != NULL) {
       MacroNode *raw = NULL;
       bool success = copy_confetti_macro_node(translator, index, 0, &raw);
       if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);
-      free_macro_nodes(raw);
+      free_macro_nodes(&translator->interpreter->memory, raw);
       return success;
     }
     bool defined_case = strcmp(name, "when-defined") == 0;
@@ -3405,8 +3415,8 @@ static bool emit_confetti_syntax(
         bool selected = valid && (
           (parse_time_kind(parser, NULL, literal.node.text) != SYM_EMPTY) == defined_case
         );
-        clean_macro_literal(&literal);
-        free_macro_nodes(raw);
+        clean_macro_literal(&translator->interpreter->memory, &literal);
+        free_macro_nodes(&translator->interpreter->memory, raw);
         if (!valid) return false;
         if (!selected) return true;
         // A conditional’s first argument is its flag, not part of the body.
@@ -3531,7 +3541,10 @@ static char* confetti_include_path(const ConfettiTranslator *translator, const c
       directory_length = (size_t)(separator - translator->path) + 1;
   }
   if (name_length == SIZE_MAX || directory_length > SIZE_MAX - name_length - 1) return NULL;
-  char *path = malloc(directory_length + name_length + 1);
+  char *path = memory_allocate(
+    include_memory(translator->parser),
+    directory_length + name_length + 1
+  );
   if (path == NULL) return NULL;
   if (directory_length != 0) memcpy(path, translator->path, directory_length);
   memcpy(path + directory_length, name, name_length + 1); // Include the terminating NUL.
@@ -3612,8 +3625,8 @@ static bool parse_include_file(
   ) {
     if (entry->device == info.st_dev && entry->inode == info.st_ino) {
       fclose(file);
-      wipe_memory(path, strlen(path) + 1u); // +1 to include `\0`
-      free(path);
+      memory_shred(include_memory(parser), path, strlen(path) + 1u); // +1 to include `\0`
+      memory_deallocate(include_memory(parser), path);
       *result = (ParsedExpressions) { .first = EXPR_NONE, .last = EXPR_NONE };
       return true;
     }
@@ -3631,7 +3644,7 @@ static bool parse_include_file(
 
   // Confetti's parser needs a NUL-terminated buffer. Reserve an extra byte;
   // the source itself must be strictly shorter than SOURCE_CAPACITY.
-  char *source = malloc(SOURCE_CAPACITY + 1);
+  char *source = memory_allocate(include_memory(parser), SOURCE_CAPACITY + 1);
   if (source == NULL) {
     snprintf(message, sizeof(message), "Unable to allocate include source buffer");
     goto close_fail;
@@ -3657,7 +3670,7 @@ static bool parse_include_file(
   if (retain) {
     // Initialize the unused tail before transferring ownership. The registry
     // records the entire allocation size for final wiping and storage reporting.
-    wipe_memory(source + length, (SOURCE_CAPACITY + 1u) - length);
+    memory_initialize(include_memory(parser), source + length, (SOURCE_CAPACITY + 1u) - length);
     if (
       parser->includes->registry == NULL ||
       !register_owned_source_file_sized(
@@ -3718,16 +3731,16 @@ static bool parse_include_file(
   if (!success) append_confetti_include_trace(translator, site);
 
   if (!retain) {
-    wipe_memory(source, SOURCE_CAPACITY + 1u);
-    free(source);
-    wipe_memory(path, strlen(path) + 1);
-    free(path);
+    memory_shred(include_memory(parser), source, SOURCE_CAPACITY + 1u);
+    memory_deallocate(include_memory(parser), source);
+    memory_shred(include_memory(parser), path, strlen(path) + 1);
+    memory_deallocate(include_memory(parser), path);
   }
   return success;
 
   source_fail:
-    wipe_memory(source, SOURCE_CAPACITY + 1u);
-    free(source);
+    memory_shred(include_memory(parser), source, SOURCE_CAPACITY + 1u);
+    memory_deallocate(include_memory(parser), source);
     goto close_fail;
 
   close_fail:
@@ -3735,15 +3748,15 @@ static bool parse_include_file(
     goto fail;
 
   buffer_fail:
-    wipe_memory(source, SOURCE_CAPACITY + 1u);
-    free(source);
+    memory_shred(include_memory(parser), source, SOURCE_CAPACITY + 1u);
+    memory_deallocate(include_memory(parser), source);
     goto fail;
 
   fail:
     snprintf(*translator->error, ERR_MSG_SIZE, "%s", message);
     confetti_record_failure(translator, offset);
-    wipe_memory(path, strlen(path) + 1);
-    free(path);
+    memory_shred(include_memory(parser), path, strlen(path) + 1);
+    memory_deallocate(include_memory(parser), path);
     return false;
 }
 
@@ -3751,10 +3764,10 @@ static bool parse_include_file(
 // its allocator callback. Wipe its parser buffers without modifying the
 // dependency or making assumptions about its internal data structures.
 static void* allocate_confetti_memory(void *user_data, void *data, size_t size) {
-  (void)user_data;
-  if (data == NULL) return malloc(size);
-  wipe_memory(data, size);
-  free(data);
+  const MemoryState *memory = user_data;
+  if (data == NULL) return memory_allocate(memory, size);
+  memory_shred(memory, data, size);
+  memory_deallocate(memory, data);
   return NULL;
 }
 
@@ -3766,7 +3779,10 @@ static bool translate_confetti_unit(
 ) {
   *result = (ConfettiExpressions) { .first = EXPR_NONE, .last = EXPR_NONE };
   conf_error error = {0};
-  const conf_options options = { .allocator = allocate_confetti_memory };
+  const conf_options options = {
+    .allocator = allocate_confetti_memory,
+    .user_data = &translator->interpreter->memory,
+  };
   conf_unit *unit = conf_parse(translator->source, &options, &error);
   if (unit == NULL) {
     snprintf(
@@ -3796,9 +3812,9 @@ static bool translate_confetti_unit(
       break;
     }
     append_expressions(translator->interpreter, result, emitted);
-    reset_confetti_syntax(&syntax);
+    reset_confetti_syntax(&translator->interpreter->memory, &syntax);
   }
-  clean_confetti_syntax(&syntax);
+  clean_confetti_syntax(&translator->interpreter->memory, &syntax);
   translator->syntax = NULL;
   conf_free(unit);
   return success;
@@ -3824,6 +3840,8 @@ static bool parse_confetti_source_impl(
     snprintf(*error, ERR_MSG_SIZE, "Interpreter or source is not initialized");
     return false;
   }
+  if (registry != NULL)
+    registry->memory.shredding_disabled = interpreter->memory.shredding_disabled;
   clean_expressions(interpreter);
   if (registry != NULL) reset_macro_expansion_traces(registry);
   if (memchr(source, '\0', length) != NULL) {
@@ -3848,7 +3866,7 @@ static bool parse_confetti_source_impl(
     root_frame = (IncludeFrame) { .device = info.st_dev, .inode = info.st_ino };
     includes.active = &root_frame;
   }
-  ProgramMetadata collected = {0};
+  ProgramMetadata collected = { .memory = interpreter->memory };
   MacroContext macros = {0};
   ParseTimeDefinitionContext flags = { .host = definitions };
   IncludeOnceEntry *include_once_entries = NULL;
@@ -3883,12 +3901,12 @@ static bool parse_confetti_source_impl(
   bool success = translate_confetti_unit(&translator, &expressions);
   while (include_once_entries != NULL) {
     IncludeOnceEntry *next = include_once_entries->next;
-    wipe_memory(include_once_entries, sizeof(*include_once_entries));
-    free(include_once_entries);
+    memory_shred(&interpreter->memory, include_once_entries, sizeof(*include_once_entries));
+    memory_deallocate(&interpreter->memory, include_once_entries);
     include_once_entries = next;
   }
-  free_macro_context(&macros);
-  free_source_definitions(&flags);
+  free_macro_context(&interpreter->memory, &macros);
+  free_source_definitions(&interpreter->memory, &flags);
   if (!success) {
     clean_expressions(interpreter);
     free_program_metadata(&collected);

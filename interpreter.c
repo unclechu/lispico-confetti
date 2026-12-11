@@ -341,14 +341,18 @@ int main(int argc, char **argv) {
 
   Interpreter interpreter = {0};
 
-  if (!configure_interpreter_storage_with_growth(&interpreter, &storage, &growth)) {
+  MemoryState memory = {
+    .shredding_disabled = !cli.memory_shredding,
+    .shredding_locked = cli.memory_shredding_explicit,
+  };
+  if (!configure_interpreter_storage_with_memory(&interpreter, &storage, &growth, &memory)) {
     fprintf(stderr, "[FAIL] Unable to configure interpreter storage\n");
     clean_cli_args(&cli);
     return 1;
   }
 
   int exit_code = 0;
-  SourceRegistry source_registry = { .dynamic = true };
+  SourceRegistry source_registry = { .memory = memory, .dynamic = true };
   ProgramMetadata program_metadata = {0};
   Symbol *symbol_storage = NULL;
   // Report only after parsing and rendering or evaluation have been attempted.
@@ -622,25 +626,33 @@ int main(int argc, char **argv) {
           goto done;
 
         case SYM_VARIABLE:
-          char *shown_value = show_Value(eval_outcome.result.as.value);
+          char *shown_value = show_Value_with_memory(
+            &interpreter.memory,
+            eval_outcome.result.as.value
+          );
           if (shown_value == NULL) {
             fprintf(stderr, "[FAIL] show_Value failed (OOM?)\n");
             exit_code = 1;
             goto done;
           }
           printf("%s(%s)\n", shown_symbol_kind, shown_value);
-          free(shown_value);
+          memory_shred(&interpreter.memory, shown_value, strlen(shown_value) + 1u);
+          memory_deallocate(&interpreter.memory, shown_value);
           goto done;
 
         case SYM_ARRAY:
-          char *shown_array = show_Array(eval_outcome.result.as.array);
+          char *shown_array = show_Array_with_memory(
+            &interpreter.memory,
+            eval_outcome.result.as.array
+          );
           if (shown_array == NULL) {
             fprintf(stderr, "[FAIL] show_Array failed (OOM?)\n");
             exit_code = 1;
             goto done;
           }
           printf("%s(%s)\n", shown_symbol_kind, shown_array);
-          free(shown_array);
+          memory_shred(&interpreter.memory, shown_array, strlen(shown_array) + 1u);
+          memory_deallocate(&interpreter.memory, shown_array);
           goto done;
 
         default:
@@ -724,12 +736,18 @@ int main(int argc, char **argv) {
         !cli.debug_expressions
       );
     }
+    memory = interpreter.memory;
     free_program_metadata(&program_metadata);
     // Release parser tables before the external registry and borrowed data.
     destroy_interpreter_storage(&interpreter);
     free(symbol_storage);
     clean_source_registry(&source_registry);
+    memory_shred(&memory, source, sizeof(source));
+    if (argv_as_Array.data != NULL)
+      memory_shred(&memory, argv_as_Array.data, sizeof(String) * argv_as_Array.length);
     free(argv_as_Array.data);
+    if (args_as_Array.data != NULL)
+      memory_shred(&memory, args_as_Array.data, sizeof(String) * args_as_Array.length);
     free(args_as_Array.data);
     clean_cli_args(&cli);
     return exit_code;

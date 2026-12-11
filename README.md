@@ -68,6 +68,35 @@ See for details: https://github.com/unclechu/lispico#command-line-interface
 lispico-confetti --help
 ```
 
+### Memory management and shredding
+
+Lispico Confetti uses Lispico’s host-configurable `MemoryOperations` interface
+for its interpreter and translator, including allocations made through the
+Confetti parser’s allocator callback. Hosts can use the simple or contextual
+callback kind; see Lispico’s memory management documentation in its README.
+
+The desktop executable defaults to no memory shredding, while embedded
+interpreters retain the secure default. The `--memory-shredding` and
+`--no-memory-shredding` CLI options lock the policy before parsing and override
+source instructions. Without a CLI override, the following instructions take
+effect immediately in encounter order during translation:
+
+```confetti
+instruction "memory-shredding"
+instruction "no-memory-shredding"
+```
+
+Initialization required for correctness is always performed. Shredding is
+optional and applies only to subsequent cleanup; it cannot erase previously
+released memory. Confetti initially parses a whole source unit before its
+instructions are processed. Use `--memory-shredding` to enable erasure before
+that initial parsing stage when source or parse-time data is sensitive.
+
+A host supplying custom callbacks must keep their context alive until all
+interpreter, metadata and source-registry allocations have been released.
+The registry uses its own allocator configuration, established before source
+registration. The underlying Confetti dependency is unchanged.
+
 ### Storage usage reporting
 
 Use `--print-storage-usage` or the zero-argument host instruction below to
