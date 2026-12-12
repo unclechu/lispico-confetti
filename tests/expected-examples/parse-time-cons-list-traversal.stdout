@@ -1,0 +1,26 @@
+Cons list:
+cons {
+  10
+  cons {
+    20
+    cons {
+      30
+      cons {
+        40
+        cons {
+          50
+          nil
+        }
+      }
+    }
+  }
+}
+
+Cons list traversal:
+CONS: 10
+CONS: 20
+CONS: 30
+CONS: 40
+CONS: 50
+NIL
+SYM_EMPTY
