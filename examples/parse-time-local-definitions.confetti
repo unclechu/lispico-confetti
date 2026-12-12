@@ -1,0 +1,79 @@
+define "FOO" 100
+macro "increment" args ref {
+  define {id ref; descend {get ref + 1}}
+}
+macro "inner" args x {
+  macro-assert {FOO == 100}
+  macro-assert {x == 300}
+  local-define "FOO" 400
+  macro-assert {FOO == 400}
+}
+macro "outer" args FOO {
+  macro-defer {macro-assert {FOO == 301}}
+  macro-assert {FOO == 200}
+  local-define "FOO" 300
+  macro-assert {FOO == 300}
+  expand-macro "inner" FOO
+  expand-macro "increment" {descend {define-ref "FOO"}}
+  macro-assert {FOO == 301}
+  define "FOO" 500
+  macro-assert {FOO == 301}
+  define "REF" {descend {define-ref "FOO"}}
+  local-define "AST" seq {1; 2; 3}
+  macro-assert {expr-size AST == 3}
+  macro-assert {expr-is-seq AST}
+  macro-assert {expr-get AST 2 == 3}
+  println-poly {descend FOO}
+}
+expand-macro "outer" 200
+macro-assert {FOO == 500}
+macro-assert {kind-of REF == empty-kind}
+
+define "G" 5
+macro "M" args G {
+  macro-assert {G == 6}
+  local-define "G" 7
+  macro-assert {get "G" == 7}
+  macro-assert {kind-of "G" == var-kind}
+  define "REF" {descend {define-ref "G"}}
+  undefine "G"
+  macro-assert {G == 6}
+  macro-assert {kind-of REF == empty-kind}
+  local-define "G" 8
+  macro-assert {define-ref "G" == REF}
+  macro-assert {get REF == 8}
+  local-define "==" 7
+  macro-assert {get "=="}
+  undefine "=="
+  macro-assert {kind-of "==" == native-fn-kind}
+  local-define "flag"
+  when-defined "flag" {macro-assert flag}
+  local-define "i" 0
+  macro-repeat 10 {local-define "i" {descend {i + 1}}}
+  macro-assert {i == 10}
+  local-define "EMPTY" {seq {}}
+  macro-assert {expr-is-seq EMPTY}
+  macro-assert {expr-size EMPTY == 0}
+  macro-defer {
+    local-define "deferred" 10
+    define "DREF" {descend {define-ref "deferred"}}
+  }
+}
+expand-macro "M" 6
+macro-assert {G == 5}
+macro-assert {kind-of REF == empty-kind}
+macro-assert {kind-of DREF == empty-kind}
+macro-assert {define-ref "G" == "G"}
+macro-assert {define-ref "u32" == "u32"}
+
+# Repeated invocations get unique names, not merely unique stack depths.
+macro "remember" args key {
+  local-define "value" 1
+  define {id key; descend {define-ref "value"}}
+}
+expand-macro "remember" "FIRST"
+expand-macro "remember" "SECOND"
+macro-assert {FIRST != SECOND}
+macro-assert {kind-of FIRST == empty-kind}
+macro-assert {kind-of SECOND == empty-kind}
+println "Parse-time local definitions passed"

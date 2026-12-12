@@ -168,6 +168,86 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Local scopes must unwind on failure, and reference strings must survive
+  // replacement and removal of the definitions they identify.
+  static const struct {
+    const char *source;
+    const char *diagnostic;
+  } local_failures[] = {
+    {
+      "local-define \"x\" 1",
+      "requires an active macro expansion",
+    },
+    {
+      "descend {define-ref}",
+      "expects exactly one string key",
+    },
+    {
+      "descend {define-ref 1}",
+      "expects a string key",
+    },
+    {
+      "descend {define-ref \"\"}",
+      "key must be nonempty",
+    },
+    {
+      "descend {define-ref \"missing\"}",
+      "requires a visible definition",
+    },
+    {
+      "descend {define-ref \"+\"}",
+      "requires a visible definition",
+    },
+    {
+      "macro \"m\" args {}; descend {define-ref \"m\"}",
+      "requires a visible definition",
+    },
+    {
+      "define \"x\" 1; macro \"m\" args x {descend {define-ref \"x\"}}; expand-macro "
+      "\"m\" 2",
+      "requires a visible definition",
+    },
+    {
+      "macro \"m\" {args; local-define \"x\" 1 2}; expand-macro \"m\"",
+      "expects a parse-time string name",
+    },
+    {
+      "macro \"m\" {args; local-define \"x\" 1; macro-defer {error \"deferred "
+      "failure\"}}; expand-macro \"m\"",
+      "deferred failure",
+    },
+    {
+      "macro \"m\" {args; local-define \"+\" 1; descend {1 + 2}}; expand-macro \"m\"",
+      "Attempt to call a non-function",
+    },
+    {
+      "macro \"m\" {args; id 1}; macro \"n\" {args; local-define \"m\" 1; expand-macro "
+      "\"m\"}; expand-macro \"n\"",
+      "Macro is not defined before expansion",
+    },
+  };
+  for (int mapped = 0; mapped <= 1; mapped++) {
+    for (size_t i = 0; i < (sizeof(local_failures) / sizeof(local_failures[0])); i++) {
+      check_parse_failure(
+        &interpreter,
+        local_failures[i].source,
+        local_failures[i].diagnostic,
+        mapped
+      );
+    }
+    check_program(
+      &interpreter,
+      "macro \"m\" args x {local-define \"copy\" x; define \"REF\" {descend {define-ref "
+      "\"copy\"}}; local-define \"copy\" 42; macro-assert {get REF == 42}; define "
+      "\"RESULT\" copy}; expand-macro \"m\" 1; macro-assert {kind-of REF == empty-kind}; "
+      "expand RESULT",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+  }
+
   // Inspection failures must roll back parser storage and leave it reusable.
   static const struct {
     const char *source;
@@ -3731,6 +3811,43 @@ int main(void) {
   assert(registry.expression_macro_traces != NULL);
   const MacroExpansionTrace *defer_trace = registry.expression_macro_traces[0];
   assert(defer_trace != NULL && defer_trace->call_location.source_id == main_id);
+  clean_expressions(&interpreter);
+  free_program_metadata(&metadata);
+  clean_source_registry(&registry);
+
+  // Generated includes share local definitions through explicit parse-time
+  // operations but must not inherit the invoking macro’s named arguments.
+  write_file(
+    include_path,
+    "local-define \"b\" {descend {a + 2}}; macro-assert {kind-of \"hidden\" == "
+    "empty-kind}; macro-defer {macro-assert {b == 42}}; define \"BREF\" {descend "
+    "{define-ref \"b\"}}"
+  );
+  const char *included_local =
+    "macro \"read\" args hidden {local-define \"a\" 40; include \"included.confetti\"; "
+    "macro-assert {get BREF == 42}; descend b}; expand-macro \"read\" 1; macro-assert "
+    "{kind-of BREF == empty-kind}";
+  registry = (SourceRegistry) { .dynamic = true };
+  assert(register_source_file(
+    &registry,
+    source_path,
+    included_local,
+    strlen(included_local),
+    &main_id
+  ));
+  assert(parse_confetti_source_with_includes_diagnostic_metadata_definitions(
+    &interpreter,
+    included_local,
+    strlen(included_local),
+    source_path,
+    &registry,
+    NULL,
+    &metadata,
+    &error,
+    &diagnostic
+  ));
+  assert(interpreter.expression_count == 1);
+  assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 42);
   clean_expressions(&interpreter);
   free_program_metadata(&metadata);
   clean_source_registry(&registry);

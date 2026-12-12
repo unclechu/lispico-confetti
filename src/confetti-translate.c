@@ -1131,7 +1131,10 @@ static bool translate_call_span(
   bool definition_seq = (
     include_block &&
     (end - first) == 3 &&
-    is_bare_argument(translator, head, "define") &&
+    (
+      is_bare_argument(translator, head, "define") ||
+      is_bare_argument(translator, head, "local-define")
+    ) &&
     is_bare_argument(translator, conf_get_argument(directive, end - 1), "seq")
   );
   for (long i = first; i < end - ((explicit_do || definition_seq) ? 1 : 0); ++i) {
@@ -3363,13 +3366,14 @@ static bool emit_confetti_syntax(
     ParseNativeCapability capability = parse_native_capability(name);
     if (
       (capability == PARSE_NATIVE_STRUCTURAL || capability == PARSE_NATIVE_BOTH) &&
-      parse_time_kind(parser, NULL, name) != SYM_NATIVE_FUNCTION
+      parse_time_kind(parser, source_macro_bindings(parser), name) != SYM_NATIVE_FUNCTION
     ) return parser_fail(parser, "Attempt to call a non-function parse-time binding");
     bool descend = strcmp(name, "descend") == 0;
     if (
       strcmp(name, "macro") == 0 ||
       strcmp(name, "instruction") == 0 ||
       strcmp(name, "define") == 0 ||
+      strcmp(name, "local-define") == 0 ||
       strcmp(name, "undefine") == 0 ||
       strcmp(name, "error") == 0 ||
       strcmp(name, "macro-assert") == 0 ||
@@ -3387,14 +3391,26 @@ static bool emit_confetti_syntax(
         parser->has_source_expressions = true;
       MacroNode *raw = NULL;
       bool success = copy_confetti_macro_node(translator, index, 0, &raw);
-      if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);
+      if (success) success = emit_macro_node(
+        parser,
+        raw,
+        source_macro_bindings(parser),
+        parser->active_macro,
+        result
+      );
       free_macro_nodes(&translator->interpreter->memory, raw);
       return success;
     }
     if (strcmp(name, "include") == 0 && parser->includes != NULL) {
       MacroNode *raw = NULL;
       bool success = copy_confetti_macro_node(translator, index, 0, &raw);
-      if (success) success = emit_macro_node(parser, raw, NULL, parser->active_macro, result);
+      if (success) success = emit_macro_node(
+        parser,
+        raw,
+        source_macro_bindings(parser),
+        parser->active_macro,
+        result
+      );
       free_macro_nodes(&translator->interpreter->memory, raw);
       return success;
     }
@@ -3409,14 +3425,16 @@ static bool emit_confetti_syntax(
         if (valid) valid = resolve_directive_string(
           parser,
           raw,
-          NULL,
+          source_macro_bindings(parser),
           "Parse-time condition expects a parse-time string flag name",
           "Parse-time flag name must be nonempty and contain no null bytes",
           &literal
         );
-        bool selected = valid && (
-          (parse_time_kind(parser, NULL, literal.node.text) != SYM_EMPTY) == defined_case
-        );
+        uint32_t kind =
+          valid
+            ? parse_time_kind(parser, source_macro_bindings(parser), literal.node.text)
+            : SYM_EMPTY;
+        bool selected = valid && ((kind != SYM_EMPTY) == defined_case);
         clean_macro_literal(&translator->interpreter->memory, &literal);
         free_macro_nodes(&translator->interpreter->memory, raw);
         if (!valid) return false;
