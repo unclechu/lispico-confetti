@@ -1,0 +1,81 @@
+# Inspect the translated tree without reducing its children.
+define "TREE" {1 + {2 * 3}}
+macro-assert {expr-size TREE == 3}
+macro-assert {expr-is-seq TREE == 0}
+macro-assert {type-of {expr-get TREE 0} == name}
+macro-assert {stringify {expr-get TREE 0} == "+"}
+macro-assert {show {expr-get TREE 0} == "TYPE_NAME(+)"}
+macro-assert {== {expr-get TREE {0 + 1}; id 1}}
+macro-assert {type-of {expr-get TREE 2} == expr}
+macro-assert {expr-size {expr-get TREE 2} == 3}
+macro-assert {== {expr-get {expr-get TREE 2; id 2}; id 3}}
+macro-assert {descend {expr-get TREE 2} == 6}
+macro-assert {expr-size {1 / 0} == 3}
+macro-assert {stringify {expr-get {1 + 0x2A; id 2}} == "0x2A"}
+macro-assert {type-of {expr-size TREE} == expr}
+macro-assert {type-of {descend {expr-size TREE}} == u32}
+
+# The selected subtree survives removal of the source definition.
+define "PART" {expr-get TREE 2}
+define "WRAPPED" {100 + {expr-get TREE 2}}
+undefine "TREE"
+assert {expand PART == 6}
+assert {expand WRAPPED == 106}
+
+# Preserve both forms of stored sequences, including empty and nested ones.
+define "ITEMS" seq {10; seq {20; 30}; seq {}; 40}
+define "ITEMS2" {seq {1; 2; 3}}
+define "EMPTY" seq {}
+define "EMPTY2" {seq {}}
+macro-assert {expr-is-seq ITEMS}
+macro-assert {expr-is-seq ITEMS2}
+macro-assert {expr-size ITEMS == 4}
+macro-assert {expr-size ITEMS2 == 3}
+macro-assert {expr-is-seq {expr-get ITEMS 1}}
+macro-assert {expr-size {expr-get ITEMS 1} == 2}
+macro-assert {expr-is-seq {expr-get ITEMS 2}}
+macro-assert {expr-size {expr-get ITEMS 2} == 0}
+macro-assert {expr-is-seq EMPTY}
+macro-assert {expr-is-seq EMPTY2}
+macro-assert {expr-size EMPTY == 0}
+macro-assert {expr-size EMPTY2 == 0}
+assert {== {+ {expr-get ITEMS 1; expr-get ITEMS 2}; id 50}}
+
+# The raw list has no splice marker, even when its head is named `seq`.
+define "RAW" {expr {id seq; id 1; id 2}}
+macro-assert {expr-is-seq RAW == 0}
+macro-assert {expr-size RAW == 3}
+macro-assert {stringify {expr-get RAW 0} == "seq"}
+macro-assert {expr-size {expr {}} == 0}
+macro-assert {expr-is-seq {expr {}} == 0}
+
+# The translator’s implicit target quoting is inspected as a string.
+define "ASSIGNMENT" {target = 42}
+macro-assert {type-of {expr-get ASSIGNMENT 1} == s}
+macro-assert {stringify {expr-get ASSIGNMENT 1} == "target"}
+define "TARGET" {expr-get ASSIGNMENT 1}
+macro-assert {type-of TARGET == s}
+macro-assert {stringify TARGET == "target"}
+
+# Selected syntax must not capture a parameter from the receiving macro.
+define "CALL" {1 + x}
+macro "inspect" args x {
+  macro-assert {type-of {expr-get CALL 2} == name}
+  macro-assert {stringify {expr-get CALL 2} == "x"}
+  expr {expr-get CALL 0; id 20; expr-get CALL 2}
+}
+var "x" 22
+assert {expand-macro "inspect" 99 == 42}
+macro "argument" args tree {
+  macro-assert {expr-size tree == 3}
+  macro-assert {expr-size {macro-get-arg 0} == 3}
+  expr-get tree 2
+}
+assert {expand-macro "argument" {0 + {6 * 7}} == 42}
+
+# Selection does not execute a stored structural operation.
+define "UNPROCESSED" seq {define "UNSET" 9}
+macro-assert {type-of {expr-get UNPROCESSED 0} == expr}
+if 0 then do {expr-get UNPROCESSED 0}
+macro-assert {kind-of "UNSET" == empty-kind}
+println "Parse-time AST inspection passed"

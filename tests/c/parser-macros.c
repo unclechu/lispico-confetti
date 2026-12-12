@@ -168,6 +168,114 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Inspection failures must roll back parser storage and leave it reusable.
+  static const struct {
+    const char *source;
+    const char *diagnostic;
+  } expression_failures[] = {
+    {
+      "expr-get {1 + 2}",
+      "expects exactly two arguments",
+    },
+    {
+      "expr-get {1 + 2; id 0; id 1}",
+      "expects exactly two arguments",
+    },
+    {
+      "expr-get {1 + 2; id 3}",
+      "index is out of bounds",
+    },
+    {
+      "define \"EMPTY\" seq {}; expr-get EMPTY 0",
+      "index is out of bounds",
+    },
+    {
+      "expr-get {1 + 2; id 4294967295}",
+      "index is out of bounds",
+    },
+    {
+      "expr-get {1 + 2; id -1}",
+      "index must be u32",
+    },
+    {
+      "expr-get {1 + 2; id 1.0}",
+      "index must be u32",
+    },
+    {
+      "expr-get {1 + 2; \"1\"}",
+      "index must be u32",
+    },
+    {
+      "expr-get 123 0",
+      "expects an expr operand",
+    },
+    {
+      "descend {expr-size 123}",
+      "expects an expr operand",
+    },
+    {
+      "descend {expr-is-seq \"x\"}",
+      "expects an expr operand",
+    },
+    {
+      "descend {expr-size}",
+      "expects exactly one argument",
+    },
+    {
+      "descend {expr-is-seq {seq {}; seq {}}}",
+      "expects exactly one argument",
+    },
+    {
+      "descend {expr-size missing}",
+      "name is not defined",
+    },
+    {
+      "descend {expr-size {operator {+}}}",
+      "can’t inspect parse-time function",
+    },
+    {
+      "macro \"m\" args seq {}; descend {expr-is-seq m}",
+      "can’t inspect bound macro",
+    },
+    {
+      "define \"expr-get\" 1; expr-get {1 + 2; id 0}",
+      "Attempt to call a non-function",
+    },
+    {
+      "define \"expr-size\" 1; descend {expr-size {1 + 2}}",
+      "Attempt to call a non-function",
+    },
+    {
+      "define \"expr-is-seq\" 1; descend {expr-is-seq {seq {}}}",
+      "Attempt to call a non-function",
+    },
+  };
+  for (int mapped = 0; mapped <= 1; mapped++) {
+    for (
+      size_t i = 0;
+      i < (sizeof(expression_failures) / sizeof(expression_failures[0]));
+      i++
+    ) {
+      check_parse_failure(
+        &interpreter,
+        expression_failures[i].source,
+        expression_failures[i].diagnostic,
+        mapped
+      );
+    }
+    // A selected expression is owned independently of its source definition.
+    check_program(
+      &interpreter,
+      "define \"TREE\" {1 + {6 * 7}}; "
+      "define \"PART\" {expr-get TREE 2}; "
+      "undefine \"TREE\"; expand PART",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+  }
+
   // Restricted string operations must reject invalid bytes, types, arity
   // and ranges. The failure helper also checks parser cleanup and reuse.
   static const struct {

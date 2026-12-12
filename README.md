@@ -644,6 +644,7 @@ fragments directly;
 place. It works inside and outside macros.
 `macro-get-arg` substitutes argument syntax and also works in parse-time
 expressions, like a named macro argument.
+`expr-get` substitutes an immediate child of an unreduced expression.
 
 #### `expand` — inserting stored AST
 
@@ -870,6 +871,8 @@ values only in parse-time expressions. Use `descend` in ordinary source.
 | `type TYPE VALUE`              | Convert a literal to a resolved type.         |
 | `bit-cast TYPE VALUE`          | Reinterpret all 32 numeric bits.              |
 | `type-of AST`                  | Return the type of an unreduced AST fragment. |
+| `expr-size EXPR`               | Count immediate AST children.                 |
+| `expr-is-seq EXPR`             | Test whether an AST is a sequence.            |
 | `stringify ARG`                | Render literal or expression syntax.          |
 | `show ARG`                     | Render typed literal or expression.           |
 | `str STRING-EXPR…`             | Concatenate string expressions.               |
@@ -882,6 +885,56 @@ values only in parse-time expressions. Use `descend` in ordinary source.
 | `str-drop STRING N`            | Skip the first N bytes.                       |
 | `has-env-var KEY`              | Test environment variable presence.           |
 | `read-env-var KEY [DEFAULT]`   | Read an environment string.                   |
+
+#### AST inspection
+
+`expr-size EXPR` returns the number of immediate children as `u32`.
+`expr-is-seq EXPR` returns `1` for a structural `seq` and `0` for an ordinary
+list. `expr-get EXPR INDEX` selects one immediate child at a zero-based
+`u32` index. All three require `expr` operands and preserve unreduced AST.
+Only the index of `expr-get` is reduced. Invalid operand types and
+out-of-bounds indices fail parsing.
+
+Inspection operates on the translated Lispico AST, not the original
+Confetti directives. Ordinary lists include their head at index zero;
+structural sequences exclude their `seq` marker. Nested lists and
+sequences are not flattened during inspection. Both stored sequence
+notations, including their empty forms, preserve the sequence marker.
+
+```confetti
+define "TREE" {1 + {2 * 3}}
+macro-assert {expr-size TREE == 3}
+macro-assert {expr-is-seq TREE == 0}
+macro-assert {type-of {expr-get TREE 0} == name}
+macro-assert {stringify {expr-get TREE 0} == "+"}
+macro-assert {== {expr-get {expr-get TREE 2; id 1}; id 2}}
+define "PART" {expr-get TREE 2}
+expand PART # (* 2 3)
+descend {expr-get TREE 2} # 6
+
+define "ITEMS" seq {10; seq {20; 30}; 40}
+define "ITEMS2" {seq {10; 20; 30}}
+macro-assert {expr-is-seq ITEMS}
+macro-assert {expr-is-seq ITEMS2}
+macro-assert {expr-size ITEMS == 3}
+macro-assert {expr-is-seq {expr-get ITEMS 1}}
+macro-assert {expr-size {expr-get ITEMS 1} == 2}
++ {expr-get ITEMS 1} # (+ 20 30)
+```
+
+Confetti’s `expr` and `id` translation helpers do not appear as ordinary
+AST children. A raw `expr` list headed by `seq` is still an ordinary list,
+not a structural sequence. Its head is included in indexing and counting.
+An empty ordinary list and an empty sequence both have size zero, but
+`expr-is-seq` distinguishes them.
+
+`expr-get` is an explicit AST substitution operation like `macro-get-arg`.
+It inserts a selected child without recursive substitution or structural
+parse-time processing, including when constructing a definition or a
+function-name position. A stored selection owns its AST independently.
+A surrounding value-consuming function may reduce the selected syntax.
+Use `descend` to emit the numeric results of `expr-size` or `expr-is-seq`.
+None of the three functions has a runtime counterpart.
 
 #### Operand reduction rules
 
@@ -920,6 +973,8 @@ stored or substituted AST:
 
 - `type-of`, `stringify`, `show` — inspect AST, regardless of whether it
   could be reduced.
+- `expr-size`, `expr-is-seq` — inspect the immediate children or sequence
+  kind of an unreduced expression.
 - `expand` — substitute a bound AST; a surrounding value-consuming
   function may subsequently reduce it.
 - `seq` — splice sibling expressions without reducing them to values.
@@ -941,24 +996,25 @@ stores the Lispico expression `(smth 1 2)`.
 
 **Mixed-operand functions** reduce particular operands but preserve others:
 
-| Function                           | Reduced operands            | Preserved syntax                      |
-| ---                                | ---                         | ---                                   |
-| `define`                           | Name                        | Initializer                           |
-| `macro`                            | Name                        | Parameters and body                   |
-| `expand-macro`                     | Name                        | Actual arguments                      |
-| `macro-get-arg`                    | Index                       | Selected argument, in syntax contexts |
-| `get`                              | Computed key, if needed     | Name key or retrieved AST             |
-| `macro-if`                         | Condition                   | Selected branch                       |
-| `macro-repeat`                     | Count                       | Body                                  |
-| `macro-while`                      | Condition on each iteration | Body                                  |
-| `when-defined`, `when-not-defined` | Lookup key                  | Selected body                         |
+| Function                           | Reduced operands            | Preserved syntax                        |
+| ---                                | ---                         | ---                                     |
+| `define`                           | Name                        | Initializer                             |
+| `macro`                            | Name                        | Parameters and body                     |
+| `expand-macro`                     | Name                        | Actual arguments                        |
+| `macro-get-arg`                    | Index                       | Selected argument, in syntax contexts   |
+| `expr-get`                         | Index                       | Inspected expression and selected child |
+| `get`                              | Computed key, if needed     | Name key or retrieved AST               |
+| `macro-if`                         | Condition                   | Selected branch                         |
+| `macro-repeat`                     | Count                       | Body                                    |
+| `macro-while`                      | Condition on each iteration | Body                                    |
+| `when-defined`, `when-not-defined` | Lookup key                  | Selected body                           |
 
-For `get` and `macro-get-arg`, the surrounding context determines whether
-retrieved syntax is reduced. An inspection function preserves a direct
+For `get`, `macro-get-arg` and `expr-get`, the surrounding context determines
+whether retrieved syntax is reduced. An inspection function preserves a direct
 ordinary call to `get` as an expression; use `descend` to invoke it there.
-`macro-get-arg` is itself an explicit substitution wrapper, so its index
-is resolved even in syntax inspection. Reduction never updates the stored
-AST of a definition or argument.
+`macro-get-arg` and `expr-get` are explicit substitution wrappers, so their
+indices are resolved even in syntax inspection. Reduction never updates the
+stored AST of a definition or argument.
 
 The three string queries share their runtime counterparts’ implementations
 and return `u32` values. `str-len` counts bytes before the
