@@ -123,9 +123,11 @@ let
       mkdir -- "$out"
       cp -R -- ${lib.escapeShellArg "${lispicoSrc}"}/src/ "$out"/
 
-      # Include example expectation files for the CI tests
+      # Include example expectation files and shared C test utilities for the CI tests
       mkdir -p -- "$out/tests"
       cp -R -- ${lib.escapeShellArg "${lispicoSrc}"}/tests/expected-examples/ "$out"/tests/
+      mkdir -p -- "$out/tests/c"
+      cp -R -- ${lib.escapeShellArg "${lispicoSrc}"}/tests/c/utils/ "$out"/tests/c/
     '';
 
   confetti-src =
