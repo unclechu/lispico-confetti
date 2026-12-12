@@ -3345,6 +3345,21 @@ static bool emit_confetti_syntax(
   parser->column = site.column;
   *result = (ConfettiExpressions) { .first = EXPR_NONE, .last = EXPR_NONE };
 
+  // Captured generated includes contribute normalized AST, not runtime slots.
+  if (parser->capture != NULL) {
+    MacroNode *raw = NULL;
+    bool success = copy_confetti_macro_node(translator, index, 0, &raw);
+    if (success) success = emit_macro_node(
+      parser,
+      raw,
+      source_macro_bindings(parser),
+      parser->active_macro,
+      result
+    );
+    free_macro_nodes(&parser->interpreter->memory, raw);
+    return success;
+  }
+
   if (node->kind == MACRO_NODE_SYNTAX_ERROR)
     return parser_fail(parser, syntax->texts[node->data].data);
 
@@ -3419,6 +3434,8 @@ static bool emit_confetti_syntax(
     if (conditional || strcmp(name, "seq") == 0) {
       uint32_t body = first;
       if (conditional) {
+        bool preserve = parser->definitions->preserve_retired;
+        MacroNode *checkpoint = parser->macros->temporary_syntax;
         MacroNode *raw = NULL;
         MacroLiteral literal = {0};
         bool valid = first == EXPR_NONE || copy_confetti_macro_node(translator, first, 0, &raw);
@@ -3437,6 +3454,7 @@ static bool emit_confetti_syntax(
         bool selected = valid && ((kind != SYM_EMPTY) == defined_case);
         clean_macro_literal(&translator->interpreter->memory, &literal);
         free_macro_nodes(&translator->interpreter->memory, raw);
+        release_macro_temporaries(parser, checkpoint, preserve);
         if (!valid) return false;
         if (!selected) return true;
         // A conditional’s first argument is its flag, not part of the body.

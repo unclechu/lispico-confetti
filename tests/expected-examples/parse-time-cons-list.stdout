@@ -1,0 +1,17 @@
+cons {
+  10
+  cons {
+    20
+    cons {
+      30
+      cons {
+        40
+        cons {
+          50
+          nil
+        }
+      }
+    }
+  }
+}
+SYM_EMPTY

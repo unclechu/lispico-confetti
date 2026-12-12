@@ -587,6 +587,47 @@ assert {expand-macro "answer" == 42}
 assert {42 == expand-macro "answer"}
 ```
 
+#### Capturing macro expansion as AST
+
+An authored `expand-macro NAME EXPR…` in a definition initializer or
+parse-time expression captures the expanded AST instead of reserving
+runtime expression slots. An invocation emitting no expressions produces
+an empty sequence; a single expression retains its own AST type; two or
+more become a structural sequence, in emission order, including deferred
+output.
+
+```confetti
+macro "list" {
+  var-args
+  local-define "result" {nil}
+  local-define "i" {descend argc}
+  macro-repeat argc seq {
+    local-define "i" {descend {i - 1}}
+    local-define "result" {cons {macro-get-arg i; expand result}}
+  }
+  expand result
+}
+
+define "some-list" {expand-macro "list" 10 20 30 40 50}
+macro-assert {expr-size some-list == 3}
+macro-assert {expr-get some-list 1 == 10}
+println {descend {stringify some-list}}
+```
+
+The expansion may be inspected directly by `type-of`, `stringify`, `show`,
+`expr-size`, `expr-is-seq` and `expr-get`, or reduced by a value-consuming
+function. The captured AST is the translated Lispico AST, not Confetti’s
+original syntax. Raw `expr` lists preserve their distinction from
+structural sequences. Ordinary emitted expressions are not evaluated
+merely because their enclosing macro expands.
+
+Parse-time effects, including generated includes, global definitions and
+instructions, execute normally during capture. Deferred output is captured
+before local definitions are removed. A stored result owns its AST and
+later substitution does not recursively dispatch the inserted syntax.
+Actual arguments remain lazy; finite nested calls supplied by the caller
+can expand when selected, but recursive macro bodies remain errors.
+
 #### Variadic macros and indexed argument substitution
 
 As with `fn`, `var-args` accepts any number of arguments when no formal
@@ -1069,8 +1110,10 @@ For `get`, `macro-get-arg` and `expr-get`, the surrounding context determines
 whether retrieved syntax is reduced. An inspection function preserves a direct
 ordinary call to `get` as an expression; use `descend` to invoke it there.
 `macro-get-arg` and `expr-get` are explicit substitution wrappers, so their
-indices are resolved even in syntax inspection. Reduction never updates the
-stored AST of a definition or argument.
+indices are resolved even in syntax inspection. An authored `expand-macro`
+can capture its expanded AST in syntax inspection or pass it to a value
+consumer for reduction. Reduction never updates the stored AST of a
+definition or argument.
 
 The three string queries share their runtime counterparts’ implementations
 and return `u32` values. `str-len` counts bytes before the

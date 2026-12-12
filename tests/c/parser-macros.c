@@ -168,6 +168,91 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Captured output is owned syntax, including deferred and nested results.
+  const char *capture_source =
+    "macro \"empty\" {args}\n"
+    "macro \"multi\" {args; id 10; macro-defer {id 30}; id 20}\n"
+    "macro \"scalar\" {args; id 42}\n"
+    "macro \"sum\" {args; 20 + 22}\n"
+    "macro-assert {expr-is-seq {expand-macro \"empty\"}}\n"
+    "macro-assert {expr-size {expand-macro \"empty\"} == 0}\n"
+    "macro-assert {expr-size {expand-macro \"multi\"} == 3}\n"
+    "macro-assert {== {expr-get {expand-macro \"multi\"; id 2}; id 30}}\n"
+    "macro-assert {type-of {expand-macro \"scalar\"} == u32}\n"
+    "macro-assert {expand-macro \"sum\" == 42}\n"
+    "define \"A\" \"old\"\n"
+    "macro \"mutate\" {args; define \"A\" \"new\"; id \"old\"}\n"
+    "macro-assert {A == expand-macro \"mutate\"}\n"
+    "macro-assert {A == \"new\"}\n"
+    "define \"TREE\" {41 + 1}\n"
+    "macro \"index\" {args; undefine \"TREE\"; id 1}\n"
+    "define \"PART\" {expr-get TREE {expand-macro \"index\"}}\n"
+    "macro-assert {PART == 41}\n"
+    "macro \"raw\" {args; expr {id seq; id 1; id 2}}\n"
+    "define \"RAW\" {expand-macro \"raw\"}\n"
+    "macro-assert {expr-is-seq RAW == 0}\n"
+    "macro-assert {expr-size RAW == 3}\n"
+    "macro \"local\" {\n"
+    "  args\n"
+    "  local-define \"x\" {expand-macro \"sum\"}\n"
+    "  macro-assert {expr-size x == 3}\n"
+    "  macro-defer {macro-assert {x == 42}}\n"
+    "  expand x\n"
+    "}\n"
+    "define \"RESULT\" {expand-macro \"local\"}\n"
+    "define \"COUNT\" 0\n"
+    "define \"KEY\" 42\n"
+    "macro \"key\" {args; define \"COUNT\" {descend {COUNT + 1}}; str \"K\" \"EY\"}\n"
+    "macro-assert {get {expand-macro \"key\"} == 42}\n"
+    "macro-assert {COUNT == 1}\n"
+    "descend RESULT\n";
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(&interpreter, capture_source, NULL, 42, 0, mapped);
+    check_parse_failure(
+      &interpreter,
+      "define \"X\" {expand-macro \"missing\"}",
+      "not defined before expansion",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"r\" {args; local-define \"x\" {expand-macro \"r\"}}; define \"X\" "
+      "{expand-macro \"r\"}",
+      "Recursive macro expansion",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"f\" {args; id 1; error \"captured failure\"}; define \"X\" {expand-macro "
+      "\"f\"}",
+      "captured failure",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"e\" {args}; define \"X\" {expr-get {expand-macro \"e\"; id 0}}",
+      "out of bounds",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"expand-macro\" 1; define \"X\" {expand-macro \"missing\"}",
+      "non-function parse-time binding",
+      mapped
+    );
+  }
+  char capture_error[ERR_MSG_SIZE] = {0};
+  assert(parse_confetti_source(
+    &interpreter,
+    capture_source,
+    strlen(capture_source),
+    &capture_error
+  ));
+  assert(interpreter.expression_count == 1);
+  assert(interpreter.expression_allocation_count == 0);
+  assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 42);
+  clean_expressions(&interpreter);
+
   // Local scopes must unwind on failure, and reference strings must survive
   // replacement and removal of the definitions they identify.
   static const struct {
@@ -3641,6 +3726,46 @@ int main(void) {
     assert(result.kind == EVAL_OK && result.result.as.value.as.u32 == 42);
     clean_evaluation(&interpreter);
     clean_symbols(&interpreter);
+    clean_expressions(&interpreter);
+    free_program_metadata(&metadata);
+    clean_source_registry(&registry);
+  }
+  interpreter.storage.expression_source_locations = locations;
+  interpreter.storage.expression_source_location_capacity = 1024;
+
+  // Generated includes contribute captured AST without consuming runtime slots.
+  write_file(include_path, "id 41; descend x");
+  const char *capture_include =
+    "macro \"capture-include\" {args; local-define \"x\" 1; include \"included.confetti\"}; "
+    "define \"CAPTURED\" {expand-macro \"capture-include\"}; "
+    "macro-assert {expr-size CAPTURED == 2}; "
+    "descend {expr-get CAPTURED 0 + expr-get CAPTURED 1}";
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    interpreter.storage.expression_source_locations = mapped ? locations : NULL;
+    interpreter.storage.expression_source_location_capacity = mapped ? 1024 : 0;
+    registry = (SourceRegistry) { .dynamic = true };
+    if (mapped) {
+      assert(register_source_file(
+        &registry,
+        source_path,
+        capture_include,
+        strlen(capture_include),
+        &main_id
+      ));
+    }
+    assert(parse_confetti_source_with_includes_diagnostic_metadata(
+      &interpreter,
+      capture_include,
+      strlen(capture_include),
+      source_path,
+      mapped ? &registry : NULL,
+      &metadata,
+      &error,
+      &diagnostic
+    ));
+    assert(interpreter.expression_count == 1);
+    assert(interpreter.expression_allocation_count == 0);
+    assert(expressions[0].kind == EXPR_U32 && expressions[0].data == 42);
     clean_expressions(&interpreter);
     free_program_metadata(&metadata);
     clean_source_registry(&registry);
