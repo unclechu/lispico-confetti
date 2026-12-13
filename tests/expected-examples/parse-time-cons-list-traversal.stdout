@@ -24,22 +24,24 @@ CONS: 40
 CONS: 50
 NIL
 
-Constructed arguments: TYPE_EXPR("CONS: "
-10
-"\\n"
-"CONS: "
-20
-"\\n"
-"CONS: "
-30
-"\\n"
-"CONS: "
-40
-"\\n"
-"CONS: "
-50
-"\\n"
-"NIL")
+Constructed arguments: TYPE_EXPR(seq {
+  "CONS: "
+  10
+  "\\n"
+  "CONS: "
+  20
+  "\\n"
+  "CONS: "
+  30
+  "\\n"
+  "CONS: "
+  40
+  "\\n"
+  "CONS: "
+  50
+  "\\n"
+  "NIL"
+})
 
 Applied constructed arguments:
 CONS: 10
@@ -49,22 +51,24 @@ CONS: 40
 CONS: 50
 NIL
 
-Constructed arguments in a var: TYPE_EXPR("CONS: "
-10
-"\\n"
-"CONS: "
-20
-"\\n"
-"CONS: "
-30
-"\\n"
-"CONS: "
-40
-"\\n"
-"CONS: "
-50
-"\\n"
-"NIL")
+Constructed arguments in a var: TYPE_EXPR(seq {
+  "CONS: "
+  10
+  "\\n"
+  "CONS: "
+  20
+  "\\n"
+  "CONS: "
+  30
+  "\\n"
+  "CONS: "
+  40
+  "\\n"
+  "CONS: "
+  50
+  "\\n"
+  "NIL"
+})
 
 Applied arguments constructed in a var:
 CONS: 10

@@ -1537,8 +1537,11 @@ and `stringify`. It returns a type-aware string without the runtime
 `SYM_VARIABLE` wrapper. Numbers preserve their original source spelling;
 strings use the runtime value formatter’s quoted and escaped representation.
 Expression trees use the same Confetti renderer as `stringify`, enclosed
-in `TYPE_EXPR(…)`. Sequences render as sibling directives separated by
-newlines, without their `seq` wrapper.
+in `TYPE_EXPR(…)`. Unlike `stringify`, `show` preserves structural `seq`
+wrappers, including nested and empty sequences. A raw list headed by the
+name `seq` instead renders as `expr {id seq; …}` (with the usual multiline
+formatting). Capturing an expansion of multiple expressions produces a
+new sequence; previously expanded wrappers are not reconstructed.
 
 | Argument                      | Resulting string content  |
 | ---                           | ---                       |
@@ -1552,7 +1555,7 @@ newlines, without their `seq` wrapper.
 | `{type i32 123}`              | `TYPE_EXPR(type i32 123)` |
 | `{descend {type i32 123}}`    | `TYPE_I32(123)`           |
 | `{println "x"}`               | `TYPE_EXPR(println "x")`  |
-| `{seq {}}`                    | `TYPE_EXPR()`             |
+| `{seq {}}`                    | `TYPE_EXPR(seq {})`       |
 
 Use `descend` to request reduction explicitly. Direct, stored and supplied
 expression trees follow the same inspection rules. Nested macro forwarding

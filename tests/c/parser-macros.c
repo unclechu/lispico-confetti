@@ -3374,7 +3374,17 @@ int main(void) {
       "macro-assert {show FOO == \"TYPE_EXPR(smth 1 2)\"}\n"
       "fn \"smth\" args a b {a + b}\n"
       "assert {expand FOO == 3}\n"
-      "macro-assert {show {seq {}} == \"TYPE_EXPR()\"}\n"
+      "macro-assert {show {seq {}} == \"TYPE_EXPR(seq {})\"}\n"
+      "define \"NESTED\" seq {1; seq {2; 3}; 4}\n"
+      "macro-assert {show NESTED == str {\"TYPE_EXPR(seq {\\\\n  1\\\\n  seq {\\\\n\"; "
+      "\"    2\\\\n    3\\\\n  }\\\\n  4\\\\n})\"}}\n"
+      "macro-assert {stringify NESTED == \"1\\\\n2\\\\n3\\\\n4\"}\n"
+      "macro-assert {expr-size NESTED == 3}\n"
+      "define \"CALL\" {expr {id seq; 1; 2; 3}}\n"
+      "macro-assert {not {expr-is-seq CALL}}\n"
+      "macro-assert {expr-size CALL == 4}\n"
+      "fn \"seq\" args a b c {+ a b c}\n"
+      "assert {expand CALL == 6}\n"
       "42",
       NULL,
       42,

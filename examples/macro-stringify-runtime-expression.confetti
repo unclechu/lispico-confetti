@@ -43,8 +43,23 @@ macro-assert {show {descend {1 + 2}} == "TYPE_U32(3)"}
 macro-assert {show {str "a" "b"} == "TYPE_EXPR(str \\\"a\\\" \\\"b\\\")"}
 macro-assert {show {descend {str "a" "b"}} == "TYPE_STRING(\"ab\")"}
 macro-assert {show UNSAFE == "TYPE_EXPR(expr {\\n  id /\\n  1\\n  0\\n})"}
-macro-assert {show {seq {1; seq {}; 2; 3}} == "TYPE_EXPR(1\\n2\\n3)"}
-macro-assert {show EMPTY == "TYPE_EXPR()"}
+macro-assert {show {seq {1; seq {}; 2; 3}} == "TYPE_EXPR(seq {\\n  1\\n  seq {}\\n  2\\n  3\\n})"}
+macro-assert {show EMPTY == "TYPE_EXPR(seq {})"}
+macro-assert {show {expr {}} == "TYPE_EXPR(expr {})"}
+macro-assert {show {seq {1; 2; 3}} == "TYPE_EXPR(seq {\\n  1\\n  2\\n  3\\n})"}
+define "LITERAL-SEQ" {expr {id seq; 1; 2; 3}}
+macro-assert {not {expr-is-seq LITERAL-SEQ}}
+macro-assert {expr-size LITERAL-SEQ == 4}
+macro-assert {show {expr-get LITERAL-SEQ 0} == "TYPE_NAME(seq)"}
+macro-assert {show LITERAL-SEQ == "TYPE_EXPR(expr {\\n  id seq\\n  1\\n  2\\n  3\\n})"}
+macro-assert {show LITERAL-SEQ == str {"TYPE_EXPR("; stringify LITERAL-SEQ; ")"}}
+fn "seq" args a b c {+ a b c}
+assert {expand LITERAL-SEQ == 6}
+macro "literal-seq-call" args {expand LITERAL-SEQ}
+define "CAPTURED-CALL" {expand-macro "literal-seq-call"}
+macro-assert {not {expr-is-seq CAPTURED-CALL}}
+macro-assert {expr-size CAPTURED-CALL == 4}
+assert {expand CAPTURED-CALL == 6}
 macro-assert {show {error "unused"} == str {"TYPE_EXPR("; stringify {error "unused"}; ")"}}
 macro "inspect-show" args x {
   macro-assert {show x == "TYPE_EXPR(expr {\\n  id +\\n  2\\n  3\\n})"}
