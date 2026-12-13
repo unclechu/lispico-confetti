@@ -1133,7 +1133,9 @@ static bool translate_call_span(
     (end - first) == 3 &&
     (
       is_bare_argument(translator, head, "define") ||
-      is_bare_argument(translator, head, "local-define")
+      is_bare_argument(translator, head, "local-define") ||
+      is_bare_argument(translator, head, "define-reduced") ||
+      is_bare_argument(translator, head, "local-define-reduced")
     ) &&
     is_bare_argument(translator, conf_get_argument(directive, end - 1), "seq")
   );
@@ -3389,6 +3391,8 @@ static bool emit_confetti_syntax(
       strcmp(name, "instruction") == 0 ||
       strcmp(name, "define") == 0 ||
       strcmp(name, "local-define") == 0 ||
+      strcmp(name, "define-reduced") == 0 ||
+      strcmp(name, "local-define-reduced") == 0 ||
       strcmp(name, "undefine") == 0 ||
       strcmp(name, "error") == 0 ||
       strcmp(name, "macro-assert") == 0 ||

@@ -168,6 +168,94 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Reduced initializers are snapshots, including captured macro results.
+  const char *reduced_source =
+    "macro-assert {kind-of \"define-reduced\" == native-fn-kind}\n"
+    "macro-assert {kind-of \"local-define-reduced\" == native-fn-kind}\n"
+    "define \"TREE\" {20 + 22}\n"
+    "define-reduced {str \"VA\" \"LUE\"; id TREE}\n"
+    "macro-assert {type-of TREE == expr}\n"
+    "macro-assert {type-of VALUE == u32}\n"
+    "define-reduced \"NAME\" {type name \"VALUE\"}\n"
+    "macro-assert {type-of NAME == name}\n"
+    "macro-assert {stringify NAME == \"VALUE\"}\n"
+    "define-reduced \"TEXT\" {str \"a\" \"b\"}\n"
+    "define-reduced \"TEXT\" TEXT\n"
+    "macro-assert {TEXT == \"ab\"}\n"
+    "define \"COUNT\" 0\n"
+    "macro \"compute\" {args; define-reduced \"COUNT\" {COUNT + 1}; 20 + 22}\n"
+    "define-reduced \"VALUE\" {expand-macro \"compute\"}\n"
+    "macro-assert {COUNT == 1}\n"
+    "define \"i\" 100\n"
+    "macro \"local\" {\n"
+    "  args \"i\"\n"
+    "  local-define-reduced \"i\" {i + 1}\n"
+    "  macro-repeat 2 {local-define-reduced \"i\" {i + 1}}\n"
+    "  macro-assert {i == 42}\n"
+    "  macro-defer {macro-assert {i == 42}}\n"
+    "  define-reduced \"REF\" {define-ref \"i\"}\n"
+    "  descend i\n"
+    "}\n"
+    "define \"RESULT\" {expand-macro \"local\" 39}\n"
+    "macro-assert {i == 100}\n"
+    "macro-assert {kind-of REF == empty-kind}\n"
+    "macro-assert {RESULT == VALUE}\n"
+    "descend RESULT\n";
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(&interpreter, reduced_source, NULL, 42, 0, mapped);
+    check_parse_failure(
+      &interpreter,
+      "define-reduced \"X\"",
+      "(define-reduced) expects",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define-reduced \"X\" 1 2",
+      "(define-reduced) expects",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define-reduced 1 2",
+      "string name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "local-define-reduced \"X\" 1",
+      "active macro expansion",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"m\" {args; local-define-reduced \"X\"}\n"
+      "expand-macro \"m\"",
+      "(local-define-reduced) expects",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define-reduced \"X\" seq {id 1}",
+      "not intended",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "define \"define-reduced\" 1\n"
+      "define-reduced \"X\" 2",
+      "non-function parse-time binding",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"m\" {args; local-define \"local-define-reduced\" 1; local-define-reduced \"X\" 2}\n"
+      "expand-macro \"m\"",
+      "non-function parse-time binding",
+      mapped
+    );
+  }
+
   // Captured output is owned syntax, including deferred and nested results.
   const char *capture_source =
     "macro \"empty\" {args}\n"

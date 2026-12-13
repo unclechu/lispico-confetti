@@ -1,9 +1,9 @@
 macro "list" var-args seq {
   local-define "result" { nil }
-  local-define "i" { descend { argc - 1 } }
+  local-define-reduced "i" { argc - 1 }
   macro-repeat argc seq {
     local-define "result" { cons { macro-get-arg i; expand result } }
-    local-define "i" { descend { i - 1 } }
+    local-define-reduced "i" { i - 1 }
   }
   expand result
 }
