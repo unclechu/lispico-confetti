@@ -23,4 +23,64 @@ CONS: 30
 CONS: 40
 CONS: 50
 NIL
+
+Constructed arguments: TYPE_EXPR("CONS: "
+10
+"\\n"
+"CONS: "
+20
+"\\n"
+"CONS: "
+30
+"\\n"
+"CONS: "
+40
+"\\n"
+"CONS: "
+50
+"\\n"
+"NIL")
+
+Applied constructed arguments:
+CONS: 10
+CONS: 20
+CONS: 30
+CONS: 40
+CONS: 50
+NIL
+
+Constructed arguments in a var: TYPE_EXPR("CONS: "
+10
+"\\n"
+"CONS: "
+20
+"\\n"
+"CONS: "
+30
+"\\n"
+"CONS: "
+40
+"\\n"
+"CONS: "
+50
+"\\n"
+"NIL")
+
+Applied arguments constructed in a var:
+CONS: 10
+CONS: 20
+CONS: 30
+CONS: 40
+CONS: 50
+NIL
+
+Constructed string: TYPE_STRING("CONS: 10\nCONS: 20\nCONS: 30\nCONS: 40\nCONS: 50\nNIL")
+
+Applied string:
+CONS: 10
+CONS: 20
+CONS: 30
+CONS: 40
+CONS: 50
+NIL
 SYM_EMPTY
