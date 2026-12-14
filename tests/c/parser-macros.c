@@ -1916,6 +1916,48 @@ int main(void) {
       0,
       mapped
     );
+    // Global values are available to explicit parse-time operations, but
+    // must not replace ordinary names, call heads or forwarded syntax.
+    check_program(
+      &interpreter,
+      "define \"value\" 100\n"
+      "define \"+\" {operator {-}}\n"
+      "var \"value\" 40\n"
+      "var \"HOST\" 12\n"
+      "macro \"forward\" args p {\n"
+      "  macro-assert {type-of p == name}\n"
+      "  macro-assert {stringify p == \"value\"}\n"
+      "  id p\n"
+      "}\n"
+      "macro \"outer\" args x {\n"
+      "  value = 40\n"
+      "  assert {id {value + x} == 42}\n"
+      "  assert {HOST == 12}\n"
+      "  assert {expand HOST == 41}\n"
+      "  macro-assert {get \"value\" == 100}\n"
+      "  assert {descend value == 100}\n"
+      "  assert {expand value == 100}\n"
+      "  assert {expand-macro \"forward\" value == 40}\n"
+      "  define \"SAVED-BARE\" value\n"
+      "  define \"SAVED-EXPLICIT\" {expand value}\n"
+      "  macro \"generated\" args {value + x}\n"
+      "  local-define \"value\" 10\n"
+      "  local-define \"+\" {operator {-}}\n"
+      "  assert {id {value + x} == 8}\n"
+      "  undefine \"value\"\n"
+      "  undefine \"+\"\n"
+      "  assert {id {value + x} == 42}\n"
+      "}\n"
+      "expand-macro \"outer\" 2\n"
+      "assert {expand SAVED-BARE == 40}\n"
+      "assert {expand SAVED-EXPLICIT == 100}\n"
+      "assert {expand-macro \"generated\" == 42}\n"
+      "42",
+      &typed_host,
+      42,
+      0,
+      mapped
+    );
     // Parameter bindings and subsequent definitions take precedence in encounter order.
     check_program(
       &interpreter,
@@ -3050,7 +3092,7 @@ int main(void) {
     check_program(
       &interpreter,
       "define \"FOO\" {2 + x}\n"
-      "macro \"save\" args x {define \"SAVED\" FOO}\n"
+      "macro \"save\" args x {define \"SAVED\" {expand FOO}}\n"
       "expand-macro \"save\" {5 - 3}\n"
       "undefine \"FOO\"\n"
       "var \"x\" 40\n"

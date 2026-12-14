@@ -33,7 +33,7 @@ expand-macro "inspect" {id bar; 1 + 2; "text"}
 # Capture only directly referenced names in the authored syntax.
 define "TEMPLATE" {2 + x}
 macro "save" args x {
-  define "SAVED" TEMPLATE
+  define "SAVED" {expand TEMPLATE}
   define "CAPTURED" {2 + x}
 }
 expand-macro "save" {5 - 3}
@@ -51,7 +51,10 @@ define "EMPTY" seq {}
 define "ITEMS2" {seq {1; 2; 3}}
 define "EMPTY2" {seq {}}
 define "FLAG"
-macro "sum" args {wrap {id ITEMS; id EMPTY; expand FLAG}}
+macro "sum" args {
+  local-define "op" {expand wrap}
+  op {expand ITEMS; expand EMPTY; expand FLAG}
+}
 assert {expand-macro "sum" == 7}
 assert {13 == {+ {expand ITEMS; expand EMPTY; expand ITEMS2; expand EMPTY2; expand FLAG}}}
 macro-assert {type-of FLAG == u32}

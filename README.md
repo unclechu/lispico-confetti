@@ -474,10 +474,13 @@ lispico-confetti -DDEBUG -Dlimit=u32:123 -Doffset=i32:-123 \
 Definitions take effect in encounter order across includes, selected
 conditions and macro expansions. Macro parameters shadow earlier definitions;
 a subsequent global definition shadows the parameter until removed. Local
-definitions take precedence over both. Within macros, bound names are
-automatically substituted, including
-in function-name positions. Outside macros, ordinary runtime names remain
-unchanged unless explicitly expanded.
+definitions take precedence over both. Within macros, only visible named
+arguments and invocation-local definitions are automatically substituted,
+including in function-name positions and implicitly quoted targets. Global,
+host, CLI and built-in value definitions require explicit `expand` or
+`descend` in ordinary syntax. Outside macros, ordinary runtime names remain
+unchanged unless explicitly expanded. Explicit parse-time lookup and
+reduction remain unchanged.
 
 Use explicit reduction when updating a counter; otherwise a definition can
 accumulate expression trees or contain a self-reference:
@@ -491,13 +494,14 @@ The previous binding is available while constructing the replacement AST.
 Forward references are allowed. Dedicated circular-dependency and infinite-
 reduction detection is deferred; existing parser limits still apply.
 
-Authored references inside a macro are substituted when constructing a
-stored AST, but inserted fragments are not recursively substituted:
+Authored references to visible named arguments and local definitions inside
+a macro are substituted when constructing a stored AST. Use `expand` to
+capture global syntax. Inserted fragments are not recursively substituted:
 
 ```confetti
 define "FOO" {2 + x}
 macro "save" args x {
-  define "SAVED" FOO
+  define "SAVED" {expand FOO}
   define "CAPTURED" {2 + x}
 }
 expand-macro "save" {5 - 3}
