@@ -3378,7 +3378,8 @@ static bool emit_confetti_syntax(
     // directive that happened to contain it. For example `42 == expand-macro
     // "answer"` and `expand-macro "answer" == 42` reach this same branch.
     // `descend` emits a parse-time value; `macro-get-arg` substitutes raw
-    // argument syntax. `expr-get` substitutes a selected AST child.
+    // argument syntax. `expr-get` substitutes a selected AST child, while
+    // `expr-flatten-seq` substitutes a structurally flattened AST.
     // Internal functions remain ordinary runtime calls.
     ParseNativeCapability capability = parse_native_capability(name);
     if (
@@ -3402,6 +3403,7 @@ static bool emit_confetti_syntax(
       strcmp(name, "macro-while") == 0 ||
       strcmp(name, "macro-get-arg") == 0 ||
       strcmp(name, "expr-get") == 0 ||
+      strcmp(name, "expr-flatten-seq") == 0 ||
       descend ||
       strcmp(name, "expand") == 0 ||
       strcmp(name, "expand-macro") == 0

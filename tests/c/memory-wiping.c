@@ -17,7 +17,7 @@
 // The companion .env enables GNU-compatible linker wrappers for this test
 // executable only. No production allocator hooks or post-free reads are used.
 // Track requested sizes independently of the interpreter’s allocation tables.
-#define MAX_TRACKED_ALLOCATIONS 2048u
+#define MAX_TRACKED_ALLOCATIONS 4096u
 #define POISON_BYTE 0xa5
 
 typedef struct {
@@ -722,6 +722,10 @@ static const char metadata_source[] =
   "define-reduced \"REDUCED\" REDUCED; undefine \"REDUCED\"; "
   "macro-defer {macro-assert {get ref == \"owned\"}}; "
   "undefine \"x\"; local-define \"x\" \"owned\"}; expand-macro \"local-clean\" \"first\"; "
+  "define \"NESTED\" seq {seq {\"owned\"; + {id 1; seq {2; 3}}}; seq {}}; "
+  "define \"FLAT\" {expr-flatten-seq NESTED}; undefine \"NESTED\"; "
+  "macro-assert {expr-get {expr-flatten-seq FLAT; id 0} == \"owned\"}; "
+  "undefine \"FLAT\"; "
   "define \"TREE\" seq {1 + 2; \"owned\"}; "
   "macro-assert {expr-is-seq TREE}; macro-assert {expr-size TREE == 2}; "
   "define \"PART\" {expr-get TREE {0 + 1}}; undefine \"TREE\"; "

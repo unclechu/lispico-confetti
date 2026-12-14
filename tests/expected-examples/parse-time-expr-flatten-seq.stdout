@@ -1,0 +1,34 @@
+Before flattening: TYPE_EXPR(seq {
+  10
+  seq {
+    20
+    seq {
+      30
+      40
+    }
+  }
+  seq {}
+  expr {
+    id +
+    1
+    seq {
+      2
+      3
+    }
+  }
+  50
+})
+After flattening: TYPE_EXPR(seq {
+  10
+  20
+  30
+  40
+  expr {
+    id +
+    1
+    2
+    3
+  }
+  50
+})
+SYM_EMPTY

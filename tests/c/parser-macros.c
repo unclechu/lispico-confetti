@@ -427,6 +427,30 @@ int main(void) {
     const char *diagnostic;
   } expression_failures[] = {
     {
+      "expr-flatten-seq",
+      "expects exactly one argument",
+    },
+    {
+      "expr-flatten-seq {seq {}; seq {}}",
+      "expects exactly one argument",
+    },
+    {
+      "expr-flatten-seq 42",
+      "expects an expr operand",
+    },
+    {
+      "expr-flatten-seq missing",
+      "name is not defined",
+    },
+    {
+      "define \"expr-flatten-seq\" 1; expr-flatten-seq {seq {}}",
+      "Attempt to call a non-function",
+    },
+    {
+      "descend {expr-size {expr-flatten-seq 1}}",
+      "expects an expr operand",
+    },
+    {
       "expr-get {1 + 2}",
       "expects exactly two arguments",
     },
@@ -522,6 +546,23 @@ int main(void) {
       "define \"TREE\" {1 + {6 * 7}}; "
       "define \"PART\" {expr-get TREE 2}; "
       "undefine \"TREE\"; expand PART",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+  }
+
+  // Flattened syntax owns its tree and preserves the caller’s argument environment.
+  for (int mapped = 0; mapped <= 1; mapped++) {
+    check_program(
+      &interpreter,
+      "define \"TREE\" {+ {id 1; seq {2; seq {3; 4}}}}; "
+      "define \"FLAT\" {expr-flatten-seq TREE}; "
+      "macro-assert {expr-size TREE == 3}; "
+      "macro-assert {expr-size FLAT == 5}; "
+      "macro \"flatten\" args x {local-define \"flat\" {expr-flatten-seq x}; expand flat}; "
+      "undefine \"TREE\"; + {expand FLAT; expand-macro \"flatten\" {seq {10; seq {20; 2}}}}",
       NULL,
       42,
       0,

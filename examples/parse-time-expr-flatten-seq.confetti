@@ -1,0 +1,48 @@
+define "PART" seq {20; seq {30; 40}}
+define "TREE" seq {10; expand PART; seq {}; + {id 1; seq {2; 3}}; 50}
+define "FLAT" {expr-flatten-seq TREE}
+
+println "Before flattening: " {descend {show TREE}}
+println "After flattening: " {descend {show FLAT}}
+
+# Only nested structural sequences disappear, including those inside calls.
+macro-assert {expr-is-seq TREE}
+macro-assert {expr-is-seq FLAT}
+macro-assert {expr-size TREE == 5}
+macro-assert {expr-size FLAT == 6}
+macro-assert {expr-get FLAT 3 == 40}
+macro-assert {expr-size {expr-get FLAT 4} == 4}
+macro-assert {show {expr-flatten-seq FLAT} == show FLAT}
+
+# Preserve the root even when it contains zero or one element.
+macro-assert {expr-is-seq {expr-flatten-seq {seq {seq {}}}}}
+macro-assert {expr-size {expr-flatten-seq {seq {seq {}}}} == 0}
+macro-assert {expr-is-seq {expr-flatten-seq {seq {seq {42}}}}}
+macro-assert {expr-get {expr-flatten-seq {seq {seq {42}}}; id 0} == 42}
+macro-assert {expr-is-seq {expr-flatten-seq {expr {}}} == 0}
+macro-assert {expr-size {expr-flatten-seq {expr {}}} == 0}
+
+# Flattening neither evaluates nor reprocesses stored expressions.
+define "UNREDUCED" seq {seq {1 / 0; define "UNSET" 9}}
+define "UNREDUCED-FLAT" {expr-flatten-seq UNREDUCED}
+macro-assert {expr-size UNREDUCED-FLAT == 2}
+macro-assert {kind-of "UNSET" == empty-kind}
+
+# A raw list headed by `seq` remains an ordinary list.
+define "CALL" {expr {id seq; seq {1; 2}}}
+define "FLAT-CALL" {expr-flatten-seq CALL}
+macro-assert {expr-is-seq FLAT-CALL == 0}
+macro-assert {expr-size FLAT-CALL == 3}
+macro-assert {stringify {expr-get FLAT-CALL 0} == "seq"}
+
+# The translator’s implicit target quoting survives the transformation.
+define "ASSIGNMENT" {target = 42}
+define "FLAT-ASSIGNMENT" {expr-flatten-seq ASSIGNMENT}
+macro-assert {type-of {expr-get FLAT-ASSIGNMENT 1} == s}
+macro-assert {stringify {expr-get FLAT-ASSIGNMENT 1} == "target"}
+
+# Stored copies survive removal of the source and can be emitted directly.
+undefine "TREE"
+assert {== {+ {expr-flatten-seq FLAT}; id 156}}
+assert {expr-flatten-seq {+ {id 1; seq {2; 3}}} == 6}
+macro-assert {expr-flatten-seq {+ {id 1; seq {2; 3}}} == 6}
