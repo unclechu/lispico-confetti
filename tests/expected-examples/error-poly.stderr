@@ -1,0 +1,9 @@
+[FAIL] Parsing failed: examples/error-poly.confetti:3:1: Number: 1_000, AST: expr {
+  id +
+  1
+  2
+}, reduced: 42
+1 | define "TREE" {1 + 2}
+2 | println "This never executes"
+3 | error-poly {"Number: "; id 1_000; ", AST: "; id TREE; ", reduced: "; descend {20 + 22}}
+  | ↑

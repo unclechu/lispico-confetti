@@ -1129,6 +1129,7 @@ stored or substituted AST:
 
 - `type-of`, `stringify`, `show` — inspect AST, regardless of whether it
   could be reduced.
+- `error-poly` — stringify unreduced syntax fragments and fail parsing.
 - `expr-size`, `expr-is-seq` — inspect the immediate children or sequence
   kind of an unreduced expression.
 - `expr-flatten-seq` — flatten nested sequences without reducing their AST.
@@ -1645,6 +1646,24 @@ error {
 }
 # Parse-time error: Expected at least 100 elements.
 ```
+
+#### Polymorphic parse-time `error-poly`
+
+`error-poly [EXPR…]` concatenates the native parse-time `stringify`
+representation of every argument without separators, then fails parsing.
+Unlike `error`, it inspects unreduced syntax, preserving original numeric
+spellings, names and ASTs. Use an explicit `descend` for reduced values.
+
+```confetti
+error-poly {"Expected "; id 1_000; ", got "; descend {20 + 22}}
+# Parsing fails with: Expected 1_000, got 42
+```
+
+All diagnostic rules of `error` apply, including the default message with
+no arguments, truncation at the first embedded NUL or `ERR_MSG_SIZE` limit,
+and validation of every argument even after truncation. No runtime function
+is registered. `error-poly` uses the native stringification implementation,
+independently of the visible `stringify` binding.
 
 #### Parse-time `macro-assert`
 

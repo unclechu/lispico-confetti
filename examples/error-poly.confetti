@@ -1,0 +1,3 @@
+define "TREE" {1 + 2}
+println "This never executes"
+error-poly {"Number: "; id 1_000; ", AST: "; id TREE; ", reduced: "; descend {20 + 22}}

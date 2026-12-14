@@ -3454,6 +3454,128 @@ int main(void) {
     check_program(&interpreter, "42", NULL, 42, 0, mapped);
   }
 
+  // Polymorphic diagnostics inspect syntax using the native stringify rules.
+  const struct {
+    const char *source;
+    const char *expected;
+  } poly_errors[] = {
+    {
+      "error-poly",
+      "Parse-time error"
+    },
+    {
+      "error-poly \"\"",
+      ""
+    },
+    {
+      "error-poly {\"Got \"; id 1_000; \" / \"; id -2.5; \" / \"; descend {20 + 22}}",
+      "Got 1_000 / -2.5 / 42"
+    },
+    {
+      "error-poly {1 / 0}",
+      "expr {\n  id /\n  1\n  0\n}"
+    },
+    {
+      "define \"TREE\" seq {1; seq {2; 3}}; error-poly TREE",
+      "1\n2\n3"
+    },
+    {
+      "error-poly {descend {type name \"foo\"}}",
+      "foo"
+    },
+    {
+      "error-poly unknown",
+      "(error-poly) name is not defined"
+    },
+    {
+      "error-poly {id +}",
+      "(error-poly) can’t inspect parse-time function (use (kind-of))"
+    },
+    {
+      "macro \"m\" {args}; error-poly m",
+      "(error-poly) can’t inspect bound macro (use (kind-of))"
+    },
+    {
+      "error-poly \"a\\\\0b\" 1",
+      "a"
+    },
+    {
+      "error-poly \"a\\\\0b\" unknown",
+      "(error-poly) name is not defined"
+    },
+    {
+      "define \"stringify\" 0; error-poly 42",
+      "42"
+    },
+    {
+      "define \"error-poly\" 0; error-poly 42",
+      "Attempt to call a non-function parse-time binding"
+    },
+    {
+      "macro \"m\" args x {error-poly \"Got: \" x}; expand-macro \"m\" {1 + 2}",
+      "Got: expr {\n  id +\n  1\n  2\n}"
+    },
+    {
+      "define \"COUNT\" 0; macro \"m\" {args; define-reduced \"COUNT\" {COUNT + 1}; 42}; "
+      "error-poly {expand-macro \"m\"; \":\"; id COUNT}",
+      "42:1"
+    },
+    {
+      "descend {error-poly 42}",
+      "(error-poly) is not intended to be used inside parse-time expressions"
+    },
+  };
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    for (size_t i = 0; i < (sizeof(poly_errors) / sizeof(*poly_errors)); ++i) {
+      check_parse_failure_impl(
+        &interpreter,
+        poly_errors[i].source,
+        poly_errors[i].expected,
+        mapped,
+        true
+      );
+    }
+  }
+
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(
+      &interpreter,
+      "macro-assert {kind-of \"error-poly\" == native-fn-kind}; "
+      "macro-if 0 {error-poly 1}; 42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    char source[ERR_MSG_SIZE * 3u] = {0};
+    char expected[ERR_MSG_SIZE] = {0};
+    memset(expected, 'x', sizeof(expected) - 1u); // Reserve the terminating `\0`.
+    size_t used = (size_t)snprintf(source, sizeof(source), "error-poly");
+    // Use several short literals to exceed the diagnostic capacity without
+    // depending on the maximum length of an individual source token.
+    for (size_t i = 0; i < (ERR_MSG_SIZE / 64u) + 1u; ++i) {
+      assert(used + 67u < sizeof(source));
+      source[used] = ' ';
+      ++used;
+      source[used] = '"';
+      ++used;
+      memset(source + used, 'x', 64u);
+      used += 64u;
+      source[used] = '"';
+      ++used;
+    }
+    strcpy(source + used, "");
+    check_parse_failure_impl(&interpreter, source, expected, mapped, true);
+    strcpy(source + used, " unknown");
+    check_parse_failure_impl(
+      &interpreter,
+      source,
+      "(error-poly) name is not defined",
+      mapped,
+      true
+    );
+  }
+
   // `error` is parse-time only: validate every argument, including forwarded
   // syntax, and preserve the ordinary parser’s failure-atomic cleanup.
   for (int mapped = 0; mapped <= 1; ++mapped) {

@@ -941,6 +941,12 @@ int main(void) {
     const char *expected;
   } error_sources[] = {
     {
+      "instruction \"partial\" \"secret\"; id \"allocated\"; "
+      "define \"TREE\" seq {str \"owned\" \"text\"; 42}; "
+      "error-poly {\"message: \"; id TREE; \" / \"; descend {str \"own\" \"ed\"}}",
+      " / owned"
+    },
+    {
       "macro \"local-abort\" {args; local-define \"x\" \"owned\"; "
       "local-define \"ref\" {descend {define-ref \"x\"}}; "
       "macro-defer {error {get ref}}}; expand-macro \"local-abort\"",

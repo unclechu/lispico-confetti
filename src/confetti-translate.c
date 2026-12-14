@@ -3396,6 +3396,7 @@ static bool emit_confetti_syntax(
       strcmp(name, "local-define-reduced") == 0 ||
       strcmp(name, "undefine") == 0 ||
       strcmp(name, "error") == 0 ||
+      strcmp(name, "error-poly") == 0 ||
       strcmp(name, "macro-assert") == 0 ||
       strcmp(name, "macro-defer") == 0 ||
       strcmp(name, "macro-if") == 0 ||
