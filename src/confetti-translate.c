@@ -1283,6 +1283,47 @@ static const char* compound_assignment_function(const char *operator_name) {
   return NULL;
 }
 
+// Parse the scope prefix and reduction suffix independently of the shared
+// runtime operator mapping. A plain assignment has no compound function.
+typedef struct {
+  const char *definition;
+  const char *function;
+} ParseTimeAssignment;
+
+static bool parse_time_assignment_operator(
+  const ConfettiTranslator *translator,
+  const conf_argument *argument,
+  ParseTimeAssignment *result
+) {
+  if (
+    argument == NULL ||
+    argument->value == NULL ||
+    !is_bare_argument(translator, argument, argument->value)
+  ) return false;
+
+  const char *text = argument->value;
+  if (text[0] != ':' && text[0] != '@') return false;
+  size_t length = strlen(text);
+  if (length < 2) return false;
+  bool reduced = text[length - 1] == '!';
+  // Exclude the scope prefix and, if present, the reduction suffix.
+  size_t operator_length = (length - 1) - (reduced ? 1 : 0);
+  char operator_name[4] = {0}; // Longest base operator: three bytes plus NUL.
+  if (operator_length == 0 || operator_length >= sizeof(operator_name)) return false;
+  memcpy(operator_name, text + 1, operator_length);
+  const char *function = compound_assignment_function(operator_name);
+  if (function == NULL && strcmp(operator_name, "=") != 0) return false;
+
+  *result = (ParseTimeAssignment) {
+    .definition =
+      (text[0] == ':')
+        ? (reduced ? "define-reduced" : "define")
+        : (reduced ? "local-define-reduced" : "local-define"),
+    .function = function,
+  };
+  return true;
+}
+
 static bool is_assignment_operator(
   const ConfettiTranslator *translator,
   const conf_argument *argument
@@ -1582,6 +1623,73 @@ static bool translate_scalar_assignment(
       2,
       function,
       argument_offset(operator_argument),
+      old_value,
+      &child
+    )) return false;
+  } else {
+    if (!translate_assignment_rhs(translator, directive, 2, &child)) return false;
+  }
+  append_child(translator, *index, &previous, child);
+  return true;
+}
+
+// Unlike runtime targets, a parse-time assignment always stores into the
+// literal key. Its compound initializer reads the visible binding via expand,
+// before the definition replaces the previous value.
+static bool translate_parse_time_assignment(
+  ConfettiTranslator *translator,
+  const conf_directive *directive,
+  const ParseTimeAssignment *assignment,
+  uint32_t *index
+) {
+  const conf_argument *name = conf_get_argument(directive, 0);
+  IndexedArgument indexed = {0};
+  if (
+    parse_indexed_argument(translator, name, &indexed) ||
+    name == NULL ||
+    name->value == NULL ||
+    !is_bare_argument(translator, name, name->value)
+  ) {
+    snprintf(*translator->error, ERR_MSG_SIZE, "Parse-time assignment expects a bare name");
+    return false;
+  }
+  size_t length = strlen(name->value);
+  String atom = {
+    .data = name->value,
+    .base = name->value,
+    .length = length,
+    .nul_terminated = true,
+  };
+  if (is_number_start(atom)) {
+    snprintf(*translator->error, ERR_MSG_SIZE, "Parse-time assignment expects a bare name");
+    return false;
+  }
+
+  size_t offset = name->lexeme_offset;
+  if (!new_translation_expression(translator, EXPR_LIST, offset, index)) return false;
+  uint32_t previous = EXPR_NONE;
+  uint32_t child = EXPR_NONE;
+  if (!new_name(translator, assignment->definition, offset, &child)) return false;
+  append_child(translator, *index, &previous, child);
+  if (!new_symbol_string(translator, name->value, length, offset, &child)) return false;
+  append_child(translator, *index, &previous, child);
+
+  if (assignment->function != NULL) {
+    // Construct (expand NAME) as the left operand, retaining NAME as syntax
+    // rather than quoting it or substituting the current macro argument.
+    uint32_t old_value = EXPR_NONE;
+    if (!new_translation_expression(translator, EXPR_LIST, offset, &old_value)) return false;
+    uint32_t old_previous = EXPR_NONE;
+    if (!new_name(translator, "expand", offset, &child)) return false;
+    append_child(translator, old_value, &old_previous, child);
+    if (!new_name(translator, name->value, offset, &child)) return false;
+    append_child(translator, old_value, &old_previous, child);
+    if (!translate_compound_assignment_value(
+      translator,
+      directive,
+      2,
+      assignment->function,
+      argument_offset(conf_get_argument(directive, 1)),
       old_value,
       &child
     )) return false;
@@ -2929,6 +3037,14 @@ static bool translate_sequence_item_one(
 ) {
   const conf_directive *directive = conf_get_directive(container, *position);
   const conf_argument *first = conf_get_argument(directive, 0);
+  // A parse-time assignment is a complete directive, even if its key
+  // happens to spell a control word or its initializer ends in a block.
+  ParseTimeAssignment assignment = {0};
+  if (parse_time_assignment_operator(translator, conf_get_argument(directive, 1), &assignment)) {
+    if (!translate_parse_time_assignment(translator, directive, &assignment, index)) return false;
+    ++*position;
+    return true;
+  }
   if (is_bare_argument(translator, first, "if"))
     return translate_if_chain(translator, container, position, "if", index);
   if (is_bare_argument(translator, first, "macro-if"))
@@ -3040,12 +3156,24 @@ static bool translate_sequence_item_one(
     indexed.block_index &&
     has_directive_block(translator, directive) &&
     (indexed_argc == 1 || has_index_do_block(translator, directive)) &&
-    next != NULL &&
-    is_assignment_operator(translator, conf_get_argument(next, 0))
+    next != NULL
   ) {
-    if (!translate_indexed_operation(translator, &indexed, directive, next, 1, index)) return false;
-    *position += 2;
-    return true;
+    if (parse_time_assignment_operator(translator, conf_get_argument(next, 0), &assignment)) {
+      snprintf(*translator->error, ERR_MSG_SIZE, "Parse-time assignment expects a bare name");
+      return false;
+    }
+    if (is_assignment_operator(translator, conf_get_argument(next, 0))) {
+      if (!translate_indexed_operation(
+        translator,
+        &indexed,
+        directive,
+        next,
+        1,
+        index
+      )) return false;
+      *position += 2;
+      return true;
+    }
   }
 
   const conf_argument *next_operator = next == NULL ? NULL : conf_get_argument(next, 0);
@@ -3155,6 +3283,14 @@ static bool translate_directive(
 
   const conf_argument *first = conf_get_argument(directive, 0);
   bool has_block = has_directive_block(translator, directive);
+
+  // Recognize explicit assignment syntax before interpreting the target as
+  // a control word or service directive (e.g. `id := 42`).
+  ParseTimeAssignment assignment = {0};
+  if (
+    count >= 2 &&
+    parse_time_assignment_operator(translator, conf_get_argument(directive, 1), &assignment)
+  ) return translate_parse_time_assignment(translator, directive, &assignment, index);
 
   // A single quoted string or numeric literal is already an expression.
   // Lispico only permits a name as the head of a call, so neither literal

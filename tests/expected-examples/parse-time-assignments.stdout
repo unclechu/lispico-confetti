@@ -1,0 +1,18 @@
+Constructed AST: TYPE_EXPR(expr {
+  id *
+  expr {
+    id +
+    10
+    20
+  }
+  3
+})
+Reduced value: TYPE_U32(90)
+Local AST: TYPE_EXPR(expr {
+  id +
+  200
+  10
+})
+Local counter: 3
+Global value: 211
+SYM_EMPTY

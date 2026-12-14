@@ -406,6 +406,81 @@ The local variant follows the same scope, shadowing and cleanup rules as
 literal-name semantics. An initializer that cannot be reduced to a parse-time
 value causes a parse-time failure.
 
+#### Parse-time assignment operators
+
+The parse-time assignment operators combine a scope prefix (`:` for global
+bindings, `@` for invocation-local bindings), an assignment operator, and
+an optional `!` suffix that reduces the entire initializer before storing it.
+They create or replace definitions, unlike the runtime assignment operators.
+
+| Runtime | Global AST | Global reduced | Local AST | Local reduced |
+| ---     | ---        | ---            | ---       | ---           |
+| `=`     | `:=`       | `:=!`          | `@=`      | `@=!`         |
+| `+=`    | `:+=`      | `:+=!`         | `@+=`     | `@+=!`        |
+| `-=`    | `:-=`      | `:-=!`         | `@-=`     | `@-=!`        |
+| `*=`    | `:*=`      | `:*=!`         | `@*=`     | `@*=!`        |
+| `/=`    | `:/=`      | `:/=!`         | `@/=`     | `@/=!`        |
+| `%=`    | `:%=`      | `:%=!`         | `@%=`     | `@%=!`        |
+| `**=`   | `:**=`     | `:**=!`        | `@**=`    | `@**=!`       |
+| `&&=`   | `:&&=`     | `:&&=!`        | `@&&=`    | `@&&=!`       |
+| `\|\|=` | `:\|\|=`   | `:\|\|=!`      | `@\|\|=`  | `@\|\|=!`     |
+| `&=`    | `:&=`      | `:&=!`         | `@&=`     | `@&=!`        |
+| `\|=`   | `:\|=`     | `:\|=!`        | `@\|=`    | `@\|=!`       |
+| `^=`    | `:^=`      | `:^=!`         | `@^=`     | `@^=!`        |
+| `<<=`   | `:<<=`     | `:<<=!`        | `@<<=`    | `@<<=!`       |
+| `>>=`   | `:>>=`     | `:>>=!`        | `@>>=`    | `@>>=!`       |
+
+The four plain assignments translate as follows:
+
+| Confetti  | Equivalent definition        |
+| ---       | ---                          |
+| `a := b`  | `define "a" b`               |
+| `a :=! b` | `define-reduced "a" b`       |
+| `a @= b`  | `local-define "a" b`         |
+| `a @=! b` | `local-define-reduced "a" b` |
+
+The target must be a bare name. It becomes a literal string key without
+implicit macro substitution. Indexed targets are not supported. The
+right-hand side follows the same grouping rules as runtime assignments,
+including inline calls such as `a := expand B` and braced expressions.
+
+Compound assignments use the same operation mapping as runtime compound
+assignments (see
+[Assignment and indexed access](#assignment-and-indexed-access)).
+The old operand is obtained using `expand`, so the previous AST is captured
+before replacing the definition. For example, `a :+= 123` is equivalent to
+`define "a" {expand a + 123}`, and `a @+=! 123` is equivalent to
+`local-define-reduced "a" {expand a + 123}`. The suffix reduces the whole
+compound expression, not just its right-hand operand. An unreduced compound
+assignment constructs AST without evaluating its arithmetic.
+
+The prefix selects the destination scope; the old operand uses ordinary
+visible-name lookup. For example, `a :+=! 1` inside a macro reads a local
+`a` if one exists, but stores the reduced result in the global `a`.
+A compound assignment requires an existing visible binding; the local
+operators require an active macro invocation.
+
+```confetti
+AST := 10
+AST :+= 20
+AST :*= 3
+VALUE :=! 10
+VALUE :+=! 20
+VALUE :*=! 3
+
+macro "counter" args {
+  i @=! 0
+  macro-repeat 3 {i @+=! 1}
+  macro-assert {i == 3}
+}
+expand-macro "counter"
+```
+
+`AST` contains `(* (+ 10 20) 3)`, whereas `VALUE` contains the reduced
+`u32` value `90`. See the
+[parse-time assignments example](examples/parse-time-assignments.confetti)
+for a complete example.
+
 #### Invocation-local definitions and references
 
 `local-define KEY [AST]` works like `define`, but requires an active macro

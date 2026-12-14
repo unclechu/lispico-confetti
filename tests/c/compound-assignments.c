@@ -222,6 +222,89 @@ static void check_failure(
   assert(interpreter->expression_allocation_count == 0);
 }
 
+// Exercise every parse-time operator spelling. Inspect unreduced initializers
+// before reducing them, and verify that reduced assignments store a scalar.
+static void check_parse_time_assignments(Interpreter *interpreter) {
+  static const struct {
+    const char *operator_name;
+    const char *function;
+    unsigned expected;
+  } cases[] = {
+    { "+=", "+", 10 },
+    { "-=", "-", 6 },
+    { "*=", "*", 16 },
+    { "/=", "/", 4 },
+    { "%=", "mod", 0 },
+    { "**=", "pow", 64 },
+    { "&&=", "and", 1 },
+    { "||=", "or", 1 },
+    { "&=", "bit-and", 0 },
+    { "|=", "bit-or", 10 },
+    { "^=", "bit-xor", 10 },
+    { "<<=", "bit-shl", 32 },
+    { ">>=", "bit-shr", 2 },
+  };
+  for (size_t scope = 0; scope < 2; ++scope) {
+    const char prefix = scope == 0 ? ':' : '@';
+    const char *begin = scope == 0 ? "" : "macro \"test\" args {\n";
+    const char *end = scope == 0 ? "" : "}\nexpand-macro \"test\"\n";
+    for (size_t strict = 0; strict < 2; ++strict) {
+      const char *suffix = strict == 0 ? "" : "!";
+      for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char source[512] = {0};
+        int size = snprintf(
+          source,
+          sizeof(source),
+          "%s"
+          "foo %c=%s 8\n"
+          "foo %c%s%s 2\n"
+          "macro-assert {type-of foo == %s}\n"
+          "macro-assert {foo == %u}\n"
+          "descend foo\n"
+          "%s",
+          begin,
+          prefix,
+          suffix,
+          prefix,
+          cases[i].operator_name,
+          suffix,
+          strict == 0 ? "expr" : "u32",
+          cases[i].expected,
+          end
+        );
+        assert(size > 0 && (size_t)size < sizeof(source));
+        if (strict == 0) {
+          // Inspect the exact mapped function and captured old operand in a
+          // separate parse, before any reduction can obscure the syntax.
+          char inspection[512] = {0};
+          size = snprintf(
+            inspection,
+            sizeof(inspection),
+            "%s"
+            "foo %c= 8\n"
+            "foo %c%s 2\n"
+            "macro-assert {expr-size foo == 3}\n"
+            "macro-assert {stringify {expr-get foo 0} == \"%s\"}\n"
+            "macro-assert {expr-get foo 1 == 8}\n"
+            "macro-assert {expr-get foo 2 == 2}\n"
+            "descend foo\n"
+            "%s",
+            begin,
+            prefix,
+            prefix,
+            cases[i].operator_name,
+            cases[i].function,
+            end
+          );
+          assert(size > 0 && (size_t)size < sizeof(inspection));
+          check_program(interpreter, inspection, cases[i].expected);
+        }
+        check_program(interpreter, source, cases[i].expected);
+      }
+    }
+  }
+}
+
 int main(void) {
   static Expression expressions[2048] = {0};
   static ExpressionSourceLocation locations[2048] = {0};
@@ -495,6 +578,59 @@ int main(void) {
   check_failure(&interpreter, "\"foo\" += 1\n", "bare symbol name");
   check_failure(&interpreter, "foo += 1 + 2\n", "Expected a function name");
   check_failure(&interpreter, "foo += 1 %= 2\n", "Expected a function name");
+
+  check_parse_time_assignments(&interpreter);
+  check_program(
+    &interpreter,
+    "BAR := 123\n"
+    "foo := 1\n"
+    "foo :+= expand BAR\n"
+    "macro-assert {expr-get foo 2 == 123}\n"
+    "descend foo\n",
+    124
+  );
+  check_program(
+    &interpreter,
+    "foo := 100\n"
+    "macro \"test\" args foo {\n"
+    "  foo @+=! 1\n"
+    "  macro-assert {foo == 21}\n"
+    "  foo :+=! 2\n"
+    "  macro-assert {foo == 21}\n"
+    "  undefine \"foo\"\n"
+    "  macro-assert {foo == 23}\n"
+    "}\n"
+    "expand-macro \"test\" 20\n"
+    "descend foo\n",
+    23
+  );
+  check_program(
+    &interpreter,
+    "foo :=! 0\n"
+    "foo :&&=! {1 / 0}\n"
+    "foo :||=! 1\n"
+    "foo :||=! {1 / 0}\n"
+    "descend foo\n",
+    1
+  );
+  check_program(
+    &interpreter,
+    "if := 20\n"
+    "id :=! {20 + 2}\n"
+    "seq := seq {1; 2; 3}\n"
+    "macro-assert {expr-is-seq seq}\n"
+    "macro-assert {expr-size seq == 3}\n"
+    "descend {+ if id}\n",
+    42
+  );
+  check_failure(&interpreter, "foo @= 1\n", "requires an active macro expansion");
+  check_failure(&interpreter, "foo[] {1} := 1\n", "bare name");
+  check_failure(&interpreter, "foo :=\n", "Assignment is missing a value");
+  check_failure(&interpreter, "foo @+=!\n", "Assignment is missing a value");
+  check_failure(&interpreter, "\"foo\" := 1\n", "bare name");
+  check_failure(&interpreter, "foo[1] := 1\n", "bare name");
+  check_failure(&interpreter, "123 := 1\n", "bare name");
+  check_failure(&interpreter, "foo :+= 1\n", "undefined parse-time name");
 
   puts("Confetti compound assignment tests passed");
   return 0;

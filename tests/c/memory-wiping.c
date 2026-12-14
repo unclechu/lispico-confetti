@@ -941,6 +941,13 @@ int main(void) {
     const char *expected;
   } error_sources[] = {
     {
+      "GLOBAL := 10; GLOBAL :+= 20; GLOBAL :*=! 3; "
+      "macro \"assignment-abort\" args {i @= 8; i @+= 2; i @*=! 3; "
+      "macro-assert {i == 30}; error \"assignment failure\"}; "
+      "expand-macro \"assignment-abort\"",
+      "assignment failure"
+    },
+    {
       "instruction \"partial\" \"secret\"; id \"allocated\"; "
       "define \"TREE\" seq {str \"owned\" \"text\"; 42}; "
       "error-poly {\"message: \"; id TREE; \" / \"; descend {str \"own\" \"ed\"}}",

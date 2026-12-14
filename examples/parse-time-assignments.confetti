@@ -1,0 +1,42 @@
+# Unreduced compound assignments build AST; reduced ones compute values.
+AST := 10
+AST :+= 20
+AST :*= 3
+VALUE :=! 10
+VALUE :+=! 20
+VALUE :*=! 3
+
+println "Constructed AST: " {descend {show AST}}
+println "Reduced value: " {descend {show VALUE}}
+macro-assert {type-of AST == expr}
+macro-assert {type-of VALUE == u32}
+macro-assert {AST == VALUE}
+
+# An explicit expansion can be the right-hand operand.
+BAR := 123
+AST :+= expand BAR
+macro-assert {expr-get AST 2 == 123}
+macro-assert {AST == 213}
+
+# Local AST construction and reduced updates share the same operators.
+a := 100
+macro "example" args {
+  a @= 200
+  a @+= 10
+  macro-assert {type-of a == expr}
+  println "Local AST: " {descend {show a}}
+
+  i @=! 0
+  macro-repeat 3 {i @+=! 1}
+  println-poly "Local counter: " {descend i}
+  macro-assert {i == 3}
+
+  # Read the visible local value, but write the global definition.
+  a :+=! 1
+  macro-assert {a == 210}
+  undefine "a"
+  macro-assert {a == 211}
+}
+expand-macro "example"
+println-poly "Global value: " {descend a}
+macro-assert {kind-of "i" == empty-kind}
