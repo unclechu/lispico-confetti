@@ -27,9 +27,7 @@ arr-new "tc-print-colorized-unpack-buf" u32 tc-max-codes
 # Returns new `buf` index right after the added bytes.
 # If unpacked colors count is 0 then plain text is added to the buffer,
 # without any coloring sequences.
-fn "tc-print-colorized" immutable-args \
-  buf buf-index is-auto-reset packed-colors text \
-do {
+fn "tc-print-colorized" immutable-args buf buf-index is-auto-reset packed-colors text do {
   when-defined "ENABLE-ASSERTS" {
     assert { type-of buf == s }
     assert { kind-of buf == var-kind }
@@ -90,54 +88,55 @@ do {
 
 freeze "tc-print-colorized"
 
-define "tc-print-color__opening-sequence" "\\x1B["
-
 macro "tc-print-color" args buf buf-index color do {
   macro-assert {
     id {
-      type-is-not buf expr
-      && type-is-not buf-index expr
-      && type-is-not color expr
+      id { type-of buf != expr }
+      && { type-of buf-index != expr }
+      && { type-of color != expr }
     }
     "Arguments must be reduced"
   }
 
-  macro-assert { type-is buf-index name }
+  macro-assert { type-of buf-index == name }
 
-  #when-defined "ENABLE-ASSERTS" {
-  #  assert { type-of buf == s }
-  #  assert { kind-of buf == var-kind }
-  #  assert { type-of buf-index == u32 }
-  #
-  #  assert { type-of color == u32 }
-  #}
+  when-defined "ENABLE-ASSERTS" {
+    assert { type-of buf == s }
+    assert { kind-of buf == var-kind }
+    assert { type-of buf-index == u32 }
+
+    assert { type-of color == u32 }
+  }
 
   # Construct ESC[<color>m.
-  str-set buf buf-index { descend tc-print-color__opening-sequence }
-  buf-index += descend { str-size tc-print-color__opening-sequence }
+  opening-sequence @= "\\x1B["
+  str-set buf buf-index { descend opening-sequence }
+  buf-index += descend { str-size opening-sequence }
   buf-index = { print-num-to-buffer buf buf-index color }
   str-set buf buf-index { descend { str-char "m" } }
   buf-index += 1
 }
 
-define "tc-print-color-reset__sequence" "\\x1B[0m"
-
 macro "tc-print-color-reset" args buf buf-index seq {
   macro-assert {
-    type-is-not buf expr && type-is-not buf-index expr
+    id {
+      id { type-of buf != expr }
+      && { type-of buf-index != expr }
+    }
     "Arguments must be reduced"
   }
 
-  macro-assert { type-is buf-index name }
+  macro-assert { type-of buf-index == name }
 
-  #when-defined "ENABLE-ASSERTS" {
-  #  assert { type-of buf == s }
-  #  assert { kind-of buf == var-kind }
-  #  assert { type-of buf-index == u32 }
-  #}
+  when-defined "ENABLE-ASSERTS" {
+    assert { type-of buf == s }
+    assert { kind-of buf == var-kind }
+    assert { type-of buf-index == u32 }
+  }
 
-  str-set buf buf-index { descend tc-print-color-reset__sequence }
-  buf-index += descend { str-size tc-print-color-reset__sequence }
+  reset-sequence @= "\\x1B[0m"
+  str-set buf buf-index { descend reset-sequence }
+  buf-index += descend { str-size reset-sequence }
 }
 
 # Tests.

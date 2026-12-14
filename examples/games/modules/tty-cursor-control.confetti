@@ -5,8 +5,6 @@ instruction "include-once"
 include "terminal-size.confetti"
 include "print-num-to-buffer.confetti"
 
-define "tty-move-cursor__opening-sequence" "\\x1B["
-
 # Move the terminal cursor to zero-based coordinates [x, y].
 # ANSI uses 1-based [row, column] coordinates.
 # No storage allocations.
@@ -16,41 +14,42 @@ define "tty-move-cursor__opening-sequence" "\\x1B["
 #
 # x=0 and y=0 for top-left.
 # x={terminal-size[0] - 1} and y = {terminal-size[1] - 1} for bottom-right.
-macro "tty-move-cursor" args buf buf-index x y seq {
+macro "tty-move-cursor" args buf buf-index x y {
 
   macro-assert {
     id {
-      type-is-not buf expr
-      && type-is-not buf-index expr
-      && type-is-not x expr
-      && type-is-not y expr
+      id { type-of buf != expr }
+      && { type-of buf-index != expr }
+      && { type-of x != expr }
+      && { type-of y != expr }
     }
     "Arguments must be reduced"
   }
 
-  macro-assert { type-is buf-index name }
+  macro-assert { type-of buf-index == name }
 
-  #when-defined "ENABLE-ASSERTS" {
-  #  assert { type-of buf == s }
-  #  assert { kind-of buf == var-kind }
-  #  assert { type-of buf-index == u32 }
-  #
-  #  assert { type-of x == u32 }
-  #  assert { type-of y == u32 }
-  #
-  #  # Validate against terminal dimensions.
-  #  assert { x < terminal-size[0] }
-  #  assert { y < terminal-size[1] }
-  #
-  #  # Current numeric formatter supports up to 3 decimal digits.
-  #  # Adding 1 converts zero-based coordinates to ANSI coordinates.
-  #  assert { x < 999 }
-  #  assert { y < 999 }
-  #}
+  when-defined "ENABLE-ASSERTS" {
+    assert { type-of buf == s }
+    assert { kind-of buf == var-kind }
+    assert { type-of buf-index == u32 }
+
+    assert { type-of x == u32 }
+    assert { type-of y == u32 }
+
+    # Validate against terminal dimensions.
+    assert { x < terminal-size[0] }
+    assert { y < terminal-size[1] }
+
+    # Current numeric formatter supports up to 3 decimal digits.
+    # Adding 1 converts zero-based coordinates to ANSI coordinates.
+    assert { x < 999 }
+    assert { y < 999 }
+  }
 
   # Construct ESC[ROW;COLUMNH.
-  str-set buf buf-index { descend tty-move-cursor__opening-sequence }
-  buf-index += descend { str-size tty-move-cursor__opening-sequence }
+  opening-sequence @= "\\x1B["
+  str-set buf buf-index opening-sequence
+  buf-index += descend { str-size opening-sequence }
 
   # Row (y + 1), 1-indexed.
   buf-index = print-num-to-buffer buf buf-index { y + 1 }
@@ -68,7 +67,7 @@ macro "tty-move-cursor" args buf buf-index x y seq {
 }
 
 # Hide the terminal cursor.
-macro "tty-hide-cursor" args seq { print "\\x1B[?25l" }
+macro "tty-hide-cursor" args { print "\\x1B[?25l" }
 
 # Show the terminal cursor.
-macro "tty-show-cursor" args seq { print "\\x1B[?25h" }
+macro "tty-show-cursor" args { print "\\x1B[?25h" }

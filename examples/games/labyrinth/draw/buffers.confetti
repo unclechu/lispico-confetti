@@ -13,10 +13,10 @@ arr-new "draw-tc-buffer" u32 terminal-matrix-size
 # Each number is up to 3 digits.
 # Note that when you store coloring as single u32
 # you can only fit 4 (8-bit) colors maximum in a single u32 value.
-define "u32-encoded-colors-max-numbers-amount" 4
+U32-ENCODED-COLORS-MAX-NUMBERS-AMOUNT := 4
 
 # Maximum number of bytes needed to render one cell.
-define "draw-max-cell-bytes" {
+DRAW-MAX-CELL-BYTES :=! {
   + {
     # str-size unicode-utf8-buffer # UTF-8 glyph: 4 bytes
     4 # UTF-8 glyph: 4 bytes
@@ -26,15 +26,15 @@ define "draw-max-cell-bytes" {
     # ANSI SGR sequence: 18 bytes
     + {
       3 # Escape sequence + `[` + `m`
-      u32-encoded-colors-max-numbers-amount * 3 # Number up to 3 digits
-      u32-encoded-colors-max-numbers-amount - 1 # Separators (`;`) between numbers
+      U32-ENCODED-COLORS-MAX-NUMBERS-AMOUNT * 3 # Number up to 3 digits
+      U32-ENCODED-COLORS-MAX-NUMBERS-AMOUNT - 1 # Separators (`;`) between numbers
     }
   }
 }
 
 # Maximum cursor-positioning sequence length per row.
 # ESC[ROW;1H, with ROW containing up to 4 decimal digits.
-define "draw-max-row-prefix-bytes" {
+DRAW-MAX-ROW-PREFIX-BYTES :=! {
   + {
     4 # Escape symbol + `[` + `;` + final `H`
     4 # Maximum amount of row digits
@@ -45,11 +45,11 @@ define "draw-max-row-prefix-bytes" {
 when-defined "ENABLE-ASSERTS" {
   assert {
     terminal-size[0] <= 9999
-    id "Columns amount must not be more than 4 digits!"
+    "Columns amount must not be more than 4 digits!"
   }
   assert {
     terminal-size[1] <= 9999
-    id "Rows amount must not be more than 4 digits!"
+    "Rows amount must not be more than 4 digits!"
   }
 }
 
@@ -57,10 +57,10 @@ when-defined "ENABLE-ASSERTS" {
 str-new "draw-stdout-buffer" {
   # Calculate worst-case scenario maximum size.
   + {
-    terminal-matrix-size * descend draw-max-cell-bytes
+    terminal-matrix-size * descend DRAW-MAX-CELL-BYTES
 
     # Assuming only jumps to the beginning of the rows.
-    terminal-size[1] * descend draw-max-row-prefix-bytes
+    terminal-size[1] * descend DRAW-MAX-ROW-PREFIX-BYTES
 
     4 # Few extra safety bytes
   }
