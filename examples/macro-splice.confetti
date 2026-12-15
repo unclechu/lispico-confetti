@@ -1,0 +1,28 @@
+ROWS := seq {
+  "first"
+  "second"
+  "third"
+}
+
+macro "mk-const-arr" var-args arr-name arr-type value-wrap {
+  local-define-reduced "size" {argc - 3}
+  local-define "i" 0
+  arr-new arr-name {descend arr-type; descend size}
+  macro-repeat size seq {
+    arr-set arr-name {
+      descend i
+      value-wrap {macro-get-arg {3 + i}}
+    }
+    local-define-reduced "i" {i + 1}
+  }
+  freeze arr-name
+}
+
+expand-macro "mk-const-arr" "rows" s immutable-ref {
+  macro-splice ROWS
+}
+assert {arr-size "rows" == 3}
+assert {arr-get "rows" 0 == "first"}
+assert {arr-get "rows" 1 == "second"}
+assert {arr-get "rows" 2 == "third"}
+42

@@ -760,9 +760,9 @@ can expand when selected, but recursive macro bodies remain errors.
 As with `fn`, `var-args` accepts any number of arguments when no formal
 names are supplied, or at least the number of declared names otherwise.
 `args` still requires exact arity. Every macro invocation has an implicit
-parse-time `argc` (`u32`) counting all supplied source arguments, including
-the named ones. Use `descend argc` to emit the count; a bare `argc` in
-ordinary syntax is still a runtime name unless explicitly declared as a
+parse-time `argc` (`u32`) counting actual arguments after explicit
+`macro-splice` operations, including the named ones. Use `descend argc` to
+emit the count; a bare `argc` in ordinary syntax is still a runtime name unless explicitly declared as a
 macro parameter. A parameter named `argc` shadows the implicit binding.
 The usual encounter-order definition rules also apply.
 
@@ -807,6 +807,50 @@ argument syntax is cloned into a generated definition; references in its
 own template remain lazy. See Lispico’s variadic macro documentation for
 shared validation and binding rules.
 
+#### Explicit macro argument splicing
+
+Use `macro-splice EXPR` as a direct argument in an `expand-macro` argument
+block to replace it with the immediate children of a structural `seq` AST.
+Splicing happens before arity validation and binding, so named parameters,
+`argc` and `macro-get-arg` see the resulting arguments.
+
+```confetti
+ROWS := seq {
+  "first"
+  "second"
+  "third"
+}
+
+macro "print-rows" var-args first {
+  macro-assert {argc == 3}
+  println first
+  println {macro-get-arg 1}
+  println {macro-get-arg 2}
+}
+
+expand-macro "print-rows" {
+  macro-splice ROWS
+}
+```
+
+A literal `seq` can also be supplied in the operand block:
+
+```confetti
+expand-macro "print-rows" {
+  macro-splice {
+    seq {"first"; "second"; "third"}
+  }
+}
+```
+
+Empty sequences contribute no arguments. Multiple splices and ordinary
+arguments can be mixed; ordinary arguments and sequence children remain
+lazy. The splice is one level deep, so use `expr-flatten-seq` if nested
+sequences must be flattened first. Unlike `expand`, `macro-splice` changes
+the actual argument count. It is not a general expression-list splice or a
+runtime function. See Lispico’s documentation for shared validation,
+caller binding and stored AST rules.
+
 Macro invocations obey the ordinary call and infix rules, including operator
 continuations after blocks. `expand-macro "answer" + 1` is an addition whose
 left operand is a zero-argument invocation, not an invocation with two
@@ -837,8 +881,9 @@ macro {
 expand-macro {str "foo" "-bar"; 10; 20; 12}
 ```
 
-Only the macro name is evaluated; the parameter declaration remains literal
-syntax and actual arguments remain raw syntax. Expansion substitutes complete
+The parameter declaration remains literal syntax and actual arguments
+remain raw syntax, except for explicit `macro-splice` operands inspected
+before argument binding. Expansion substitutes complete
 syntax trees, including function names; nested expansions preserve the caller’s
 binding context. Generated macros, instructions, conditions and includes are
 processed at parse time, and recursive macro expansions are diagnosed. A
@@ -869,6 +914,8 @@ place. It works inside and outside macros.
 expressions, like a named macro argument.
 `expr-get` substitutes an immediate child of an unreduced expression.
 `expr-flatten-seq` substitutes an AST with its nested sequences flattened.
+`macro-splice` inserts sequence children into an `expand-macro` argument
+list before binding.
 
 #### `expand` — inserting stored AST
 

@@ -18,6 +18,7 @@ int main(void) {
     "macro-assert {descend TREE == 3}\n"
     "macro \"value\" args n {descend {n + 1}}\n"
     "var \"n\" {expand-macro \"value\" 41}\n"
+    "assert {expand-macro \"value\" {macro-splice {seq {41}}} == n}\n"
     "arr-new \"a\" u32 2\n"
     "str-new \"b\" 8\n"
     "assert {arr-get a 0 == 0}\n"

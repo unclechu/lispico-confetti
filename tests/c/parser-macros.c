@@ -966,6 +966,212 @@ int main(void) {
       0,
       mapped
     );
+    // Explicit argument splicing precedes arity checks and preserves caller scope.
+    check_program(
+      &interpreter,
+      "XS := seq {10; 20}\n"
+      "macro \"sum\" args a b c d {macro-assert {argc == 4}; expr "
+      "{operator {+}; id a; id b; macro-get-arg 2; id d}}\n"
+      "expand-macro \"sum\" 1 {macro-splice XS; macro-splice {seq {11}}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pair\" args a b {a + macro-get-arg 1}\n"
+      "macro \"outer\" args x {expand-macro \"pair\" {macro-splice {seq {id "
+      "x; x + 2}}}}\n"
+      "expand-macro \"outer\" 20",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pair\" args a b {a + b}\n"
+      "macro \"forward\" args xs {expand-macro \"pair\" {macro-splice xs}}\n"
+      "expand-macro \"forward\" {seq {20; 22}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pair\" args a b {a + b}\n"
+      "macro \"forward\" var-args {expand-macro \"pair\" {macro-splice "
+      "{macro-get-arg 0}}}\n"
+      "expand-macro \"forward\" {seq {20; 22}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"ignore\" args a b {id a}\n"
+      "expand-macro \"ignore\" {macro-splice {seq {42; descend "
+      "UNDEFINED}}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"none\" args {descend {argc + 42}}\n"
+      "expand-macro \"none\" {macro-splice {seq {}}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "XS := seq {seq {20; 22}}\n"
+      "macro \"sum\" args x {macro-assert {argc == 1}; expr {operator {+};"
+      " id x}}\n"
+      "expand-macro \"sum\" {macro-splice XS}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "XS := seq {seq {20; 22}}\n"
+      "macro \"sum\" args a b {a + b}\n"
+      "expand-macro \"sum\" {macro-splice {expr-flatten-seq XS}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"make\" args {20; 22}\n"
+      "macro \"sum\" args a b {a + b}\n"
+      "expand-macro \"sum\" {macro-splice {expand-macro \"make\"}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    // Stored names must not capture the receiving macro’s formal parameter.
+    check_program(
+      &interpreter,
+      "XS := seq {id x; 22}\n"
+      "var \"x\" 20\n"
+      "macro \"sum\" args x a b {a + b}\n"
+      "expand-macro \"sum\" 999 {macro-splice XS}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    // Capture may retire the already selected callee while supplying its actuals.
+    check_program(
+      &interpreter,
+      "macro \"pair\" args a b {a + b}\n"
+      "macro \"replace\" args {macro \"pair\" args a b {100}; 20; 22}\n"
+      "assert {expand-macro \"pair\" {macro-splice {expand-macro \"replace\"}} == 42}\n"
+      "assert {expand-macro \"pair\" 20 22 == 100}\n"
+      "42",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"pair\" args a b {a + b}\n"
+      "macro \"outer\" args x {\n"
+      "  macro \"inner\" args y {\n"
+      "    expand-macro \"pair\" {macro-splice {seq {id x; id y}}}\n"
+      "  }\n"
+      "}\n"
+      "expand-macro \"outer\" 20\n"
+      "expand-macro \"inner\" 22",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_program(
+      &interpreter,
+      "macro \"later\" args x {macro-defer {x + macro-get-arg 0}}\n"
+      "expand-macro \"later\" {macro-splice {seq {21}}}",
+      NULL,
+      42,
+      0,
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {42}\n"
+      "expand-macro \"x\" {macro-splice MISSING}",
+      "name is not defined",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {42}\n"
+      "define \"macro-splice\" 1\n"
+      "expand-macro \"x\" {macro-splice {seq {1}}}",
+      "non-function parse-time binding",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro-splice {seq {1}}",
+      "requires a direct (expand-macro) argument",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {42}\n"
+      "expand-macro \"x\" {macro-splice}",
+      "expects exactly one argument",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {42}\n"
+      "expand-macro \"x\" {macro-splice 1 2}",
+      "expects exactly one argument",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {42}\n"
+      "expand-macro \"x\" {macro-splice 1}",
+      "expects a structural seq operand",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args {42}\n"
+      "expand-macro \"x\" {macro-splice {1 + 2}}",
+      "expects a structural seq operand",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" args a {id a}\n"
+      "expand-macro \"x\" {macro-splice {seq {1; 2}}}",
+      "Macro argument count mismatch",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"x\" var-args a {id a}\n"
+      "expand-macro \"x\" {macro-splice {seq {}}}",
+      "Macro argument count mismatch",
+      mapped
+    );
     check_parse_failure(
       &interpreter,
       "macro-get-arg 0",

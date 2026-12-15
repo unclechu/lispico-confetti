@@ -3539,6 +3539,7 @@ static bool emit_confetti_syntax(
       strcmp(name, "macro-repeat") == 0 ||
       strcmp(name, "macro-while") == 0 ||
       strcmp(name, "macro-get-arg") == 0 ||
+      strcmp(name, "macro-splice") == 0 ||
       strcmp(name, "expr-get") == 0 ||
       strcmp(name, "expr-flatten-seq") == 0 ||
       descend ||
