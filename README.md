@@ -909,7 +909,8 @@ runtime functions. Structural directives consume parse-time values or AST
 fragments directly;
 `descend` emits one descended value into ordinary expression syntax.
 `expand NAME` inserts stored AST without reduction, splicing sequences in
-place. It works inside and outside macros.
+place. It works inside and outside macros. `expand-from KEY` performs the
+same substitution using a string-valued parse-time key.
 `macro-get-arg` substitutes argument syntax and also works in parse-time
 expressions, like a named macro argument.
 `expr-get` substitutes an immediate child of an unreduced expression.
@@ -922,6 +923,41 @@ list before binding.
 `expand NAME` inserts the syntax of a parse-time binding, without reduction
 or recursive processing of inserted parse-time calls. Sequences splice their
 elements in place, and the short form of `define` expands as `1`.
+
+#### `expand-from` — inserting stored AST by a computed key
+
+`expand-from KEY` evaluates exactly one parse-time expression, which must
+produce a nonempty string without embedded NUL bytes. It looks up that
+string in the same visible binding namespace as `expand`. A missing
+binding or a non-string key fails parsing. String keys are not limited by
+runtime symbol name length.
+
+Only the key is reduced. The retrieved AST can have any stored type,
+including a scalar, a name or an unreduced runtime expression. Like
+`expand`, a surrounding value consumer may reduce the retrieved syntax,
+but insertion itself does not recursively process its parse-time calls.
+
+Capturing an expansion in a definition or inspecting it preserves all
+structural `seq` markers, including empty and deeply nested sequences.
+Emitting either expansion into an expression list recursively splices
+nested sequences in place, in source order. A plain expansion supplied as
+a macro argument still counts as one argument; explicit `macro-splice`
+inserts only the immediate children of the sequence.
+
+```confetti
+items := seq {1; seq {2; seq {seq {}; 3; seq 4}}}
+direct := expand items
+indirect := expand-from {str "it" "ems"}
+macro-assert {expr-is-seq direct}
+macro-assert {expr-is-seq indirect}
+macro-assert {expr-size direct == 2}
+macro-assert {show direct == show indirect}
+println-poly {expand items} # 1234
+println-poly {expand-from "items"} # 1234
+```
+
+See `examples/expand-and-expand-from.confetti` for a complete comparison,
+including explicit argument splicing and an unreduced runtime expression.
 
 #### `descend` — emitting parse-time literals
 
@@ -1305,14 +1341,16 @@ stores the Lispico expression `(smth 1 2)`.
 | `macro-get-arg`                    | Index                       | Selected argument, in syntax contexts   |
 | `expr-get`                         | Index                       | Inspected expression and selected child |
 | `get`                              | Computed key, if needed     | Name key or retrieved AST               |
+| `expand-from`                      | String key                  | Retrieved AST                           |
 | `macro-if`                         | Condition                   | Selected branch                         |
 | `macro-repeat`                     | Count                       | Body                                    |
 | `macro-while`                      | Condition on each iteration | Body                                    |
 | `when-defined`, `when-not-defined` | Lookup key                  | Selected body                           |
 
-For `get`, `macro-get-arg` and `expr-get`, the surrounding context determines
-whether retrieved syntax is reduced. An inspection function preserves a direct
-ordinary call to `get` as an expression; use `descend` to invoke it there.
+For `get`, `macro-get-arg`, `expr-get` and `expand-from`, the surrounding
+context determines whether retrieved syntax is reduced. An inspection
+function preserves a direct ordinary call to `get` as an expression; use
+`descend` to invoke it there.
 `macro-get-arg` and `expr-get` are explicit substitution wrappers, so their
 indices are resolved even in syntax inspection. An authored `expand-macro`
 can capture its expanded AST in syntax inspection or pass it to a value

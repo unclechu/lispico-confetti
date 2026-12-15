@@ -3544,10 +3544,15 @@ static bool emit_confetti_syntax(
       strcmp(name, "expr-flatten-seq") == 0 ||
       descend ||
       strcmp(name, "expand") == 0 ||
+      strcmp(name, "expand-from") == 0 ||
       strcmp(name, "expand-macro") == 0
     ) {
-      if (strcmp(name, "expand-macro") == 0 || strcmp(name, "expand") == 0 || descend)
-        parser->has_source_expressions = true;
+      if (
+        strcmp(name, "expand-macro") == 0 ||
+        strcmp(name, "expand") == 0 ||
+        strcmp(name, "expand-from") == 0 ||
+        descend
+      ) parser->has_source_expressions = true;
       MacroNode *raw = NULL;
       bool success = copy_confetti_macro_node(translator, index, 0, &raw);
       if (success) success = emit_macro_node(

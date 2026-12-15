@@ -168,6 +168,115 @@ int main(void) {
   Interpreter interpreter = {0};
   assert(configure_interpreter_storage(&interpreter, &storage));
 
+  // Indirect expansion differs only in how it obtains the lookup key.
+  const char *indirect_source =
+    "items := seq {1; seq {2; seq {seq {}; 3; seq 4}}; seq {5; seq 6}}\n"
+    "direct := expand items\n"
+    "indirect := expand-from {str \"it\" \"ems\"}\n"
+    "macro-assert {expr-is-seq indirect}\n"
+    "macro-assert {show direct == show indirect}\n"
+    "macro-assert {expr-size indirect == 3}\n"
+    "macro-assert {expr-is-seq {expr-get {expr-get indirect 1; 1}}}\n"
+    "empty := seq {}; saved := expand-from \"empty\"\n"
+    "macro-assert {expr-is-seq saved}; macro-assert {expr-size saved == 0}\n"
+    "wrapped := immutable-ref \"hello\"\n"
+    "alias := wrapped\n"
+    "macro-assert {type-of {expand-from \"alias\"} == name}\n"
+    "macro-assert {show {expand-from \"wrapped\"} == show {expand wrapped}}\n"
+    "macro-assert {expr-get {expand-from \"wrapped\"; 1} == \"hello\"}\n"
+    "macro \"unwrap\" var-args {arg @= macro-get-arg 0;\n"
+    "  arg @= expand-from {stringify arg}; macro-assert {expr-get arg 1 == \"hello\"}}\n"
+    "expand-macro \"unwrap\" wrapped\n"
+    "signed := -1; float := 0.5; text := \"hi\"\n"
+    "macro-assert {type-of {expand-from \"signed\"} == i32}\n"
+    "macro-assert {type-of {expand-from \"float\"} == f32}\n"
+    "macro-assert {type-of {expand-from \"text\"} == s}\n"
+    "number := 42; key := \"number\"\n"
+    "macro-assert {expand-from key == 42}\n"
+    "macro-assert {kind-of \"expand-from\" == native-fn-kind}\n"
+    "macro \"inspect\" var-args {macro-assert {argc == 3};\n"
+    "  macro-assert {expr-is-seq {macro-get-arg 1}}}\n"
+    "expand-macro \"inspect\" {macro-splice {expand-from \"items\"}}\n"
+    "macro \"one\" args x {macro-assert {argc == 1}; macro-assert {expr-is-seq x}}\n"
+    "expand-macro \"one\" {expand-from \"items\"}\n"
+    "macro \"first\" args a b {id a}\n"
+    "macro \"forward\" args xs {expand-macro \"first\" {macro-splice {expand-from \"xs\"}}}\n"
+    "assert {expand-macro \"forward\" {seq {42; descend MISSING}} == 42}\n"
+    "macro \"local\" args k {local-define \"number\" 40; id {expand-from k} + 2}\n"
+    "assert {expand-macro \"local\" \"number\" == 42}\n"
+    "calculation := {20 + 22}\n"
+    "macro-assert {expand-from {str \"calcu\" \"lation\"} == 42}\n"
+    "macro \"unused\" args x {42}\n"
+    "assert {expand-macro \"unused\" {expand-from \"MISSING\"} == 42}\n"
+    "count := 0\n"
+    "macro \"key-maker\" args {define-reduced \"count\" {count + 1}; \"number\"}\n"
+    "once := expand-from {expand-macro \"key-maker\"}\n"
+    "macro-assert {count == 1}; macro-assert {once == 42}\n"
+    "expand-from key";
+  for (int mapped = 0; mapped <= 1; ++mapped) {
+    check_program(&interpreter, indirect_source, NULL, 42, 0, mapped);
+    check_parse_failure(
+      &interpreter,
+      "expand-from",
+      "expects exactly one string expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "expand-from \"x\" \"y\"",
+      "expects exactly one string expression",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "expand-from 1",
+      "expects a string key",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "expand-from {type name \"x\"}",
+      "expects a string key",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "expand-from \"\"",
+      "key must be nonempty",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "expand-from {str-from-chars 120 0 121}",
+      "key must be nonempty",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "expand-from {str \"mis\" \"sing\"}",
+      "references an undefined parse-time name",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "expand-from := 1; expand-from \"x\"",
+      "non-function parse-time binding",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "x := 1; bad := expand-from 1",
+      "expects a string key",
+      mapped
+    );
+    check_parse_failure(
+      &interpreter,
+      "macro \"m\" var-args {42}; expand-macro \"m\" {macro-splice {expand-from \"missing\"}}",
+      "undefined parse-time name",
+      mapped
+    );
+  }
+
   // Reduced initializers are snapshots, including captured macro results.
   const char *reduced_source =
     "macro-assert {kind-of \"define-reduced\" == native-fn-kind}\n"
