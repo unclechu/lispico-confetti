@@ -3,7 +3,7 @@
 include "../../../modules/const.confetti"
 include "../../../modules/mk-const-arr.confetti"
 
-expand-macro "mk-const-arr" "scene-intro-logo" s immutable-ref {
+SCENE-INTRO-LOGO := seq {
   "X      XXX  XXXX  X   X XXXX  XXXXX X   X XXXXX X   X"
   "X     X   X X   X X   X X   X   X   X   X   X   X   X"
   "X     X   X X   X  X X  X   X   X   XX  X   X   X   X"
@@ -13,39 +13,41 @@ expand-macro "mk-const-arr" "scene-intro-logo" s immutable-ref {
   "XXXXX X   X XXXX    X   X   X XXXXX X   X   X   X   X"
 }
 
-const "scene-intro-logo-w" { str-size scene-intro-logo[0] }
-const "scene-intro-logo-h" { arr-size scene-intro-logo }
-
-do {
-  var "scene-intro-logo-pos-x" {
-    id { terminal-size[0] - scene-intro-logo-w } / 2
-  }
-
-  if scene-intro-logo-pos-x > terminal-size[0] {
-    scene-intro-logo-pos-x = 0
-  }
-
-  freeze "scene-intro-logo-pos-x"
+expand-macro "mk-const-arr" "scene-intro-logo" s immutable-ref {
+  macro-splice SCENE-INTRO-LOGO
 }
 
-do {
-  var "scene-intro-logo-pos-y" {
-    id { terminal-size[1] - scene-intro-logo-h } / 2
-  }
+SCENE-INTRO-LOGO-W :=! str-size { expr-get SCENE-INTRO-LOGO 0 }
+SCENE-INTRO-LOGO-H :=! SCENE-INTRO-LOGO-SIZE
 
-  if scene-intro-logo-pos-y > terminal-size[1] {
-    scene-intro-logo-pos-y = 0
+const "scene-intro-logo-pos-x" {
+  with-context {
+    id { terminal-size[0] - descend SCENE-INTRO-LOGO-W } / 2
+    if { id { get-context } > terminal-size[0] } then {
+      0
+    } else {
+      get-context
+    }
   }
+}
 
-  freeze "scene-intro-logo-pos-y"
+const "scene-intro-logo-pos-y" {
+  with-context {
+    id { terminal-size[1] - descend SCENE-INTRO-LOGO-H } / 2
+    if { id { get-context } > terminal-size[1] } then {
+      0
+    } else {
+      get-context
+    }
+  }
 }
 
 const "scene-intro-logo-pos-x-last" {
-  id { scene-intro-logo-pos-x + scene-intro-logo-w } - 1
+  id { scene-intro-logo-pos-x + descend SCENE-INTRO-LOGO-W } - 1
 }
 
 const "scene-intro-logo-pos-y-last" {
-  id { scene-intro-logo-pos-y + scene-intro-logo-h } - 1
+  id { scene-intro-logo-pos-y + descend SCENE-INTRO-LOGO-H } - 1
 }
 
 fn "scene-intro" do {
@@ -72,8 +74,6 @@ fn "scene-intro" do {
   local "text" space
   local "text-ref" { var-ref "text" }
 
-  local "tc-rnd" { arr-size tc-all-non-default-fg }
-
   # Iterate over rows
   repeat terminal-size[1] do {
     col = 0
@@ -85,8 +85,8 @@ fn "scene-intro" do {
       # Drawing a frame
       if row == 0 do {
 
-        expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
-        expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
+        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
+        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
 
         if col == 0 {
           override text-ref tg-dbox-top-left
@@ -99,8 +99,8 @@ fn "scene-intro" do {
       # Drawing a frame
       } else if row == last-row do {
 
-        expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
-        expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
+        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
+        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
 
         if col == 0 {
           override text-ref tg-dbox-bottom-left
@@ -117,8 +117,8 @@ fn "scene-intro" do {
 
           override text-ref tg-dbox-vertical
 
-          expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
-          expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
+          expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
+          expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
 
         } else if {
           id { row >= scene-intro-logo-pos-y }
@@ -141,21 +141,21 @@ fn "scene-intro" do {
 
             override text-ref space
 
-            expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
-            expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
+            expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
+            expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
 
           } else do {
 
             override text-ref tg-medium-shade
 
             local "color" {
-              tc-all-non-default-fg[] {
-                do { expand-macro "prng-below" true tc-rnd }
+              tc-all-non-default-fg[] do {
+                expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
               }
             }
             expand-macro "tc-print-color" buf-ref buf-idx color
 
-            expand-macro "tc-print-color" buf-ref buf-idx tc-bg-white
+            expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-WHITE }
 
           }
 
@@ -163,15 +163,15 @@ fn "scene-intro" do {
 
           override text-ref space
 
-          expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
-          expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
+          expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
+          expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
 
         }
       }
 
       # Print char
       str-set buf-ref buf-idx text
-      buf-idx = { buf-idx + { str-size text } }
+      buf-idx += str-size text
 
       expand-macro "tc-print-color-reset" buf-ref buf-idx
 
@@ -211,12 +211,10 @@ fn "scene-intro-update" do {
   local "text" space
   local "text-ref" { var-ref "text" }
 
-  local "tc-rnd" { arr-size tc-all-non-default-fg }
-
   row = scene-intro-logo-pos-y
   if row == 0 { row = { row + 1 } }
 
-  repeat scene-intro-logo-h do {
+  repeat { descend SCENE-INTRO-LOGO-H } do {
     if { row > { terminal-size[1] - 2 } } then { break }
 
     col = scene-intro-logo-pos-x
@@ -224,7 +222,7 @@ fn "scene-intro-update" do {
 
     expand-macro "tty-move-cursor" buf-ref buf-idx col row
 
-    repeat scene-intro-logo-w do {
+    repeat { descend SCENE-INTRO-LOGO-W } do {
       if { col > { terminal-size[0] - 2 } } then { break }
 
       local "logo-line" {
@@ -237,27 +235,27 @@ fn "scene-intro-update" do {
 
       if logo-char == space-char do {
 
-        expand-macro "tc-print-color" buf-ref buf-idx tc-bg-black
-        expand-macro "tc-print-color" buf-ref buf-idx tc-fg-blue
+        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
+        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
 
         str-set buf-ref buf-idx space-char
-        buf-idx = { buf-idx + 1 }
+        buf-idx += 1
 
       } else do {
 
         override text-ref tg-medium-shade
 
         local "color" {
-          tc-all-non-default-fg[] {
-            do { expand-macro "prng-below" true tc-rnd }
+          tc-all-non-default-fg[] do {
+            expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
           }
         }
         expand-macro "tc-print-color" buf-ref buf-idx color
 
-        expand-macro "tc-print-color" buf-ref buf-idx tc-bg-white
+        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-WHITE }
 
         str-set buf-ref buf-idx tg-medium-shade
-        buf-idx = { buf-idx + { str-size tg-medium-shade } }
+        buf-idx += str-size tg-medium-shade
 
       }
 

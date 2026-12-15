@@ -14,11 +14,12 @@ macro "mk-const-arr" var-args arr-name arr-type value-wrap seq {
   macro-assert { type-of value-wrap == name }
 
   offset @= 3
+  arr-size @=! { argc - offset }
   i @= 0
 
-  arr-new arr-name { descend arr-type; descend { argc - offset } }
+  arr-new arr-name { descend arr-type; descend arr-size }
 
-  macro-repeat { argc - offset } seq {
+  macro-repeat arr-size seq {
     arr-set arr-name {
       descend i
       value-wrap { macro-get-arg { offset + i } }
@@ -27,4 +28,29 @@ macro "mk-const-arr" var-args arr-name arr-type value-wrap seq {
   }
 
   freeze arr-name
+
+  # Define parse-time array size with the name capitalized and `-SIZE` suffix added.
+  #
+  # For example for `arr-name == "foo-bar-baz"` and 3 elements:
+  #
+  #   define "FOO-BAR-BAZ-SIZE" 3
+  #
+
+  acc @= ""
+  i @= 0
+  upper-case-shift @=! { str-char "a" - str-char "A" }
+
+  macro-repeat { str-size arr-name } seq {
+    char @=! str-char arr-name i
+    macro-if { id { char >= str-char "a" } && { char <= str-char "z" } } seq {
+      char @-=! upper-case-shift
+    }
+    acc @=! str acc { str-from-chars char }
+    i @+=! 1
+  }
+
+  # Append suffix
+  acc @=! str acc "-SIZE"
+
+  define-reduced acc arr-size
 }

@@ -3,92 +3,99 @@
 instruction "include-once"
 
 include "../mk-const-arr.confetti"
-include "../const.confetti"
 
 # Text formatting.
-const "tc-reset" 0
-const "tc-bold" 1
-const "tc-dim" 2
-const "tc-normal-intensity" 22
+TC-RESET := 0
+TC-BOLD := 1
+TC-DIM := 2
+TC-NORMAL-INTENSITY := 22
 
 # Default colors.
-const "tc-fg-default" 39
-const "tc-bg-default" 49
+TC-FG-DEFAULT := 39
+TC-BG-DEFAULT := 49
 
 # Foreground colors.
-const "tc-fg-black" 30
-const "tc-fg-red" 31
-const "tc-fg-green" 32
-const "tc-fg-yellow" 33
-const "tc-fg-blue" 34
-const "tc-fg-magenta" 35
-const "tc-fg-cyan" 36
-const "tc-fg-white" 37
+TC-FG-BLACK := 30
+TC-FG-RED := 31
+TC-FG-GREEN := 32
+TC-FG-YELLOW := 33
+TC-FG-BLUE := 34
+TC-FG-MAGENTA := 35
+TC-FG-CYAN := 36
+TC-FG-WHITE := 37
 
 # Bright foreground colors.
-const "tc-fg-bright-black" 90
-const "tc-fg-bright-red" 91
-const "tc-fg-bright-green" 92
-const "tc-fg-bright-yellow" 93
-const "tc-fg-bright-blue" 94
-const "tc-fg-bright-magenta" 95
-const "tc-fg-bright-cyan" 96
-const "tc-fg-bright-white" 97
+TC-FG-BRIGHT-BLACK := 90
+TC-FG-BRIGHT-RED := 91
+TC-FG-BRIGHT-GREEN := 92
+TC-FG-BRIGHT-YELLOW := 93
+TC-FG-BRIGHT-BLUE := 94
+TC-FG-BRIGHT-MAGENTA := 95
+TC-FG-BRIGHT-CYAN := 96
+TC-FG-BRIGHT-WHITE := 97
 
 # Background colors.
-const "tc-bg-black" 40
-const "tc-bg-red" 41
-const "tc-bg-green" 42
-const "tc-bg-yellow" 43
-const "tc-bg-blue" 44
-const "tc-bg-magenta" 45
-const "tc-bg-cyan" 46
-const "tc-bg-white" 47
+TC-BG-BLACK := 40
+TC-BG-RED := 41
+TC-BG-GREEN := 42
+TC-BG-YELLOW := 43
+TC-BG-BLUE := 44
+TC-BG-MAGENTA := 45
+TC-BG-CYAN := 46
+TC-BG-WHITE := 47
 
 # Bright background colors.
-const "tc-bg-bright-black" 100
-const "tc-bg-bright-red" 101
-const "tc-bg-bright-green" 102
-const "tc-bg-bright-yellow" 103
-const "tc-bg-bright-blue" 104
-const "tc-bg-bright-magenta" 105
-const "tc-bg-bright-cyan" 106
-const "tc-bg-bright-white" 107
+TC-BG-BRIGHT-BLACK := 100
+TC-BG-BRIGHT-RED := 101
+TC-BG-BRIGHT-GREEN := 102
+TC-BG-BRIGHT-YELLOW := 103
+TC-BG-BRIGHT-BLUE := 104
+TC-BG-BRIGHT-MAGENTA := 105
+TC-BG-BRIGHT-CYAN := 106
+TC-BG-BRIGHT-WHITE := 107
 
-expand-macro "mk-const-arr" "tc-all-non-default-fg" u32 seq {
-  id tc-fg-black
-  id tc-fg-red
-  id tc-fg-green
-  id tc-fg-yellow
-  id tc-fg-blue
-  id tc-fg-magenta
-  id tc-fg-cyan
-  id tc-fg-white
-  id tc-fg-bright-black
-  id tc-fg-bright-red
-  id tc-fg-bright-green
-  id tc-fg-bright-yellow
-  id tc-fg-bright-blue
-  id tc-fg-bright-magenta
-  id tc-fg-bright-cyan
-  id tc-fg-bright-white
+TC-ALL-NON-DEFAULT-FG := seq {
+  id TC-FG-BLACK
+  id TC-FG-RED
+  id TC-FG-GREEN
+  id TC-FG-YELLOW
+  id TC-FG-BLUE
+  id TC-FG-MAGENTA
+  id TC-FG-CYAN
+  id TC-FG-WHITE
+  id TC-FG-BRIGHT-BLACK
+  id TC-FG-BRIGHT-RED
+  id TC-FG-BRIGHT-GREEN
+  id TC-FG-BRIGHT-YELLOW
+  id TC-FG-BRIGHT-BLUE
+  id TC-FG-BRIGHT-MAGENTA
+  id TC-FG-BRIGHT-CYAN
+  id TC-FG-BRIGHT-WHITE
 }
 
-expand-macro "mk-const-arr" "tc-all-non-default-bg" u32 seq {
-  id tc-bg-black
-  id tc-bg-red
-  id tc-bg-green
-  id tc-bg-yellow
-  id tc-bg-blue
-  id tc-bg-magenta
-  id tc-bg-cyan
-  id tc-bg-white
-  id tc-bg-bright-black
-  id tc-bg-bright-red
-  id tc-bg-bright-green
-  id tc-bg-bright-yellow
-  id tc-bg-bright-blue
-  id tc-bg-bright-magenta
-  id tc-bg-bright-cyan
-  id tc-bg-bright-white
+expand-macro "mk-const-arr" "tc-all-non-default-fg" u32 descend {
+  macro-splice TC-ALL-NON-DEFAULT-FG
+}
+
+TC-ALL-NON-DEFAULT-BG := seq {
+  id TC-BG-BLACK
+  id TC-BG-RED
+  id TC-BG-GREEN
+  id TC-BG-YELLOW
+  id TC-BG-BLUE
+  id TC-BG-MAGENTA
+  id TC-BG-CYAN
+  id TC-BG-WHITE
+  id TC-BG-BRIGHT-BLACK
+  id TC-BG-BRIGHT-RED
+  id TC-BG-BRIGHT-GREEN
+  id TC-BG-BRIGHT-YELLOW
+  id TC-BG-BRIGHT-BLUE
+  id TC-BG-BRIGHT-MAGENTA
+  id TC-BG-BRIGHT-CYAN
+  id TC-BG-BRIGHT-WHITE
+}
+
+expand-macro "mk-const-arr" "tc-all-non-default-bg" u32 descend {
+  macro-splice TC-ALL-NON-DEFAULT-BG
 }

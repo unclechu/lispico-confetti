@@ -11,82 +11,10 @@
 
 instruction "include-once"
 
-include "const.confetti"
 include "print-num-to-buffer.confetti"
 
 include "terminal-colors/color-constants.confetti"
 include "terminal-colors/packing.confetti"
-
-# Sequence start escape symbol.
-const "tc-esc" 27
-
-arr-new "tc-print-colorized-unpack-buf" u32 tc-max-codes
-
-# Print colorized text to the buffer starting at specified index.
-#
-# Returns new `buf` index right after the added bytes.
-# If unpacked colors count is 0 then plain text is added to the buffer,
-# without any coloring sequences.
-fn "tc-print-colorized" immutable-args buf buf-index is-auto-reset packed-colors text do {
-  when-defined "ENABLE-ASSERTS" {
-    assert { type-of buf == s }
-    assert { kind-of buf == var-kind }
-    assert { type-of buf-index == u32 }
-
-    # Is final color reset added automatically?
-    assert { type-of is-auto-reset == u32 }
-
-    assert { type-of packed-colors == u32 }
-    assert { type-of text == s }
-  }
-
-  local "colors-count" {
-    tc-unpack-codes packed-colors { var-ref "tc-print-colorized-unpack-buf" }
-  }
-
-  # If no colors are provided just print the uncolorized text.
-  if colors-count == 0 do {
-    str-set buf buf-index text
-    return { buf-index + str-size text }
-  }
-
-  # Construct ESC[<color>m.
-  str-set buf buf-index tc-esc
-  buf-index += 1
-  str-set buf buf-index { str-char "[" }
-  buf-index += 1
-
-  local "i" 0
-  repeat colors-count do {
-    defer { i += 1 }
-
-    # Add separator.
-    if i > 0 do {
-      str-set buf buf-index { str-char ";" }
-      buf-index += 1
-    }
-
-    buf-index = {
-      print-num-to-buffer buf buf-index tc-print-colorized-unpack-buf[i]
-    }
-  }
-
-  str-set buf buf-index { str-char "m" }
-  buf-index += 1
-
-  # Print the text.
-  str-set buf buf-index text
-  buf-index += str-size text
-
-  if { not is-auto-reset } then {
-    return buf-index
-  }
-
-  # Reset terminal formatting with ESC[0m.
-  tc-print-color-reset buf buf-index
-}
-
-freeze "tc-print-colorized"
 
 macro "tc-print-color" args buf buf-index color do {
   macro-assert {
@@ -139,6 +67,74 @@ macro "tc-print-color-reset" args buf buf-index seq {
   buf-index += descend { str-size reset-sequence }
 }
 
+arr-new "tc-print-colorized-unpack-buf" { descend u32; descend TC-MAX-CODES }
+
+# Print colorized text to the buffer starting at specified index.
+#
+# Returns new `buf` index right after the added bytes.
+# If unpacked colors count is 0 then plain text is added to the buffer,
+# without any coloring sequences.
+fn "tc-print-colorized" immutable-args buf buf-index is-auto-reset packed-colors text do {
+  when-defined "ENABLE-ASSERTS" {
+    assert { type-of buf == descend s }
+    assert { kind-of buf == descend var-kind }
+    assert { type-of buf-index == descend u32 }
+
+    # Is final color reset added automatically?
+    assert { type-of is-auto-reset == descend u32 }
+
+    assert { type-of packed-colors == descend u32 }
+    assert { type-of text == descend s }
+  }
+
+  local "colors-count" {
+    tc-unpack-codes packed-colors { var-ref "tc-print-colorized-unpack-buf" }
+  }
+
+  # If no colors are provided just print the uncolorized text.
+  if colors-count == 0 do {
+    str-set buf buf-index text
+    return { buf-index + str-size text }
+  }
+
+  # Construct ESC[<color>m.
+
+  opening-sequence := "\\x1B["
+  str-set buf buf-index { descend opening-sequence }
+  buf-index += descend { str-size opening-sequence }
+
+  local "i" 0
+  repeat colors-count do {
+    defer { i += 1 }
+
+    # Add separator.
+    if i > 0 do {
+      str-set buf buf-index { descend { str-char ";" } }
+      buf-index += 1
+    }
+
+    buf-index = {
+      print-num-to-buffer buf buf-index tc-print-colorized-unpack-buf[i]
+    }
+  }
+
+  str-set buf buf-index { descend { str-char "m" } }
+  buf-index += 1
+
+  # Print the text.
+  str-set buf buf-index text
+  buf-index += str-size text
+
+  if { not is-auto-reset } then {
+    return buf-index
+  }
+
+  # Reset terminal formatting with ESC[0m.
+  expand-macro "tc-print-color-reset" buf buf-index
+}
+
+freeze "tc-print-colorized"
+
 # Tests.
 when-defined "ENABLE-ASSERTS" do {
   leave # Comment/remove to test
@@ -147,20 +143,32 @@ when-defined "ENABLE-ASSERTS" do {
   local "buf-ref" { var-ref "buf" }
   local "count" 0
 
-  count = tc-print-colorized buf-ref 0 true { tc-pack-codes tc-fg-red; "Red text" }
-  println { str-take buf count }
-
-  count = tc-print-colorized buf-ref 0 true { tc-pack-codes tc-fg-green; "Green text" }
-  println { str-take buf count }
-
-  count = tc-print-colorized buf-ref 0 true { tc-pack-codes tc-fg-yellow; "Yellow text" }
-  println { str-take buf count }
-
-  count = tc-print-colorized buf-ref 0 true { tc-pack-codes tc-reset; "Default color" }
+  count = tc-print-colorized buf-ref 0 true {
+    tc-pack-codes { descend TC-FG-RED }
+    "Red text"
+  }
   println { str-take buf count }
 
   count = tc-print-colorized buf-ref 0 true {
-    tc-pack-codes tc-bg-red tc-fg-white tc-bold
+    tc-pack-codes { descend TC-FG-GREEN }
+    "Green text"
+  }
+  println { str-take buf count }
+
+  count = tc-print-colorized buf-ref 0 true {
+    tc-pack-codes { descend TC-FG-YELLOW }
+    "Yellow text"
+  }
+  println { str-take buf count }
+
+  count = tc-print-colorized buf-ref 0 true {
+    tc-pack-codes { descend TC-RESET }
+    "Default color"
+  }
+  println { str-take buf count }
+
+  count = tc-print-colorized buf-ref 0 true {
+    tc-pack-codes { descend TC-BG-RED; descend TC-FG-WHITE; descend TC-BOLD }
     "Red bg, white bold fg text"
   }
   println { str-take buf count }

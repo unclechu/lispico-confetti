@@ -2,66 +2,43 @@
 
 instruction "include-once"
 
-include "../const.confetti"
-
 # Maximum number of SGR codes stored in one u32.
-const "tc-max-codes" 4
+TC-MAX-CODES := 4
 
-const "tc-8bits-total" 256
-
-# Unused 8-bit slot marker.
+# Unused 8-bit slot marker and byte mask.
 # SGR code 0 is valid (reset), so use 255 instead.
-const "tc-code-unused" { tc-8bits-total - 1 }
+TC-CODE-UNUSED := 0xFF
 
 # Four unused slots (0xFFFFFFFF, u32 maximum).
-var "tc-codes-empty" 0
-repeat tc-max-codes {
-  tc-codes-empty = {
-    id { tc-codes-empty * tc-8bits-total }
-    + tc-code-unused
-  }
-}
-freeze "tc-codes-empty"
-when-defined "ENABLE-ASSERTS" {
-  assert { tc-codes-empty == u32-max }
-  assert { tc-codes-empty == 4_294_967_295 }
-}
+TC-CODES-EMPTY := 0xFFFFFFFF
+macro-assert { TC-CODES-EMPTY == u32-max }
+macro-assert { TC-CODES-EMPTY == 4_294_967_295 }
 
 # Pack 0–4 SGR codes into one u32.
 # The first code occupies the least significant 8 bits.
 # No storage allocations.
 fn "tc-pack-codes" immutable-var-args do {
   when-defined "ENABLE-ASSERTS" {
-    assert { argc <= tc-max-codes }
+    assert { argc <= descend TC-MAX-CODES }
   }
 
-  local "packed" 0
-  local "i" tc-max-codes
+  local "packed" { descend TC-CODES-EMPTY }
+  local "i" { min argc { descend TC-MAX-CODES } }
 
-  # Process the slots from highest to lowest.
-  # Each step shifts the accumulated value by one byte (8 bits).
-  repeat tc-max-codes do {
+  # Process supplied codes from highest to lowest.
+  repeat i do {
     i -= 1
 
-    # Use 255 for slots without an argument.
-    local "code" tc-code-unused
+    local "code" { get-arg i }
 
-    # If argument is provided then store to `code`.
-    if i < argc do {
-      when-defined "ENABLE-ASSERTS" {
-        assert { type-of { get-arg i } == u32 }
-      }
-
-      code = get-arg i
-
-      when-defined "ENABLE-ASSERTS" {
-        assert { code < tc-code-unused }
-      }
+    when-defined "ENABLE-ASSERTS" {
+      assert { type-of code == descend u32 }
+      assert { code < descend TC-CODE-UNUSED }
     }
 
-    # packed = packed * 256 + code
-    # Multiplication by 256 shifts existing bytes 8 bits left.
-    packed = { id { packed * tc-8bits-total } + code }
+    # Shift out one unused slot and insert the next code
+    # into the least significant 8 bits.
+    packed = { id { packed << 8 } | code }
   }
 
   return packed
@@ -71,34 +48,33 @@ freeze "tc-pack-codes"
 
 # Decode a packed u32 into the first 4 elements of a named u32 array.
 # Returns the number of active SGR codes in the range [0, 4].
-# Unused slots (up to `tc-max-codes`, if the buffer is bigger the rest is
-# untouched) will be set to `tc-code-unused` (255).
+# Unused slots (up to `TC-MAX-CODES`, if the buffer is bigger the rest is
+# untouched) will be set to `TC-CODE-UNUSED` (255).
 # No storage allocations.
 fn "tc-unpack-codes" immutable-args packed buffer-name do {
   when-defined "ENABLE-ASSERTS" {
-    assert { type-of packed == u32 }
-    assert { type-of buffer-name == s }
-    assert { arr-type buffer-name == u32 }
-    assert { arr-size buffer-name >= tc-max-codes }
+    assert { type-of packed == descend u32 }
+    assert { type-of buffer-name == descend s }
+    assert { arr-type buffer-name == descend u32 }
+    assert { arr-size buffer-name >= descend TC-MAX-CODES }
   }
 
   local "remaining" packed
   local "count" 0
   local "i" 0
 
-  repeat tc-max-codes do {
+  repeat { descend TC-MAX-CODES } do {
     # Extract the lowest 8 bits.
-    # Since 256 = 2^8, modulo 256 isolates one byte.
-    local "code" { remaining % tc-8bits-total }
+    local "code" { remaining & descend TC-CODE-UNUSED }
 
     # Write into the existing destination array.
     arr-set buffer-name i code
 
     # Count actual codes, excluding unused slots.
-    if code != tc-code-unused { count += 1 }
+    if { code != descend TC-CODE-UNUSED } then { count += 1 }
 
     # Discard the lowest 8 bits before extracting the next byte.
-    remaining = div remaining tc-8bits-total
+    remaining >>= 8
 
     i += 1
   }
@@ -110,41 +86,47 @@ freeze "tc-unpack-codes"
 
 # Tests for packing/unpacking.
 when-defined "ENABLE-ASSERTS" do {
-  local-arr-new "unpack-buf" u32 tc-max-codes
+  local-arr-new "unpack-buf" { descend u32; descend TC-MAX-CODES }
   gc # Make sure storage allocations is 0
 
   do {
-    local "packed" { tc-pack-codes tc-bold tc-fg-red tc-bg-blue }
+    local "packed" {
+      tc-pack-codes {
+        descend TC-BOLD
+        descend TC-FG-RED
+        descend TC-BG-BLUE
+      }
+    }
     local "count" { tc-unpack-codes packed { var-ref "unpack-buf" } }
 
     assert { count == 3 }
-    assert { unpack-buf[0] == tc-bold }
-    assert { unpack-buf[1] == tc-fg-red }
-    assert { unpack-buf[2] == tc-bg-blue }
-    assert { unpack-buf[3] == tc-code-unused }
+    assert { unpack-buf[0] == descend TC-BOLD }
+    assert { unpack-buf[1] == descend TC-FG-RED }
+    assert { unpack-buf[2] == descend TC-BG-BLUE }
+    assert { unpack-buf[3] == descend TC-CODE-UNUSED }
   }
 
   # Check that SGR code 0 is preserved.
   do {
-    local "packed" { tc-pack-codes tc-reset }
+    local "packed" { tc-pack-codes { descend TC-RESET } }
 
     assert { tc-unpack-codes packed { var-ref "unpack-buf" } == 1 }
-    assert { unpack-buf[0] == tc-reset }
-    assert { unpack-buf[1] == tc-code-unused }
-    assert { unpack-buf[2] == tc-code-unused }
-    assert { unpack-buf[3] == tc-code-unused }
+    assert { unpack-buf[0] == descend TC-RESET }
+    assert { unpack-buf[1] == descend TC-CODE-UNUSED }
+    assert { unpack-buf[2] == descend TC-CODE-UNUSED }
+    assert { unpack-buf[3] == descend TC-CODE-UNUSED }
   }
 
   # Check the empty representation.
   do {
     local "packed" { tc-pack-codes }
 
-    assert { packed == tc-codes-empty }
+    assert { packed == descend TC-CODES-EMPTY }
     assert { tc-unpack-codes packed { var-ref "unpack-buf" } == 0 }
-    assert { unpack-buf[0] == tc-code-unused }
-    assert { unpack-buf[1] == tc-code-unused }
-    assert { unpack-buf[2] == tc-code-unused }
-    assert { unpack-buf[3] == tc-code-unused }
+    assert { unpack-buf[0] == descend TC-CODE-UNUSED }
+    assert { unpack-buf[1] == descend TC-CODE-UNUSED }
+    assert { unpack-buf[2] == descend TC-CODE-UNUSED }
+    assert { unpack-buf[3] == descend TC-CODE-UNUSED }
   }
 
   # Confirm no allocations.
