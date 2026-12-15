@@ -2,63 +2,59 @@
 
 instruction "include-once"
 
-include "const.confetti"
-
-fn "ir" immutable-args x { immutable-ref x }
-
 # Blocks and shades.
-const "tg-full-block" { ir "█" } # 9608
-const "tg-dark-shade" { ir "▓" } # 9619
-const "tg-medium-shade" { ir "▒" } # 9618
-const "tg-light-shade" { ir "░" } # 9617
+TG-FULL-BLOCK := immutable-ref "█" # 9608
+TG-DARK-SHADE := immutable-ref "▓" # 9619
+TG-MEDIUM-SHADE := immutable-ref "▒" # 9618
+TG-LIGHT-SHADE := immutable-ref "░" # 9617
 
 # Geometric shapes.
-const "tg-solid-diamond" { ir "◆" } # 9670
-const "tg-hollow-diamond" { ir "◇" } # 9671
-const "tg-solid-square" { ir "■" } # 9632
-const "tg-hollow-square" { ir "□" } # 9633
-const "tg-solid-circle" { ir "●" } # 9679
-const "tg-hollow-circle" { ir "○" } # 9675
-const "tg-bullseye" { ir "◎" } # 9678
+TG-SOLID-DIAMOND := immutable-ref "◆" # 9670
+TG-HOLLOW-DIAMOND := immutable-ref "◇" # 9671
+TG-SOLID-SQUARE := immutable-ref "■" # 9632
+TG-HOLLOW-SQUARE := immutable-ref "□" # 9633
+TG-SOLID-CIRCLE := immutable-ref "●" # 9679
+TG-HOLLOW-CIRCLE := immutable-ref "○" # 9675
+TG-BULLSEYE := immutable-ref "◎" # 9678
 
 # Triangles.
-const "tg-solid-up-triangle" { ir "▲" } # 9650
-const "tg-solid-down-triangle" { ir "▼" } # 9660
-const "tg-solid-left-triangle" { ir "◀" } # 9664
-const "tg-solid-right-triangle" { ir "▶" } # 9654
-const "tg-hollow-up-triangle" { ir "△" } # 9651
-const "tg-hollow-down-triangle" { ir "▽" } # 9661
-const "tg-hollow-left-triangle" { ir "◁" } # 9665
-const "tg-hollow-right-triangle" { ir "▷" } # 9655
+TG-SOLID-UP-TRIANGLE := immutable-ref "▲" # 9650
+TG-SOLID-DOWN-TRIANGLE := immutable-ref "▼" # 9660
+TG-SOLID-LEFT-TRIANGLE := immutable-ref "◀" # 9664
+TG-SOLID-RIGHT-TRIANGLE := immutable-ref "▶" # 9654
+TG-HOLLOW-UP-TRIANGLE := immutable-ref "△" # 9651
+TG-HOLLOW-DOWN-TRIANGLE := immutable-ref "▽" # 9661
+TG-HOLLOW-LEFT-TRIANGLE := immutable-ref "◁" # 9665
+TG-HOLLOW-RIGHT-TRIANGLE := immutable-ref "▷" # 9655
 
 # Small markers.
-const "tg-bullet" { ir "•" } # 8226
-const "tg-middle-dot" { ir "·" } # 183
-const "tg-solid-small-square" { ir "▪" } # 9642
-const "tg-hollow-small-square" { ir "▫" } # 9643
+TG-BULLET := immutable-ref "•" # 8226
+TG-MIDDLE-DOT := immutable-ref "·" # 183
+TG-SOLID-SMALL-SQUARE := immutable-ref "▪" # 9642
+TG-HOLLOW-SMALL-SQUARE := immutable-ref "▫" # 9643
 
 # Box-drawing.
-const "tg-box-horizontal" { ir "─" } # 9472
-const "tg-box-vertical" { ir "│" } # 9474
-const "tg-box-top-left" { ir "┌" } # 9484
-const "tg-box-top-right" { ir "┐" } # 9488
-const "tg-box-bottom-left" { ir "└" } # 9492
-const "tg-box-bottom-right" { ir "┘" } # 9496
-const "tg-box-left-tee" { ir "├" } # 9500
-const "tg-box-right-tee" { ir "┤" } # 9508
-const "tg-box-top-tee" { ir "┬" } # 9516
-const "tg-box-bottom-tee" { ir "┴" } # 9524
-const "tg-box-cross" { ir "┼" } # 9532
+TG-BOX-HORIZONTAL := immutable-ref "─" # 9472
+TG-BOX-VERTICAL := immutable-ref "│" # 9474
+TG-BOX-TOP-LEFT := immutable-ref "┌" # 9484
+TG-BOX-TOP-RIGHT := immutable-ref "┐" # 9488
+TG-BOX-BOTTOM-LEFT := immutable-ref "└" # 9492
+TG-BOX-BOTTOM-RIGHT := immutable-ref "┘" # 9496
+TG-BOX-LEFT-TEE := immutable-ref "├" # 9500
+TG-BOX-RIGHT-TEE := immutable-ref "┤" # 9508
+TG-BOX-TOP-TEE := immutable-ref "┬" # 9516
+TG-BOX-BOTTOM-TEE := immutable-ref "┴" # 9524
+TG-BOX-CROSS := immutable-ref "┼" # 9532
 
 # Double box-drawing.
-const "tg-dbox-horizontal" { ir "═" } # 9552
-const "tg-dbox-vertical" { ir "║" } # 9553
-const "tg-dbox-top-left" { ir "╔" } # 9556
-const "tg-dbox-top-right" { ir "╗" } # 9559
-const "tg-dbox-bottom-left" { ir "╚" } # 9562
-const "tg-dbox-bottom-right" { ir "╝" } # 9565
-const "tg-dbox-left-tee" { ir "╠" } # 9568
-const "tg-dbox-right-tee" { ir "╣" } # 9571
-const "tg-dbox-top-tee" { ir "╦" } # 9574
-const "tg-dbox-bottom-tee" { ir "╩" } # 9577
-const "tg-dbox-cross" { ir "╬" } # 9580
+TG-DBOX-HORIZONTAL := immutable-ref "═" # 9552
+TG-DBOX-VERTICAL := immutable-ref "║" # 9553
+TG-DBOX-TOP-LEFT := immutable-ref "╔" # 9556
+TG-DBOX-TOP-RIGHT := immutable-ref "╗" # 9559
+TG-DBOX-BOTTOM-LEFT := immutable-ref "╚" # 9562
+TG-DBOX-BOTTOM-RIGHT := immutable-ref "╝" # 9565
+TG-DBOX-LEFT-TEE := immutable-ref "╠" # 9568
+TG-DBOX-RIGHT-TEE := immutable-ref "╣" # 9571
+TG-DBOX-TOP-TEE := immutable-ref "╦" # 9574
+TG-DBOX-BOTTOM-TEE := immutable-ref "╩" # 9577
+TG-DBOX-CROSS := immutable-ref "╬" # 9580

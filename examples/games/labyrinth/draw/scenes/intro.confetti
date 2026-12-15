@@ -89,11 +89,11 @@ fn "scene-intro" do {
         expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
 
         if col == 0 {
-          override text-ref tg-dbox-top-left
+          override text-ref { expand TG-DBOX-TOP-LEFT }
         } else if col == last-col {
-          override text-ref tg-dbox-top-right
+          override text-ref { expand TG-DBOX-TOP-RIGHT }
         } else {
-          override text-ref tg-dbox-horizontal
+          override text-ref { expand TG-DBOX-HORIZONTAL }
         }
 
       # Drawing a frame
@@ -103,11 +103,11 @@ fn "scene-intro" do {
         expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
 
         if col == 0 {
-          override text-ref tg-dbox-bottom-left
+          override text-ref { expand TG-DBOX-BOTTOM-LEFT }
         } else if col == last-col {
-          override text-ref tg-dbox-bottom-right
+          override text-ref { expand TG-DBOX-BOTTOM-RIGHT }
         } else {
-          override text-ref tg-dbox-horizontal
+          override text-ref { expand TG-DBOX-HORIZONTAL }
         }
 
       # All rows in between first and last one
@@ -115,7 +115,7 @@ fn "scene-intro" do {
 
         if { id { col == 0 } || { col == last-col } } do {
 
-          override text-ref tg-dbox-vertical
+          override text-ref { expand TG-DBOX-VERTICAL }
 
           expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
           expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
@@ -146,7 +146,7 @@ fn "scene-intro" do {
 
           } else do {
 
-            override text-ref tg-medium-shade
+            override text-ref { expand TG-MEDIUM-SHADE }
 
             local "color" {
               tc-all-non-default-fg[] do {
@@ -175,7 +175,7 @@ fn "scene-intro" do {
 
       expand-macro "tc-print-color-reset" buf-ref buf-idx
 
-      col = { col + 1 }
+      col += 1
     }
 
     # Per-row printing
@@ -183,7 +183,7 @@ fn "scene-intro" do {
     from-idx = buf-idx
     flush-stdout
 
-    row = { row + 1 }
+    row += 1
   }
 
   # Reset color at the end.
@@ -243,7 +243,7 @@ fn "scene-intro-update" do {
 
       } else do {
 
-        override text-ref tg-medium-shade
+        override text-ref { expand TG-MEDIUM-SHADE }
 
         local "color" {
           tc-all-non-default-fg[] do {
@@ -254,15 +254,15 @@ fn "scene-intro-update" do {
 
         expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-WHITE }
 
-        str-set buf-ref buf-idx tg-medium-shade
-        buf-idx += str-size tg-medium-shade
+        str-set buf-ref buf-idx { expand TG-MEDIUM-SHADE }
+        buf-idx += str-size { expand TG-MEDIUM-SHADE }
 
       }
 
-      col = { col + 1 }
+      col += 1
     }
 
-    row = { row + 1 }
+    row += 1
   }
 
   # Reset color at the end.
