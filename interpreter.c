@@ -610,6 +610,13 @@ int main(int argc, char **argv) {
     goto done;
   }
 
+  // Prepare optional program metadata only when evaluation is requested.
+  interpreter.symbol_index_cache_enabled = cli.symbol_index_cache;
+  if (cli.symbol_hash_cache && !prepare_symbol_hash_cache(&interpreter)) {
+    // Caching is an optimization: allocation failure does not prevent evaluation.
+    clean_symbol_hash_cache(&interpreter);
+  }
+
   EvalOutcome eval_outcome = evaluate(&interpreter, eval_settings_cb, (void*) &state);
   report_usage = print_storage_usage;
 

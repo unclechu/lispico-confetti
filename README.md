@@ -97,6 +97,23 @@ interpreter, metadata and source-registry allocations have been released.
 The registry uses its own allocator configuration, established before source
 registration. The underlying Confetti dependency is unchanged.
 
+### Symbol name caching
+
+Lispico Confetti uses the same allocation-indexed name hashes and bounded
+scoped hash and symbol index caches as Lispico. Hash preparation occurs after
+translation, before evaluation, and is optional. The desktop enables both
+caches by default; the following options control them independently:
+
+```sh
+lispico-confetti --no-symbol-hash-cache program.confetti
+lispico-confetti --no-symbol-index-cache program.confetti
+lispico-confetti --symbol-hash-cache --symbol-index-cache program.confetti
+```
+
+Embedded hosts can opt in through Lispico’s shared C API. The cache capacities
+and memory ownership rules are documented in the Lispico README. No Confetti
+syntax or translation semantics are changed.
+
 ### Storage usage reporting
 
 Use `--print-storage-usage` or the zero-argument host instruction below to

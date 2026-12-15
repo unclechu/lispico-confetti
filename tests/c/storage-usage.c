@@ -178,6 +178,15 @@ int main(void) {
   runtime_bytes += sizeof(interpreter.jump_cache) + sizeof(interpreter.jump_cache_replace_way);
 #endif
 
+#if EVAL_SCOPED_HASH_CACHE_ENTRY_COUNT > 0
+  runtime_bytes += sizeof(interpreter.scoped_hash_cache);
+  runtime_bytes += sizeof(interpreter.scoped_hash_cache_replace_way);
+#endif
+#if EVAL_SYMBOL_INDEX_CACHE_ENTRY_COUNT > 0
+  runtime_bytes += sizeof(interpreter.symbol_index_cache);
+  runtime_bytes += sizeof(interpreter.symbol_index_cache_replace_way);
+#endif
+
   char report[4096];
   FILE *stream = tmpfile();
   assert(stream != NULL);
