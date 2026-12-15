@@ -35,12 +35,35 @@ var "prng-state" 1
 # Initialize the PRNG with a reproducible u32 seed.
 fn "prng-seed" args seed do {
   # +1 so that it is never 0 (invalid state).
-  prng-state = { id { seed % descend PRNG-PARK-MILLER-MODULUS-1 } + 1 }
+  prng-state = { 1 + { seed % descend PRNG-PARK-MILLER-MODULUS-1 } }
 }
 
-# Generate the next pseudo-random number.
-# Returns u32 in the range [1, PRNG-PARK-MILLER-MODULUS-1].
-fn "prng-next" do {
+# Seed the PRNG using four bytes from /dev/urandom.
+# Each byte contributes its value multiplied by 256^INDEX (2^(8 * INDEX)).
+# So filling 4 of 256 max (8 bits) values into u32 value (32 bits).
+fn "prng-urandom-seed" do {
+  PRNG-URANDOM-SEED_BYTES-AMOUNT :=! 4
+
+  local "bytes" {
+    read-file "/dev/urandom" { descend PRNG-URANDOM-SEED_BYTES-AMOUNT }
+  }
+
+  when-defined "ENABLE-ASSERTS" {
+    assert { str-size bytes == descend PRNG-URANDOM-SEED_BYTES-AMOUNT }
+  }
+
+  i := 0
+  prng-seed {
+    + {
+      macro-repeat PRNG-URANDOM-SEED_BYTES-AMOUNT seq {
+        $bytes[] { descend i } * descend { pow 256 i }
+        i :+=! 1
+      }
+    }
+  }
+}
+
+macro "prng-next" args {
   # Schrage’s method computes:
   #
   #   (PRNG-PARK-MILLER-MULTIPLIER * prng-state) mod PRNG-PARK-MILLER-MODULUS
@@ -73,11 +96,14 @@ fn "prng-next" do {
   #   (A * prng-state) mod M = (A * low - high * R) mod M
   #
   # Both products on the right fit into u32, avoiding overflow.
-  local "high" { prng-state / descend PRNG-PARK-MILLER-INTEGER-QUOTIENT }
-  local "low" { prng-state % descend PRNG-PARK-MILLER-INTEGER-QUOTIENT }
-
-  local "a" { low * descend PRNG-PARK-MILLER-MULTIPLIER }
-  local "b" { high * descend PRNG-PARK-MILLER-INTEGER-REMAINDER }
+  local "a" {
+    id { prng-state % descend PRNG-PARK-MILLER-INTEGER-QUOTIENT } # “low”
+    * descend PRNG-PARK-MILLER-MULTIPLIER
+  }
+  local "b" {
+    id { prng-state / descend PRNG-PARK-MILLER-INTEGER-QUOTIENT } # “high”
+    * descend PRNG-PARK-MILLER-INTEGER-REMAINDER
+  }
 
   # The difference (a - b) represents the next state modulo M.
   #
@@ -90,18 +116,34 @@ fn "prng-next" do {
   #
   # Adding M before subtracting b avoids unsigned underflow.
   # The intermediate value (a + M) also fits into u32.
-  if a > b {
-    prng-state = { a - b }
-  } else {
-    prng-state = { id { a + descend PRNG-PARK-MILLER-MODULUS } - b }
+  prng-state = {
+    if a > b {
+      a - b
+    } else {
+      id { a + descend PRNG-PARK-MILLER-MODULUS } - b
+    }
   }
-
-  return prng-state
 }
+
+# Generate the next pseudo-random number.
+# Returns u32 in the range [1, PRNG-PARK-MILLER-MODULUS-1].
+fn "prng-next" do { expand-macro "prng-next" }
 
 # Generate a number in the range [0, BOUND).
 # Minimum is 0, maximum is BOUND - 1.
-fn "prng-below" args bound do {
+macro "prng-below" args is-inlined bound {
+  macro-assert {
+    id { type-of is-inlined == u32 } || {
+      id { type-of is-inlined == name }
+      && { kind-of { stringify is-inlined } != empty-kind }
+    }
+  }
+
+  macro-assert {
+    id { type-of bound == u32 }
+    || { type-of bound == name }
+  }
+
   when-defined "ENABLE-ASSERTS" {
     assert { bound > 0 }
     assert { bound <= descend PRNG-PARK-MILLER-MODULUS-1 }
@@ -134,63 +176,89 @@ fn "prng-below" args bound do {
   # The range [0, cutoff - 1] contains an exact multiple of bound
   # values, so every remainder occurs equally often.
   local "cutoff" {
-    descend PRNG-PARK-MILLER-MODULUS-1 - { descend PRNG-PARK-MILLER-MODULUS-1 % bound }
+    descend PRNG-PARK-MILLER-MODULUS-1
+    - { descend PRNG-PARK-MILLER-MODULUS-1 % bound }
   }
 
   # Generate a value in [0, M - 2].
-  local "value" { id { prng-next } - 1 }
+  macro-if is-inlined seq {
+    expand-macro "prng-next"
+    local "value" { id { last-val } - 1 }
+  } else {
+    local "value" { id { prng-next } - 1 }
+  }
 
   # Reject values outside the unbiased range and generate again.
   # The rejected tail contains fewer than bound values.
-  while value >= cutoff do {
-    value = { id { prng-next } - 1 }
-  }
-
-  return { value % bound }
-}
-
-# Get a random number within inclusive [from, to] range.
-fn "prng-range" args min max do {
-  when-defined "ENABLE-ASSERTS" {
-    assert {
-      min <= max
-      "Range minimum can’t be bigger than maximum"
+  while value >= cutoff then {
+    macro-if is-inlined {
+      value = { do { expand-macro "prng-next" } - 1 }
+    } else {
+      value = { id { prng-next } - 1 }
     }
   }
 
-  local "total" { max - min }
+  value % bound
+}
+
+fn "prng-below" args bound do { expand-macro "prng-below" false bound }
+
+# Get a random number within inclusive [from, to] range.
+macro "prng-range" args is-inlined min max {
+  macro-assert {
+    id { type-of is-inlined == u32 } || {
+      id { type-of is-inlined == name }
+      && { kind-of { stringify is-inlined } != empty-kind }
+    }
+  }
+
+  macro-assert {
+    id { type-of min == u32 }
+    || { type-of min == name }
+  }
+  macro-assert {
+    id { type-of max == u32 }
+    || { type-of max == name }
+  }
+
+  range-error-msg @= "Range minimum can’t be bigger than maximum"
+
+  macro-if { type-of min == u32 } seq {
+    macro-assert { min <= max; range-error-msg }
+  } else seq {
+    when-defined "ENABLE-ASSERTS" {
+      assert { min <= max; range-error-msg }
+    }
+  }
+
+  total-expr @= { max - min }
+  macro-if { id { type-of min == u32 } && { type-of max == u32 } } seq {
+    total-expr @=! total-expr # reduce
+  }
 
   when-defined "ENABLE-ASSERTS" {
     assert {
-      total < descend PRNG-PARK-MILLER-MODULUS-1
+      total-expr < descend PRNG-PARK-MILLER-MODULUS-1
       "PRNG can provide at most (modulus - 1) distinct values."
     }
   }
 
-  prng-below { total + 1 } + min
+  macro-if is-inlined seq {
+    macro-if { type-of total-expr == u32 } seq {
+      expand-macro "prng-below" true { descend { total-expr + 1 } }
+    } else seq {
+      local "total" { expand total-expr + 1 }
+      expand-macro "prng-below" true total
+    }
+  } else {
+    min + {
+      macro-if { type-of total-expr == u32 } seq {
+        prng-below { descend { total + 1 } }
+      } else seq {
+        prng-below { total + 1 }
+      }
+    }
+  }
 }
 
-# Seed the PRNG using four bytes from /dev/urandom.
-# Each byte contributes its value multiplied by 256^INDEX (2^(8 * INDEX)).
-# So filling 4 of 256 max (8 bits) values into u32 value (32 bits).
-fn "prng-urandom-seed" do {
-  PRNG-URANDOM-SEED_BYTES-AMOUNT :=! 4
-
-  local "bytes" {
-    read-file "/dev/urandom" { descend PRNG-URANDOM-SEED_BYTES-AMOUNT }
-  }
-
-  when-defined "ENABLE-ASSERTS" {
-    assert { str-size bytes == descend PRNG-URANDOM-SEED_BYTES-AMOUNT }
-  }
-
-  local "seed" 0
-  local "i" 0
-
-  repeat { descend PRNG-URANDOM-SEED_BYTES-AMOUNT } do {
-    seed += { $bytes[i] * { pow 256 i } }
-    i += 1
-  }
-
-  prng-seed seed
-}
+fn "prng-range" args min max do { expand-macro "prng-range" false min max }

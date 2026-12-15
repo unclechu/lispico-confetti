@@ -72,6 +72,8 @@ fn "scene-intro" do {
   local "text" space
   local "text-ref" { var-ref "text" }
 
+  local "tc-rnd" { arr-size tc-all-non-default-fg }
+
   # Iterate over rows
   repeat terminal-size[1] do {
     col = 0
@@ -148,7 +150,7 @@ fn "scene-intro" do {
 
             local "color" {
               tc-all-non-default-fg[] {
-                prng-below { arr-size tc-all-non-default-fg }
+                do { expand-macro "prng-below" true tc-rnd }
               }
             }
             expand-macro "tc-print-color" buf-ref buf-idx color
@@ -209,6 +211,8 @@ fn "scene-intro-update" do {
   local "text" space
   local "text-ref" { var-ref "text" }
 
+  local "tc-rnd" { arr-size tc-all-non-default-fg }
+
   row = scene-intro-logo-pos-y
   if row == 0 { row = { row + 1 } }
 
@@ -245,7 +249,7 @@ fn "scene-intro-update" do {
 
         local "color" {
           tc-all-non-default-fg[] {
-            prng-below { arr-size tc-all-non-default-fg }
+            do { expand-macro "prng-below" true tc-rnd }
           }
         }
         expand-macro "tc-print-color" buf-ref buf-idx color
