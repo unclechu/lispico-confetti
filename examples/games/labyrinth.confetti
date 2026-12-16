@@ -7,24 +7,41 @@
 set-stdout-buffering 512_000 # Huge buffer, only manually flushing
 
 include "modules/const.confetti"
-include "modules/enum-const.confetti"
 include "modules/key-codes.confetti"
 include "modules/terminal-colors.confetti"
 include "modules/prng.confetti"
 include "modules/text-graphics.confetti"
 include "modules/tty-cursor-control.confetti"
+include "modules/auto-increment.confetti"
 
-include "labyrinth/actions.confetti"
 include "labyrinth/draw.confetti"
 
 # Scenes
+include "labyrinth/scene-ids.confetti"
 include "labyrinth/scenes/intro.confetti"
+include "labyrinth/scenes/play.confetti"
 
 prng-urandom-seed
 
 # Wait for these amount of milliseconds for the byte reading.
 # Set to 0 to immediately poll.
 const "key-timeout" 100
+
+fn "init-scene" immutable-args scene-id do {
+  when-defined "ENABLE-ASSERTS" {
+    assert { type-of scene-id == u32 }
+  }
+  if { scene-id == descend SCENE-EXIT-ID } then {
+    return scene-id # no-op
+  } else if { scene-id == descend SCENE-INTRO-ID } then {
+    scene-intro
+  } else if { scene-id == descend SCENE-PLAY-ID } then {
+    scene-play
+  } else {
+    fail "Unexpected scene ID: " { show scene-name }
+  }
+  return scene-id
+}
 
 do {
   defer do {
@@ -35,17 +52,42 @@ do {
   tty-enable
   expand-macro "tty-hide-cursor"
 
-  var "is-running" true
+  local "is-running" { descend true }
+  const "is-running-ref" { var-ref "is-running" }
+
+  local "key-buf" 0 # Current pressed key buffer
+  local "is-key-pressed" { descend false }
 
   println "Starting the game…"
 
-  scene-intro
+  local "current-scene-id" { init-scene { descend SCENE-INTRO-ID } }
+  local "next-scene-id" current-scene-id
 
   while is-running do {
-    local-label "next"
-    action = action-noop
+    UPDATE-ARGS := seq {
+      id is-key-pressed
+      id key-buf
+    }
 
-    include "labyrinth/key-resolving.confetti"
-    include "labyrinth/actions/handling.confetti"
+    is-key-pressed = tty-read-byte "key-buf" key-timeout
+
+    if { current-scene-id == descend SCENE-EXIT-ID } do {
+
+      end-draw
+      println "Quitting the game…"
+      flush-stdout
+      is-running = descend false
+
+    } else if { current-scene-id == descend SCENE-INTRO-ID } then {
+      next-scene-id = scene-intro-update { expand UPDATE-ARGS }
+    } else if { current-scene-id == descend SCENE-PLAY-ID } then {
+      next-scene-id = scene-play-update { expand UPDATE-ARGS }
+    } else do {
+      fail "Unexpected scene ID: " { show current-scene-id }
+    }
+
+    if { next-scene-id != current-scene-id } then {
+      current-scene-id = init-scene next-scene-id
+    }
   }
 }

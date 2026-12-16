@@ -3,6 +3,12 @@
 include "../../modules/const.confetti"
 include "../../modules/mk-const-arr.confetti"
 
+include "../../modules/key-codes.confetti"
+include "../../modules/auto-increment.confetti"
+
+include "../actions.confetti"
+include "../scene-ids.confetti"
+
 SCENE-INTRO-LOGO := seq {
   "X      XXX  XXXX  X   X XXXX  XXXXX X   X XXXXX X   X"
   "X     X   X X   X X   X X   X   X   X   X   X   X   X"
@@ -76,8 +82,7 @@ fn "scene-intro" do {
   # Iterate over rows
   repeat terminal-size[1] do {
     col = 0
-
-    expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx 0 row
+    expand-macro "put-cursor" buf-idx 0 row
 
     # Iterate over row columns
     repeat terminal-size[0] do {
@@ -157,78 +162,109 @@ fn "scene-intro" do {
     }
 
     # Per-row printing
-    print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
-    from-idx = buf-idx
-    flush-stdout
+    expand-macro "draw-flush-slice" from-idx buf-idx
 
     row += 1
   }
 
   # Print what is not rendered yet (if nothing then entire screen at once).
-  print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
-  from-idx = buf-idx
-  flush-stdout
+  expand-macro "draw-flush-slice" from-idx buf-idx
 }
 
 freeze "scene-intro"
 
-fn "scene-intro-update" do {
-  local "row" 0
-  local "col" 0
-
-  local "buf-idx" 0
-  local "from-idx" buf-idx
-
-  row = scene-intro-logo-pos-y
-  if row == 0 { row = { row + 1 } }
-
-  repeat { descend SCENE-INTRO-LOGO-H } do {
-    if { row > { terminal-size[1] - 2 } } then { break }
-
-    col = scene-intro-logo-pos-x
-    if col == 0 { col = { col + 1 } }
-
-    expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx col row
-
-    repeat { descend SCENE-INTRO-LOGO-W } do {
-      if { col > { terminal-size[0] - 2 } } then { break }
-
-      local "logo-line" {
-        immutable-ref { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
-      }
-
-      local "logo-char" {
-        $logo-line[] { col - scene-intro-logo-pos-x }
-      }
-
-      if { logo-char == descend { str-char " " } } do {
-
-        expand-macro "normal-color" { descend { str-char " " } }
-
-      } else do {
-
-        local "random-color" {
-          tc-all-non-default-fg[] do {
-            expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
-          }
-        }
-
-        expand-macro "draw" buf-idx TC-BG-WHITE TG-MEDIUM-SHADE {
-          runtime-color random-color
-        }
-
-      }
-
-      col += 1
-    }
-
-    row += 1
+fn "scene-intro-update" {
+  immutable-args {
+    "is-key-pressed"
+    "key"
   }
 
-  # Print the colors update at once.
-  print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
-  from-idx = buf-idx
-  flush-stdout
+  do {
+    when-defined "ENABLE-ASSERTS" {
+      assert { type-of is-key-pressed == u32 }
+      assert { type-of key == u32 }
+    }
+
+    SCENE-INTRO-ACTIONS := expand-macro "mk-actions" QUIT START
+    macro "action" args action {
+      expand-macro "get-action-num" { expand SCENE-INTRO-ACTIONS; id action }
+    }
+
+    local "action" { expand-macro "action" NOP }
+
+    # Process keys
+    if is-key-pressed {
+      if { key == descend K-Q } then { action = expand-macro "action" QUIT }
+      else if { key == descend K-ENTER } then { action = expand-macro "action" START }
+    }
+
+    # Action handling
+    if { action == expand-macro "action" QUIT } then {
+      return { descend SCENE-EXIT-ID }
+    } else if { action == expand-macro "action" START } then {
+      return { descend SCENE-PLAY-ID }
+    }
+
+    # Animate the logo
+    seq {
+      local "row" 0
+      local "col" 0
+
+      local "buf-idx" 0
+      local "from-idx" buf-idx
+
+      row = scene-intro-logo-pos-y
+      if row == 0 { row += 1 }
+
+      repeat { descend SCENE-INTRO-LOGO-H } do {
+        if { row > { terminal-size[1] - 2 } } then { break }
+
+        col = scene-intro-logo-pos-x
+        if col == 0 { col += 1 }
+
+        expand-macro "put-cursor" buf-idx col row
+
+        repeat { descend SCENE-INTRO-LOGO-W } do {
+          if { col > { terminal-size[0] - 2 } } then { break }
+
+          local "logo-line" {
+            immutable-ref { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
+          }
+
+          local "logo-char" {
+            $logo-line[] { col - scene-intro-logo-pos-x }
+          }
+
+          if { logo-char == descend { str-char " " } } do {
+
+            expand-macro "normal-color" { descend { str-char " " } }
+
+          } else do {
+
+            local "random-color" {
+              tc-all-non-default-fg[] do {
+                expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
+              }
+            }
+
+            expand-macro "draw" buf-idx TC-BG-WHITE TG-MEDIUM-SHADE {
+              runtime-color random-color
+            }
+
+          }
+
+          col += 1
+        }
+
+        row += 1
+      }
+
+      # Print the colors update at once.
+      expand-macro "draw-flush-slice" from-idx buf-idx
+    }
+
+    return { descend SCENE-INTRO-ID } # Staying on this scene
+  }
 }
 
 freeze "scene-intro-update"

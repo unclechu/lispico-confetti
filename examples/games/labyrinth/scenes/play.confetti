@@ -1,0 +1,166 @@
+# License SPDX: MIT
+
+include "../../modules/key-codes.confetti"
+include "../../modules/auto-increment.confetti"
+
+include "../actions.confetti"
+include "../scene-ids.confetti"
+
+macro "normal-color" var-args {
+  args @= seq {}
+  i @= 0
+  macro-repeat argc seq {
+    args @= seq { expand args; macro-get-arg i }
+    i @+=! 1
+  }
+  expand-macro "draw" buf-idx TC-BG-BLACK TC-FG-BLUE {
+    macro-splice { expr-flatten-seq args }
+  }
+}
+
+fn "scene-play" do {
+  local "row" 0
+  local "col" 0
+
+  local "buf-idx" 0
+  local "from-idx" buf-idx
+
+  # Iterate over rows
+  repeat terminal-size[1] do {
+    col = 0
+    expand-macro "put-cursor" buf-idx 0 row
+
+    # Iterate over row columns
+    repeat terminal-size[0] do {
+      # Drawing a frame
+      if row == 0 {
+
+        if col == 0 do {
+          expand-macro "normal-color" TG-DBOX-TOP-LEFT
+        } else if col == terminal-last-col do {
+          expand-macro "normal-color" TG-DBOX-TOP-RIGHT
+        } else do {
+          expand-macro "normal-color" TG-DBOX-HORIZONTAL
+        }
+
+      # Drawing a frame
+      } else if row == terminal-last-row {
+
+        if col == 0 do {
+          expand-macro "normal-color" TG-DBOX-BOTTOM-LEFT
+        } else if col == terminal-last-col do {
+          expand-macro "normal-color" TG-DBOX-BOTTOM-RIGHT
+        } else do {
+          expand-macro "normal-color" TG-DBOX-HORIZONTAL
+        }
+
+      # All rows in between first and last one
+      } else {
+
+        if { id { col == 0 } || { col == terminal-last-col } } do {
+          expand-macro "normal-color" TG-DBOX-VERTICAL
+        } else do {
+          expand-macro "normal-color" { descend { str-char " " } }
+        }
+      }
+
+      col += 1
+    }
+
+    # Per-row printing
+    expand-macro "draw-flush-slice" from-idx buf-idx
+
+    row += 1
+  }
+
+  # Print what is not rendered yet (if nothing then entire screen at once).
+  expand-macro "draw-flush-slice" from-idx buf-idx
+}
+
+freeze "scene-play"
+
+fn "scene-play-update" {
+  args {
+    "is-key-pressed"
+    "key"
+  }
+
+  do {
+    when-defined "ENABLE-ASSERTS" {
+      assert { type-of is-key-pressed == u32 }
+      assert { type-of key == u32 }
+    }
+
+    SCENE-INTRO-ACTIONS := expand-macro "mk-actions" {
+      id REQUEST-EXIT
+      id MOVE-LEFT
+      id MOVE-DOWN
+      id MOVE-UP
+      id MOVE-RIGHT
+    }
+    macro "action" args action {
+      expand-macro "get-action-num" { expand SCENE-INTRO-ACTIONS; id action }
+    }
+
+    local "action" { expand-macro "action" NOP }
+
+    # Process keys
+    if is-key-pressed {
+      if { key == descend K-Q } then {
+        action = expand-macro "action" REQUEST-EXIT
+      }
+
+      # Read arrow keys
+      else if { key == descend K-ARROW-SEQ-1 } then {
+        if {
+           id { tty-read-byte "key" 0 }
+           && { key == descend K-ARROW-SEQ-2 }
+           && { tty-read-byte "key" 0 }
+        } then {
+          if { key == descend K-ARROW-LEFT } then { action = expand-macro "action" MOVE-LEFT }
+          else if { key == descend K-ARROW-RIGHT } then { action = expand-macro "action" MOVE-RIGHT }
+          else if { key == descend K-ARROW-UP } then { action = expand-macro "action" MOVE-UP }
+          else if { key == descend K-ARROW-DOWN } then { action = expand-macro "action" MOVE-DOWN }
+        }
+      }
+
+      # Read HJKL
+      else if { key == descend K-H } then { action = expand-macro "action" MOVE-LEFT }
+      else if { key == descend K-J } then { action = expand-macro "action" MOVE-DOWN }
+      else if { key == descend K-K } then { action = expand-macro "action" MOVE-UP }
+      else if { key == descend K-L } then { action = expand-macro "action" MOVE-RIGHT }
+
+      # Read SAD-W
+      else if { key == descend K-W } then { action = expand-macro "action" MOVE-UP }
+      else if { key == descend K-A } then { action = expand-macro "action" MOVE-LEFT }
+      else if { key == descend K-S } then { action = expand-macro "action" MOVE-DOWN }
+      else if { key == descend K-D } then { action = expand-macro "action" MOVE-RIGHT }
+    }
+
+    local "msg" "          "
+    local "buf-idx" 0
+    local "from-idx" buf-idx
+
+    # Action handling
+    if { action == expand-macro "action" REQUEST-EXIT } then {
+      # TODO prompt
+      return { descend SCENE-EXIT-ID }
+    } else if { action == expand-macro "action" MOVE-LEFT } do {
+      str-set "msg" 0 "LEFT"
+    } else if { action == expand-macro "action" MOVE-RIGHT } do {
+      str-set "msg" 0 "RIGHT"
+    } else if { action == expand-macro "action" MOVE-DOWN } do {
+      str-set "msg" 0 "DOWN"
+    } else if { action == expand-macro "action" MOVE-UP } do {
+      str-set "msg" 0 "UP"
+    }
+
+    expand-macro "put-cursor" buf-idx 2 1
+    expand-macro "normal-color" msg
+    expand-macro "draw-flush-slice" from-idx buf-idx
+
+    return { descend SCENE-PLAY-ID } # Staying on this scene
+  }
+}
+
+freeze "scene-play-update"

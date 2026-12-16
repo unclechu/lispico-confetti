@@ -149,3 +149,29 @@ macro "draw" var-args buf-idx {
     i @+=! 1
   }
 }
+
+macro "draw-flush-slice" args from-idx to-idx {
+  macro-assert { type-of from-idx == name }
+  macro-assert { type-of to-idx == name }
+  print { str-slice draw-stdout-buffer from-idx { to-idx - from-idx } }
+  from-idx = to-idx
+  flush-stdout
+}
+
+macro "put-cursor" args buf-idx x y {
+  expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx x y
+}
+
+fn "end-draw" do {
+  local "buf-idx" 0
+
+  expand-macro "tty-move-cursor" {
+    "draw-stdout-buffer"
+    id buf-idx
+    id terminal-last-col
+    id terminal-last-row
+  }
+
+  println { str-slice draw-stdout-buffer 0 buf-idx }
+  flush-stdout
+}

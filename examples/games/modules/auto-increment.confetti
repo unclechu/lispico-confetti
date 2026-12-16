@@ -1,0 +1,10 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+AUTO-INCREMENT := 0
+
+macro "auto-increment-next-value" args {
+  macro-defer { AUTO-INCREMENT :+=! 1 }
+  descend AUTO-INCREMENT
+}

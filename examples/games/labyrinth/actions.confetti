@@ -1,11 +1,49 @@
 # License SPDX: MIT
 
-var "action" 0
+instruction "include-once"
 
-# Action constants
-enum-const "action-noop"
-enum-const "action-go-up"
-enum-const "action-go-down"
-enum-const "action-go-right"
-enum-const "action-go-left"
-enum-const "action-quit-game"
+macro "mk-actions" var-args {
+  action { id NOP; expand-macro "auto-increment-next-value" }
+  i @= 0
+  macro-repeat argc seq {
+    arg @= macro-get-arg i
+    macro-assert { type-of arg == name }
+    action { id arg; expand-macro "auto-increment-next-value" }
+    i @+=! 1
+  }
+}
+
+macro "get-action-num" args actions action-name {
+  macro-assert { id { type-of actions == name } || { type-of actions == expr } }
+  macro-if { type-of actions == name } seq {
+    actions @= expand-from { stringify actions }
+  }
+  macro-assert { type-of actions == expr }
+  macro-assert { type-of action-name == name }
+
+  is-found @=! false
+  i @= 0
+  macro-while { not is-found && { i < expr-size actions } } seq {
+    action @= expr-get actions i
+    macro-assert { type-of action == expr }
+    macro-assert { expr-size action == 3 }
+    # FIXME
+    # macro-assert { expr-get action 0 == type name "action" }
+    macro-assert { type-of { expr-get action 1 } == name }
+    macro-assert { type-of { expr-get action 2 } == u32 }
+
+    macro-if { expr-get action 1 == action-name } seq {
+      is-found @=! true
+      descend { expr-get action 2 }
+    }
+
+    i @+=! 1
+  }
+
+  macro-if { not is-found } then {
+    error {
+      "Action "; show action-name; " not found"
+      " in actions definition: "; show actions
+    }
+  }
+}

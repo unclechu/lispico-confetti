@@ -1,6 +1,6 @@
-# Seeded pseudo-random numbers generator implementation.
-#
 # License SPDX: MIT
+
+# Seeded pseudo-random numbers generator implementation.
 #
 # Park–Miller (MINSTD, multiplier 48271) PRNG implementation.
 #

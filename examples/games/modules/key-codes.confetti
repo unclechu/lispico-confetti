@@ -2,26 +2,27 @@
 
 instruction "include-once"
 
-include "const.confetti"
+K-ESCAPE := 27
+K-ENTER := 10
 
-const "k-escape" 113
+K-Q := 113
 
 # HJKL key codes
-const "k-h" 104
-const "k-j" 106
-const "k-k" 107
-const "k-l" 108
+K-H := 104
+K-J := 106
+K-K := 107
+K-L := 108
 
 # WASD key codes
-const "k-w" 119
-const "k-a" 97
-const "k-s" 115
-const "k-d" 100
+K-W := 119
+K-A := 97
+K-S := 115
+K-D := 100
 
 # Arrow key codes
-const "k-arrow-seq-1" 27
-const "k-arrow-seq-2" 91
-const "k-arrow-up" 65
-const "k-arrow-down" 66
-const "k-arrow-right" 67
-const "k-arrow-left" 68
+K-ARROW-SEQ-1 := 27
+K-ARROW-SEQ-2 := 91
+K-ARROW-UP := 65
+K-ARROW-DOWN := 66
+K-ARROW-RIGHT := 67
+K-ARROW-LEFT := 68

@@ -1,0 +1,7 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+SCENE-EXIT-ID :=! expand-macro "auto-increment-next-value"
+SCENE-INTRO-ID :=! expand-macro "auto-increment-next-value"
+SCENE-PLAY-ID :=! expand-macro "auto-increment-next-value"
