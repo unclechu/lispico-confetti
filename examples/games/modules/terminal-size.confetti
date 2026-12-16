@@ -4,8 +4,12 @@ instruction "include-once"
 
 include "const.confetti"
 
-arr-new "terminal-size" u32 2
+arr-new "terminal-size" { descend u32; 2 }
 tty-size "terminal-size"
 freeze "terminal-size"
 
 const "terminal-matrix-size" { terminal-size[0] * terminal-size[1] }
+
+# Zero-indexed positions
+const "terminal-last-col" { terminal-size[0] - 1 }
+const "terminal-last-row" { terminal-size[1] - 1 }

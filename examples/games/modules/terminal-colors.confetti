@@ -40,7 +40,7 @@ macro "tc-print-color" args buf buf-index color do {
   opening-sequence @= "\\x1B["
   str-set buf buf-index { descend opening-sequence }
   buf-index += descend { str-size opening-sequence }
-  buf-index = { print-num-to-buffer buf buf-index color }
+  expand-macro "print-num-to-buffer" buf buf-index color
   str-set buf buf-index { descend { str-char "m" } }
   buf-index += 1
 }
@@ -113,9 +113,8 @@ fn "tc-print-colorized" immutable-args buf buf-index is-auto-reset packed-colors
       buf-index += 1
     }
 
-    buf-index = {
-      print-num-to-buffer buf buf-index tc-print-colorized-unpack-buf[i]
-    }
+    local "number" tc-print-colorized-unpack-buf[i]
+    expand-macro "print-num-to-buffer" buf buf-index number
   }
 
   str-set buf buf-index { descend { str-char "m" } }

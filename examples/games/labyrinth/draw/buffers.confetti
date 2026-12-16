@@ -1,15 +1,5 @@
 # License SPDX: MIT
 
-# Text buffers.
-# Storing numeric values to support UTF-8 glyphs that won’t fit an str char.
-arr-new "draw-buffer-last" u32 terminal-matrix-size
-arr-new "draw-buffer" u32 terminal-matrix-size
-
-# Terminal colors buffers (encoding up to 4 8-bit colors in a single u32).
-# See `colors-encoding.confetti`.
-arr-new "draw-tc-buffer-last" u32 terminal-matrix-size
-arr-new "draw-tc-buffer" u32 terminal-matrix-size
-
 # Each number is up to 3 digits.
 # Note that when you store coloring as single u32
 # you can only fit 4 (8-bit) colors maximum in a single u32 value.
@@ -26,7 +16,7 @@ DRAW-MAX-CELL-BYTES :=! {
     # ANSI SGR sequence: 18 bytes
     + {
       3 # Escape sequence + `[` + `m`
-      U32-ENCODED-COLORS-MAX-NUMBERS-AMOUNT * 3 # Number up to 3 digits
+      U32-ENCODED-COLORS-MAX-NUMBERS-AMOUNT * 3 # 1 number is up to 3 digits
       U32-ENCODED-COLORS-MAX-NUMBERS-AMOUNT - 1 # Separators (`;`) between numbers
     }
   }

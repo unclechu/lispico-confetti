@@ -50,11 +50,22 @@ const "scene-intro-logo-pos-y-last" {
   id { scene-intro-logo-pos-y + descend SCENE-INTRO-LOGO-H } - 1
 }
 
+macro "normal-color" var-args {
+  args @= seq {}
+  i @= 0
+  macro-repeat argc seq {
+    args @= seq { expand args; macro-get-arg i }
+    i @+=! 1
+  }
+  expand-macro "draw" buf-idx TC-BG-BLACK TC-FG-BLUE {
+    macro-splice { expr-flatten-seq args }
+  }
+}
+
 fn "scene-intro" do {
   local "row" 0
   local "col" 0
 
-  local "buf-ref" { var-ref "draw-stdout-buffer" }
   local "buf-idx" 0
 
   # For a slice to render.
@@ -62,63 +73,42 @@ fn "scene-intro" do {
   # preceding slice as already handled.
   local "from-idx" buf-idx
 
-  local "space" { immutable-ref " " }
-  local "space-char" { str-char space }
-
-  local "last-col" { terminal-size[0] - 1 }
-  local "last-row" { terminal-size[1] - 1 }
-
-  # Immutable reference to a string to render.
-  # It should appear on the screen as a single char
-  # but can have multiple bytes to represent some unicode glyphs.
-  local "text" space
-  local "text-ref" { var-ref "text" }
-
   # Iterate over rows
   repeat terminal-size[1] do {
     col = 0
 
-    expand-macro "tty-move-cursor" buf-ref buf-idx 0 row
+    expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx 0 row
 
     # Iterate over row columns
     repeat terminal-size[0] do {
       # Drawing a frame
-      if row == 0 do {
+      if row == 0 {
 
-        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
-        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
-
-        if col == 0 {
-          override text-ref { expand TG-DBOX-TOP-LEFT }
-        } else if col == last-col {
-          override text-ref { expand TG-DBOX-TOP-RIGHT }
-        } else {
-          override text-ref { expand TG-DBOX-HORIZONTAL }
+        if col == 0 do {
+          expand-macro "normal-color" TG-DBOX-TOP-LEFT
+        } else if col == terminal-last-col do {
+          expand-macro "normal-color" TG-DBOX-TOP-RIGHT
+        } else do {
+          expand-macro "normal-color" TG-DBOX-HORIZONTAL
         }
 
       # Drawing a frame
-      } else if row == last-row do {
+      } else if row == terminal-last-row {
 
-        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
-        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
-
-        if col == 0 {
-          override text-ref { expand TG-DBOX-BOTTOM-LEFT }
-        } else if col == last-col {
-          override text-ref { expand TG-DBOX-BOTTOM-RIGHT }
-        } else {
-          override text-ref { expand TG-DBOX-HORIZONTAL }
+        if col == 0 do {
+          expand-macro "normal-color" TG-DBOX-BOTTOM-LEFT
+        } else if col == terminal-last-col do {
+          expand-macro "normal-color" TG-DBOX-BOTTOM-RIGHT
+        } else do {
+          expand-macro "normal-color" TG-DBOX-HORIZONTAL
         }
 
       # All rows in between first and last one
       } else {
 
-        if { id { col == 0 } || { col == last-col } } do {
+        if { id { col == 0 } || { col == terminal-last-col } } do {
 
-          override text-ref { expand TG-DBOX-VERTICAL }
-
-          expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
-          expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
+          expand-macro "normal-color" TG-DBOX-VERTICAL
 
         } else if {
           id { row >= scene-intro-logo-pos-y }
@@ -137,43 +127,31 @@ fn "scene-intro" do {
             $logo-line[] { col - scene-intro-logo-pos-x }
           }
 
-          if logo-char == space-char do {
+          # Render space character as normal
+          if { logo-char == descend { str-char " " } } do {
 
-            override text-ref space
-
-            expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
-            expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
+            expand-macro "normal-color" { descend { str-char " " } }
 
           } else do {
 
-            override text-ref { expand TG-MEDIUM-SHADE }
-
-            local "color" {
+            local "random-color" {
               tc-all-non-default-fg[] do {
                 expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
               }
             }
-            expand-macro "tc-print-color" buf-ref buf-idx color
 
-            expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-WHITE }
+            expand-macro "draw" buf-idx TC-BG-WHITE TG-MEDIUM-SHADE {
+              runtime-color random-color
+            }
 
           }
 
         } else do {
 
-          override text-ref space
-
-          expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
-          expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
+          expand-macro "normal-color" { descend { str-char " " } }
 
         }
       }
-
-      # Print char
-      str-set buf-ref buf-idx text
-      buf-idx += str-size text
-
-      expand-macro "tc-print-color-reset" buf-ref buf-idx
 
       col += 1
     }
@@ -185,9 +163,6 @@ fn "scene-intro" do {
 
     row += 1
   }
-
-  # Reset color at the end.
-  expand-macro "tc-print-color-reset" buf-ref buf-idx
 
   # Print what is not rendered yet (if nothing then entire screen at once).
   print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
@@ -201,15 +176,8 @@ fn "scene-intro-update" do {
   local "row" 0
   local "col" 0
 
-  local "buf-ref" { var-ref "draw-stdout-buffer" }
   local "buf-idx" 0
   local "from-idx" buf-idx
-
-  local "space" { immutable-ref " " }
-  local "space-char" { str-char space }
-
-  local "text" space
-  local "text-ref" { var-ref "text" }
 
   row = scene-intro-logo-pos-y
   if row == 0 { row = { row + 1 } }
@@ -220,7 +188,7 @@ fn "scene-intro-update" do {
     col = scene-intro-logo-pos-x
     if col == 0 { col = { col + 1 } }
 
-    expand-macro "tty-move-cursor" buf-ref buf-idx col row
+    expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx col row
 
     repeat { descend SCENE-INTRO-LOGO-W } do {
       if { col > { terminal-size[0] - 2 } } then { break }
@@ -233,29 +201,21 @@ fn "scene-intro-update" do {
         $logo-line[] { col - scene-intro-logo-pos-x }
       }
 
-      if logo-char == space-char do {
+      if { logo-char == descend { str-char " " } } do {
 
-        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-BLACK }
-        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-FG-BLUE }
-
-        str-set buf-ref buf-idx space-char
-        buf-idx += 1
+        expand-macro "normal-color" { descend { str-char " " } }
 
       } else do {
 
-        override text-ref { expand TG-MEDIUM-SHADE }
-
-        local "color" {
+        local "random-color" {
           tc-all-non-default-fg[] do {
             expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
           }
         }
-        expand-macro "tc-print-color" buf-ref buf-idx color
 
-        expand-macro "tc-print-color" buf-ref buf-idx { descend TC-BG-WHITE }
-
-        str-set buf-ref buf-idx { expand TG-MEDIUM-SHADE }
-        buf-idx += str-size { expand TG-MEDIUM-SHADE }
+        expand-macro "draw" buf-idx TC-BG-WHITE TG-MEDIUM-SHADE {
+          runtime-color random-color
+        }
 
       }
 
@@ -265,10 +225,7 @@ fn "scene-intro-update" do {
     row += 1
   }
 
-  # Reset color at the end.
-  expand-macro "tc-print-color-reset" buf-ref buf-idx
-
-  # Print what is not rendered yet (if nothing then entire screen at once).
+  # Print the colors update at once.
   print { str-slice draw-stdout-buffer from-idx { buf-idx - from-idx } }
   from-idx = buf-idx
   flush-stdout

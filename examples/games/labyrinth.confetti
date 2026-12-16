@@ -13,7 +13,6 @@ include "modules/terminal-colors.confetti"
 include "modules/prng.confetti"
 include "modules/text-graphics.confetti"
 include "modules/tty-cursor-control.confetti"
-include "modules/print-num-to-buffer.confetti"
 
 include "labyrinth/actions.confetti"
 include "labyrinth/draw.confetti"

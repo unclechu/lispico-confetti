@@ -26,6 +26,7 @@ macro "tty-move-cursor" args buf buf-index x y {
     "Arguments must be reduced"
   }
 
+  macro-assert { id { type-of buf == name } || { type-of buf == s } }
   macro-assert { type-of buf-index == name }
 
   when-defined "ENABLE-ASSERTS" {
@@ -52,14 +53,16 @@ macro "tty-move-cursor" args buf buf-index x y {
   buf-index += descend { str-size opening-sequence }
 
   # Row (y + 1), 1-indexed.
-  buf-index = print-num-to-buffer buf buf-index { y + 1 }
+  local "number" { y + 1 }
+  expand-macro "print-num-to-buffer" buf buf-index number
 
   # Separator.
   str-set buf buf-index { descend { str-char ";" } }
   buf-index += 1
 
   # Column (x + 1), 1-indexed.
-  buf-index = print-num-to-buffer buf buf-index { x + 1 }
+  local "number" { x + 1 }
+  expand-macro "print-num-to-buffer" buf buf-index number
 
   # Final cursor-position command.
   str-set buf buf-index { descend { str-char "H" } }
