@@ -149,6 +149,3 @@ macro "draw" var-args buf-idx {
     i @+=! 1
   }
 }
-
-# Scenes
-include "draw/scenes/intro.confetti"

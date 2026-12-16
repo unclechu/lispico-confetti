@@ -1,7 +1,7 @@
 # License SPDX: MIT
 
-include "../../../modules/const.confetti"
-include "../../../modules/mk-const-arr.confetti"
+include "../../modules/const.confetti"
+include "../../modules/mk-const-arr.confetti"
 
 SCENE-INTRO-LOGO := seq {
   "X      XXX  XXXX  X   X XXXX  XXXXX X   X XXXXX X   X"

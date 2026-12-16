@@ -17,6 +17,9 @@ include "modules/tty-cursor-control.confetti"
 include "labyrinth/actions.confetti"
 include "labyrinth/draw.confetti"
 
+# Scenes
+include "labyrinth/scenes/intro.confetti"
+
 prng-urandom-seed
 
 # Wait for these amount of milliseconds for the byte reading.
