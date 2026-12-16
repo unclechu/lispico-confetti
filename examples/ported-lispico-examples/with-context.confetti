@@ -1,4 +1,13 @@
-# A context is one expression, not a new `(do)` scope.
+# Each step updates `last-val` while the context and scope stay the same.
+var "level" { depth }
+with-context 123 {
+  id { last-val } + 10
+  id { last-val } * 2
+  assert { id { last-val } == { id { 123 + 10 } * 2 } }
+  assert { id { depth } == level }
+  assert { id { get-context } == 123 }
+}
+
 assert {
   with-context 123 {
     id { get-context }

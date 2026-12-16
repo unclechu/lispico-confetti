@@ -2958,6 +2958,26 @@ Normal function-call argument blocks remain unaffected; this only applies
 when an explicit control separator is present. `with-context` still evaluates
 its value once and supports nested shadowing through `(get-context)`.
 
+A plain argument block after `with-context VALUE` accepts one or more
+expressions. They run from left to right at the surrounding depth, and the
+last expression supplies the result. The first `last-val` reads the initial
+value. Each subsequent expression can read the preceding result, while
+`get-context` keeps returning the original value.
+
+```confetti
+var "level" {depth}
+with-context 123 {
+  id {last-val} + 10
+  id {last-val} * 2
+  assert {id {last-val} == {id {123 + 10} * 2}}
+  assert {id {depth} == level}
+  assert {id {get-context} == 123}
+}
+```
+
+Use `with-context VALUE do { … }` when the body needs its own local scope
+and deferred cleanup.
+
 ### While loops
 
 `while` is a Lispico evaluator special form. Confetti accepts the same
