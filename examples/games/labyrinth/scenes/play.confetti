@@ -1,7 +1,11 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
 include "../../modules/key-codes.confetti"
 include "../../modules/auto-increment.confetti"
+include "../../modules/text-graphics.confetti"
+include "../../modules/terminal-size.confetti"
 
 include "../actions.confetti"
 include "../scene-ids.confetti"
@@ -18,66 +22,97 @@ macro "normal-color" var-args {
   }
 }
 
-fn "scene-play" do {
-  local "row" 0
-  local "col" 0
-
-  local "buf-idx" 0
-  local "from-idx" buf-idx
-
-  # Iterate over rows
-  repeat terminal-size[1] do {
-    col = 0
-    expand-macro "put-cursor" buf-idx 0 row
-
-    # Iterate over row columns
-    repeat terminal-size[0] do {
-      # Drawing a frame
-      if row == 0 {
-
-        if col == 0 do {
-          expand-macro "normal-color" TG-DBOX-TOP-LEFT
-        } else if col == terminal-last-col do {
-          expand-macro "normal-color" TG-DBOX-TOP-RIGHT
-        } else do {
-          expand-macro "normal-color" TG-DBOX-HORIZONTAL
-        }
-
-      # Drawing a frame
-      } else if row == terminal-last-row {
-
-        if col == 0 do {
-          expand-macro "normal-color" TG-DBOX-BOTTOM-LEFT
-        } else if col == terminal-last-col do {
-          expand-macro "normal-color" TG-DBOX-BOTTOM-RIGHT
-        } else do {
-          expand-macro "normal-color" TG-DBOX-HORIZONTAL
-        }
-
-      # All rows in between first and last one
-      } else {
-
-        if { id { col == 0 } || { col == terminal-last-col } } do {
-          expand-macro "normal-color" TG-DBOX-VERTICAL
-        } else do {
-          expand-macro "normal-color" { descend { str-char " " } }
-        }
-      }
-
-      col += 1
-    }
-
-    # Per-row printing
-    expand-macro "draw-flush-slice" from-idx buf-idx
-
-    row += 1
+macro "normal-color-inv" var-args {
+  args @= seq {}
+  i @= 0
+  macro-repeat argc seq {
+    args @= seq { expand args; macro-get-arg i }
+    i @+=! 1
   }
-
-  # Print what is not rendered yet (if nothing then entire screen at once).
-  expand-macro "draw-flush-slice" from-idx buf-idx
+  expand-macro "draw" buf-idx TC-FG-BLACK TC-BG-BLUE {
+    macro-splice { expr-flatten-seq args }
+  }
 }
 
+var "scene-play-is-confirming-exit" 0
+var "scene-play-exit-confirmation-modal-drawn" 0
+
+fn "scene-play" do {
+  scene-play-is-confirming-exit = descend false
+  scene-play-exit-confirmation-modal-drawn = descend false
+
+  scene-play-draw 0 0 { terminal-size[0]; terminal-size[1] }
+}
 freeze "scene-play"
+
+fn "scene-play-draw" {
+  args {
+    "draw-x"
+    "draw-y"
+    "draw-w"
+    "draw-h"
+  }
+
+  do {
+    local "row" draw-y
+    local "col" 0
+
+    local "buf-idx" 0
+    local "from-idx" buf-idx
+
+    # Iterate over rows
+    repeat draw-h do {
+      col = draw-x
+      expand-macro "put-cursor" buf-idx col row
+
+      # Iterate over row columns
+      repeat draw-w do {
+        # Drawing a frame
+        if row == 0 {
+
+          if col == 0 do {
+            expand-macro "normal-color" TG-DBOX-TOP-LEFT
+          } else if col == terminal-last-col do {
+            expand-macro "normal-color" TG-DBOX-TOP-RIGHT
+          } else do {
+            expand-macro "normal-color" TG-DBOX-HORIZONTAL
+          }
+
+        # Drawing a frame
+        } else if row == terminal-last-row {
+
+          if col == 0 do {
+            expand-macro "normal-color" TG-DBOX-BOTTOM-LEFT
+          } else if col == terminal-last-col do {
+            expand-macro "normal-color" TG-DBOX-BOTTOM-RIGHT
+          } else do {
+            expand-macro "normal-color" TG-DBOX-HORIZONTAL
+          }
+
+        # All rows in between first and last one
+        } else {
+
+          if { id { col == 0 } || { col == terminal-last-col } } do {
+            expand-macro "normal-color" TG-DBOX-VERTICAL
+          } else do {
+            expand-macro "normal-color" { descend { str-char " " } }
+          }
+        }
+
+        col += 1
+      }
+
+      # Per-row printing
+      expand-macro "draw-flush-slice" from-idx buf-idx
+
+      row += 1
+    }
+
+    # Print what is not rendered yet (if nothing then entire screen at once).
+    expand-macro "draw-flush-slice" from-idx buf-idx
+  }
+}
+freeze "scene-play-draw"
 
 fn "scene-play-update" {
   args {
@@ -91,7 +126,16 @@ fn "scene-play-update" {
       assert { type-of key == u32 }
     }
 
-    SCENE-INTRO-ACTIONS := expand-macro "mk-actions" {
+    ARGS-TO-FORWARD := seq {
+      id is-key-pressed
+      id key
+    }
+
+    if scene-play-is-confirming-exit do {
+      return { scene-play-exit-confirmation-modal { expand ARGS-TO-FORWARD } }
+    }
+
+    ACTIONS := expand-macro "mk-actions" {
       id REQUEST-EXIT
       id MOVE-LEFT
       id MOVE-DOWN
@@ -99,7 +143,7 @@ fn "scene-play-update" {
       id MOVE-RIGHT
     }
     macro "action" args action {
-      expand-macro "get-action-num" { expand SCENE-INTRO-ACTIONS; id action }
+      expand-macro "get-action-num" { expand ACTIONS; id action }
     }
 
     local "action" { expand-macro "action" NOP }
@@ -137,30 +181,287 @@ fn "scene-play-update" {
       else if { key == descend K-D } then { action = expand-macro "action" MOVE-RIGHT }
     }
 
-    local "msg" "          "
+    if { kind-of "scene-play-msg-buf" == empty-kind } then {
+      var "scene-play-msg-buf" "          "
+    } else {
+      str-set "scene-play-msg-buf" 0 "          "
+    }
+
+    # Action handling
+    if { action == expand-macro "action" REQUEST-EXIT } do {
+      scene-play-is-confirming-exit = true
+      return { descend SCENE-PLAY-ID }
+    } else if { action == expand-macro "action" MOVE-LEFT } do {
+      str-set "scene-play-msg-buf" 0 "LEFT"
+    } else if { action == expand-macro "action" MOVE-RIGHT } do {
+      str-set "scene-play-msg-buf" 0 "RIGHT"
+    } else if { action == expand-macro "action" MOVE-DOWN } do {
+      str-set "scene-play-msg-buf" 0 "DOWN"
+    } else if { action == expand-macro "action" MOVE-UP } do {
+      str-set "scene-play-msg-buf" 0 "UP"
+    }
+
     local "buf-idx" 0
     local "from-idx" buf-idx
 
-    # Action handling
-    if { action == expand-macro "action" REQUEST-EXIT } then {
-      # TODO prompt
-      return { descend SCENE-EXIT-ID }
-    } else if { action == expand-macro "action" MOVE-LEFT } do {
-      str-set "msg" 0 "LEFT"
-    } else if { action == expand-macro "action" MOVE-RIGHT } do {
-      str-set "msg" 0 "RIGHT"
-    } else if { action == expand-macro "action" MOVE-DOWN } do {
-      str-set "msg" 0 "DOWN"
-    } else if { action == expand-macro "action" MOVE-UP } do {
-      str-set "msg" 0 "UP"
-    }
-
     expand-macro "put-cursor" buf-idx 2 1
-    expand-macro "normal-color" msg
+    expand-macro "normal-color" scene-play-msg-buf
     expand-macro "draw-flush-slice" from-idx buf-idx
 
-    return { descend SCENE-PLAY-ID } # Staying on this scene
+    return { descend SCENE-PLAY-ID }
   }
 }
-
 freeze "scene-play-update"
+
+SELECTED-OPTION-VAR := scene-play-exit-confirmation-modal-selected-option
+SELECTED-OPTION-DEFAULT := 1
+var { descend { stringify SELECTED-OPTION-VAR }; descend SELECTED-OPTION-DEFAULT }
+OPTION-YES := 0
+OPTION-NO := 1
+
+WIDTH := 40
+HEIGHT := 7
+
+X-VAR := scene-play-render-exit-confirmation-modal-frame-x
+Y-VAR := scene-play-render-exit-confirmation-modal-frame-y
+
+const { descend { stringify X-VAR }; id { terminal-size[0] - descend WIDTH } / 2 }
+const { descend { stringify Y-VAR }; id { terminal-size[1] - descend HEIGHT } / 2 }
+
+fn "scene-play-exit-confirmation-modal" {
+  args {
+    "is-key-pressed"
+    "key"
+  }
+
+  do {
+    ACTIONS := expand-macro "mk-actions" {
+      id CANCEL
+      id CONFIRM-OPTION
+      id FOCUS-NEXT-OPTION
+    }
+    macro "action" args action {
+      expand-macro "get-action-num" { expand ACTIONS; id action }
+    }
+
+    local "action" { expand-macro "action" NOP }
+
+    if is-key-pressed {
+      if { key == descend K-ESCAPE } then {
+        action = expand-macro "action" CANCEL
+      } else if {
+        id { key == descend K-SPACE }
+        || { key == descend K-ENTER }
+      } then {
+        action = expand-macro "action" CONFIRM-OPTION
+      } else {
+        action = expand-macro "action" FOCUS-NEXT-OPTION
+      }
+    }
+
+    local "buf-idx" 0
+    local "from-idx" buf-idx
+
+    macro "reset" args {
+      scene-play-is-confirming-exit = false
+      scene-play-exit-confirmation-modal-drawn = false
+      set { descend { stringify SELECTED-OPTION-VAR }; descend SELECTED-OPTION-DEFAULT }
+    }
+
+    local-label "again"
+    if { action == expand-macro "action" CANCEL } do {
+      expand-macro "reset"
+      scene-play-draw { expand X-VAR; expand Y-VAR; descend WIDTH; descend HEIGHT }
+      return { descend SCENE-PLAY-ID }
+    } else if { id scene-play-exit-confirmation-modal-drawn } then {
+      if { action == expand-macro "action" FOCUS-NEXT-OPTION } do {
+        set {
+          descend { stringify SELECTED-OPTION-VAR }
+          id { expand SELECTED-OPTION-VAR + 1 } % 2
+        }
+        scene-play-render-exit-confirmation-modal-buttons {
+          var-ref "from-idx"
+          var-ref "buf-idx"
+        }
+        expand-macro "draw-flush-slice" from-idx buf-idx
+        return { descend SCENE-PLAY-ID }
+      } else if { action == expand-macro "action" CONFIRM-OPTION } then {
+        if { expand SELECTED-OPTION-VAR == descend OPTION-YES } do {
+          expand-macro "reset"
+          return { descend SCENE-EXIT-ID }
+        } else if { expand SELECTED-OPTION-VAR == descend OPTION-NO } do {
+          action = expand-macro "action" CANCEL
+          goto again
+        }
+      }
+    }
+
+    if { not scene-play-exit-confirmation-modal-drawn } do {
+      defer { scene-play-exit-confirmation-modal-drawn = true }
+      scene-play-render-exit-confirmation-modal-frame {
+        var-ref "from-idx"
+        var-ref "buf-idx"
+      }
+    }
+
+    return { descend SCENE-PLAY-ID }
+  }
+}
+freeze "scene-play-exit-confirmation-modal"
+
+fn "scene-play-render-exit-confirmation-modal-frame" {
+  immutable-args {
+    "from-idx-ref"
+    "buf-idx-ref"
+  }
+  do {
+    when-defined "ENABLE-ASSERTS" {
+      assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
+      assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
+    }
+
+    local "row" { expand Y-VAR }
+    local "col" 0
+
+    local "from-idx" { get from-idx-ref }
+    local "buf-idx" { get buf-idx-ref }
+    defer do {
+      set from-idx-ref from-idx
+      set buf-idx-ref buf-idx
+    }
+
+    repeat { descend HEIGHT } do {
+      col = expand X-VAR
+      expand-macro "put-cursor" buf-idx col row
+      repeat { descend WIDTH } do {
+
+        if {
+          id { row == expand Y-VAR }
+          || { row == { expand Y-VAR + { descend { HEIGHT - 1 } } } }
+          || { col == expand X-VAR }
+          || { col == { expand X-VAR + { descend { WIDTH - 1 } } } }
+        } do {
+          expand-macro "normal-color" TG-FULL-BLOCK
+        } else do {
+          expand-macro "draw" buf-idx TC-FG-CYAN {
+            descend { str-char " " }
+          }
+        }
+
+        col += 1
+      }
+      row += 1
+    }
+
+    MSG := "Would you like to exit?"
+    local "msg-x" {
+      expand X-VAR + descend {
+        2 + { id { WIDTH - 4 - str-size MSG } / 2 }
+      }
+    }
+    local "msg-y" { expand Y-VAR + 2 }
+    expand-macro "put-cursor" buf-idx msg-x msg-y
+    expand-macro "draw" buf-idx TC-FG-CYAN TC-FG-BLUE {
+      descend MSG
+    }
+
+    scene-play-render-exit-confirmation-modal-buttons {
+      var-ref "from-idx"
+      var-ref "buf-idx"
+    }
+
+    expand-macro "draw-flush-slice" from-idx buf-idx
+  }
+}
+freeze "scene-play-render-exit-confirmation-modal-frame"
+
+fn "scene-play-render-exit-confirmation-modal-buttons" {
+  immutable-args {
+    "from-idx-ref"
+    "buf-idx-ref"
+  }
+  do {
+    when-defined "ENABLE-ASSERTS" {
+      assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
+      assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
+    }
+
+    BTN-YES := "EXIT"
+    BTN-NO := "NO"
+    BTN-WIDTH := 10
+
+    local "from-idx" { get from-idx-ref }
+    local "buf-idx" { get buf-idx-ref }
+    defer do {
+      set from-idx-ref from-idx
+      set buf-idx-ref buf-idx
+    }
+
+    macro "pad-btn-text" args is-selected btn-text {
+      macro-assert { type-of is-selected == u32 }
+      macro-assert { type-of btn-text == s }
+      btn-len @=! str-size btn-text
+      macro-assert { btn-len <= { BTN-WIDTH - 2 } }
+      pad-total @=! { BTN-WIDTH - 2 - btn-len }
+      lp @=! { pad-total / 2 }
+      rp @=! { pad-total - lp }
+      acc @=! " "
+      macro-repeat lp seq { acc @=! str acc " " }
+      macro-if is-selected {
+        acc @=! {
+          str acc {
+            "\\x1B["; stringify TC-UNDERLINE; "m"
+            id btn-text
+            "\\x1B["; stringify TC-NO-UNDERLINE; "m"
+          }
+        }
+      } else {
+        acc @=! str acc btn-text
+      }
+      macro-repeat rp seq { acc @=! str acc " " }
+      acc @=! str acc " "
+      descend acc
+    }
+
+    local "btns-y" { expand Y-VAR + 4 }
+
+    SPACE-BETWEEN :=! { id { id { WIDTH - 2 } - { BTN-WIDTH * 2 } } / 3 }
+
+    local "yes-btn-x" {
+      expand X-VAR + descend { 1 + SPACE-BETWEEN }
+    }
+
+    local "no-btn-x" {
+      expand X-VAR + descend { 1 + { SPACE-BETWEEN * 2 } + BTN-WIDTH }
+    }
+
+    macro "draw-btn" args is-selected btn-text {
+      macro-assert { type-of is-selected == u32 }
+      macro-assert { type-of btn-text == s }
+      macro-if is-selected seq {
+        expand-macro "normal-color-inv" TC-BOLD {
+          expand-macro "pad-btn-text" { descend true; id btn-text }
+        }
+      } else {
+        expand-macro "normal-color" {
+          expand-macro "pad-btn-text" { descend false; id btn-text }
+        }
+      }
+    }
+
+    expand-macro "put-cursor" buf-idx yes-btn-x btns-y
+    if { expand SELECTED-OPTION-VAR == descend OPTION-YES } do {
+      expand-macro "draw-btn" { descend true; descend BTN-YES }
+    } else do {
+      expand-macro "draw-btn" { descend false; descend BTN-YES }
+    }
+
+    expand-macro "put-cursor" buf-idx no-btn-x btns-y
+    if { expand SELECTED-OPTION-VAR == descend OPTION-NO } do {
+      expand-macro "draw-btn" { descend true; descend BTN-NO }
+    } else do {
+      expand-macro "draw-btn" { descend false; descend BTN-NO }
+    }
+  }
+}
+freeze "scene-play-render-exit-confirmation-modal-buttons"

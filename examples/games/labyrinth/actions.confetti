@@ -14,10 +14,7 @@ macro "mk-actions" var-args {
 }
 
 macro "get-action-num" args actions action-name {
-  macro-assert { id { type-of actions == name } || { type-of actions == expr } }
-  macro-if { type-of actions == name } seq {
-    actions @= expand-from { stringify actions }
-  }
+  macro-assert { id { type-of actions == expr } && { expr-is-seq actions } }
   macro-assert { type-of actions == expr }
   macro-assert { type-of action-name == name }
 

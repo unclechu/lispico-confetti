@@ -1,5 +1,7 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
 # Each number is up to 3 digits.
 # Note that when you store coloring as single u32
 # you can only fit 4 (8-bit) colors maximum in a single u32 value.

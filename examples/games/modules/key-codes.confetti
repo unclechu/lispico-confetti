@@ -4,6 +4,8 @@ instruction "include-once"
 
 K-ESCAPE := 27
 K-ENTER := 10
+K-SPACE := 32
+K-TAB := 9
 
 K-Q := 113
 

@@ -1,7 +1,12 @@
 # License SPDX: MIT
 
+instruction "include-once"
+
 include "../../modules/const.confetti"
 include "../../modules/mk-const-arr.confetti"
+include "../../modules/prng.confetti"
+include "../../modules/text-graphics.confetti"
+include "../../modules/terminal-size.confetti"
 
 include "../../modules/key-codes.confetti"
 include "../../modules/auto-increment.confetti"
@@ -185,9 +190,9 @@ fn "scene-intro-update" {
       assert { type-of key == u32 }
     }
 
-    SCENE-INTRO-ACTIONS := expand-macro "mk-actions" QUIT START
+    ACTIONS := expand-macro "mk-actions" QUIT START
     macro "action" args action {
-      expand-macro "get-action-num" { expand SCENE-INTRO-ACTIONS; id action }
+      expand-macro "get-action-num" { expand ACTIONS; id action }
     }
 
     local "action" { expand-macro "action" NOP }

@@ -9,6 +9,9 @@ TC-RESET := 0
 TC-BOLD := 1
 TC-DIM := 2
 TC-NORMAL-INTENSITY := 22
+# Underline
+TC-UNDERLINE := 4
+TC-NO-UNDERLINE := 24
 
 # Default colors.
 TC-FG-DEFAULT := 39
