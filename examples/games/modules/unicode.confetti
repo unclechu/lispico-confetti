@@ -64,7 +64,7 @@ fn "get-unicode-glyph-str" immutable-args codepoint do {
 
 freeze "get-unicode-glyph-str"
 
-# Tests
+# Tests for `get-unicode-glyph-str`.
 when-defined "ENABLE-ASSERTS" {
   # ASCII and encoding length boundaries.
   assert { get-unicode-glyph-str 0x0000 == "\\x00" }

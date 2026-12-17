@@ -8,6 +8,9 @@ include "../../modules/prng.confetti"
 include "../../modules/text-graphics.confetti"
 include "../../modules/terminal-size.confetti"
 
+# define "UTF8-RUNTIME-WIDTH-FUNCTIONS" 1
+include "../../modules/unicode/column-width.confetti"
+
 include "../../modules/key-codes.confetti"
 include "../../modules/auto-increment.confetti"
 
@@ -42,9 +45,19 @@ const "scene-intro-logo-pos-x" {
   }
 }
 
+MSG-LINE-1 := "Press Q to exit"
+MSG-LINE-1-LEN := str-size MSG-LINE-1
+MSG-LINE-2 := "Press ENTER to start playing"
+MSG-LINE-2-LEN := str-size MSG-LINE-2
+MSG-LINE-3 := "When playing press HJKL / WASD / ←↓↑→ to walk"
+MSG-LINE-3-LEN := expand-macro "utf8-string-width" MSG-LINE-3
+MSG-LINES-TOTAL := 3
+
 const "scene-intro-logo-pos-y" {
   with-context {
-    id { terminal-size[1] - descend SCENE-INTRO-LOGO-H } / 2
+    id {
+      id { id { terminal-size[1] - descend SCENE-INTRO-LOGO-H } / 2 }
+    }
     if { id { get-context } > terminal-size[1] } then {
       0
     } else {
@@ -59,6 +72,20 @@ const "scene-intro-logo-pos-x-last" {
 
 const "scene-intro-logo-pos-y-last" {
   id { scene-intro-logo-pos-y + descend SCENE-INTRO-LOGO-H } - 1
+}
+
+const "scene-intro-msg-lines-y" {
+  scene-intro-logo-pos-y-last + 2
+}
+
+const "scene-intro-msg-line-1-x" {
+  id { terminal-size[0] - descend MSG-LINE-1-LEN } / 2
+}
+const "scene-intro-msg-line-2-x" {
+  id { terminal-size[0] - descend MSG-LINE-2-LEN } / 2
+}
+const "scene-intro-msg-line-3-x" {
+  id { terminal-size[0] - descend MSG-LINE-3-LEN } / 2
 }
 
 macro "normal-color" var-args {
@@ -172,7 +199,24 @@ fn "scene-intro" do {
     row += 1
   }
 
-  # Print what is not rendered yet (if nothing then entire screen at once).
+  i := 1
+  macro-repeat MSG-LINES-TOTAL seq {
+    local "x" {
+      descend { type name { str "scene-intro-msg-line-" { stringify i; "-x" } } }
+    }
+
+    local "y" {
+      scene-intro-msg-lines-y + descend { i - 1 }
+    }
+
+    # Make sure it does not draw over the frame.
+    if { y < terminal-last-row } do {
+      expand-macro "put-cursor" buf-idx x y
+      expand-macro "normal-color" { expand-from { str "MSG-LINE-" { stringify i } } }
+    }
+    i :+=! 1
+  }
+
   expand-macro "draw-flush-slice" from-idx buf-idx
 }
 
