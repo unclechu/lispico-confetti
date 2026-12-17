@@ -6,6 +6,7 @@ include "../../modules/key-codes.confetti"
 include "../../modules/auto-increment.confetti"
 include "../../modules/text-graphics.confetti"
 include "../../modules/terminal-size.confetti"
+include "../../modules/mk-const-arr.confetti"
 
 include "play/dfs-labyrinth.confetti"
 include "../actions.confetti"
@@ -229,6 +230,23 @@ Y-VAR := scene-play-render-exit-confirmation-modal-frame-y
 const { descend { stringify X-VAR }; id { terminal-size[0] - descend WIDTH } / 2 }
 const { descend { stringify Y-VAR }; id { terminal-size[1] - descend HEIGHT } / 2 }
 
+BYE-MSG := seq {
+  "       XXX   X   X  XXXX       "
+  "       X  X   X X   X          "
+  "A B C  XXX     X    XXXX  C B A"
+  "       X  X    X    X          "
+  "       XXX     X    XXXX       "
+}
+
+expand-macro "mk-const-arr" "scene-play-bye-msg" s immutable-ref {
+  macro-splice BYE-MSG
+}
+
+BYE-MSG-W :=! str-size { expr-get BYE-MSG 0 }
+BYE-MSG-H :=! SCENE-PLAY-BYE-MSG-SIZE
+BYE-MSG-X :=! { id { WIDTH - BYE-MSG-W } / 2 }
+BYE-MSG-Y :=! { id { HEIGHT - BYE-MSG-H } / 2 }
+
 fn "scene-play-exit-confirmation-modal" {
   args {
     "is-key-pressed"
@@ -271,11 +289,15 @@ fn "scene-play-exit-confirmation-modal" {
 
     local-label "again"
     if { action == expand-macro "action" CANCEL } do {
+
       expand-macro "reset"
       scene-play-draw { expand X-VAR; expand Y-VAR; descend WIDTH; descend HEIGHT }
       return { descend SCENE-PLAY-ID }
+
     } else if { id scene-play-exit-confirmation-modal-drawn } then {
+
       if { action == expand-macro "action" FOCUS-NEXT-OPTION } do {
+
         set {
           descend { stringify SELECTED-OPTION-VAR }
           id { expand SELECTED-OPTION-VAR + 1 } % 2
@@ -286,20 +308,58 @@ fn "scene-play-exit-confirmation-modal" {
         }
         expand-macro "draw-flush-slice" from-idx buf-idx
         return { descend SCENE-PLAY-ID }
+
       } else if { action == expand-macro "action" CONFIRM-OPTION } then {
+
         if { expand SELECTED-OPTION-VAR == descend OPTION-YES } do {
+
+          scene-play-render-exit-confirmation-modal-frame {
+            var-ref "from-idx"
+            var-ref "buf-idx"
+          }
+
+          local "row" 0
+          local "col" 0
+          repeat { descend BYE-MSG-H } do {
+            defer { row += 1 }
+            col = 0
+
+            repeat { descend BYE-MSG-W } do {
+              defer { col += 1 }
+
+              local "line" scene-play-bye-msg[row]
+              local "char" $line[col]
+              if { char != descend { str-char " " } } do {
+                local "x" { col + expand X-VAR + descend BYE-MSG-X }
+                local "y" { row + expand Y-VAR + descend BYE-MSG-Y }
+                expand-macro "put-cursor" buf-idx x y
+                local "char-to-print" {
+                  if { char == descend { str-char "A" } } then { expand TG-MIDDLE-DOT }
+                  else if { char == descend { str-char "B" } } then { expand TG-SOLID-SMALL-SQUARE }
+                  else if { char == descend { str-char "C" } } then { expand TG-SOLID-DIAMOND }
+                  else { expand TG-DARK-SHADE }
+                }
+                expand-macro "draw" buf-idx TC-BG-BRIGHT-BLACK TC-FG-WHITE char-to-print
+              }
+            }
+          }
+
+          expand-macro "draw-flush-slice" from-idx buf-idx
+
           expand-macro "reset"
           return { descend SCENE-EXIT-ID }
+
         } else if { expand SELECTED-OPTION-VAR == descend OPTION-NO } do {
           action = expand-macro "action" CANCEL
           goto again
         }
+
       }
     }
 
     if { not scene-play-exit-confirmation-modal-drawn } do {
       defer { scene-play-exit-confirmation-modal-drawn = descend true }
-      scene-play-render-exit-confirmation-modal-frame {
+      scene-play-render-exit-confirmation-modal {
         var-ref "from-idx"
         var-ref "buf-idx"
       }
@@ -315,14 +375,12 @@ fn "scene-play-render-exit-confirmation-modal-frame" {
     "from-idx-ref"
     "buf-idx-ref"
   }
+
   do {
     when-defined "ENABLE-ASSERTS" {
       assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
       assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
     }
-
-    local "row" { expand Y-VAR }
-    local "col" 0
 
     local "from-idx" { get from-idx-ref }
     local "buf-idx" { get buf-idx-ref }
@@ -330,6 +388,9 @@ fn "scene-play-render-exit-confirmation-modal-frame" {
       set from-idx-ref from-idx
       set buf-idx-ref buf-idx
     }
+
+    local "row" { expand Y-VAR }
+    local "col" 0
 
     repeat { descend HEIGHT } do {
       col = expand X-VAR
@@ -344,7 +405,7 @@ fn "scene-play-render-exit-confirmation-modal-frame" {
         } do {
           expand-macro "normal-color" TG-FULL-BLOCK
         } else do {
-          expand-macro "draw" buf-idx TC-FG-CYAN {
+          expand-macro "draw" buf-idx TC-BG-BRIGHT-BLACK {
             descend { str-char " " }
           }
         }
@@ -352,6 +413,33 @@ fn "scene-play-render-exit-confirmation-modal-frame" {
         col += 1
       }
       row += 1
+    }
+  }
+}
+freeze "scene-play-render-exit-confirmation-modal-frame"
+
+fn "scene-play-render-exit-confirmation-modal" {
+  immutable-args {
+    "from-idx-ref"
+    "buf-idx-ref"
+  }
+
+  do {
+    when-defined "ENABLE-ASSERTS" {
+      assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
+      assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
+    }
+
+    local "from-idx" { get from-idx-ref }
+    local "buf-idx" { get buf-idx-ref }
+    defer do {
+      set from-idx-ref from-idx
+      set buf-idx-ref buf-idx
+    }
+
+    scene-play-render-exit-confirmation-modal-frame {
+      var-ref "from-idx"
+      var-ref "buf-idx"
     }
 
     MSG := "Would you like to exit?"
@@ -362,9 +450,7 @@ fn "scene-play-render-exit-confirmation-modal-frame" {
     }
     local "msg-y" { expand Y-VAR + 2 }
     expand-macro "put-cursor" buf-idx msg-x msg-y
-    expand-macro "draw" buf-idx TC-FG-CYAN TC-FG-BLUE {
-      descend MSG
-    }
+    expand-macro "draw" buf-idx TC-BG-BRIGHT-BLACK TC-FG-WHITE { descend MSG }
 
     scene-play-render-exit-confirmation-modal-buttons {
       var-ref "from-idx"
@@ -374,13 +460,14 @@ fn "scene-play-render-exit-confirmation-modal-frame" {
     expand-macro "draw-flush-slice" from-idx buf-idx
   }
 }
-freeze "scene-play-render-exit-confirmation-modal-frame"
+freeze "scene-play-render-exit-confirmation-modal"
 
 fn "scene-play-render-exit-confirmation-modal-buttons" {
   immutable-args {
     "from-idx-ref"
     "buf-idx-ref"
   }
+
   do {
     when-defined "ENABLE-ASSERTS" {
       assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
