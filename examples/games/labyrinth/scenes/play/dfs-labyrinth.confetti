@@ -1,0 +1,86 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "../../../modules/terminal-size.confetti"
+# include "../../../modules/prng.confetti"
+
+assert {
+  id {
+    id { terminal-size[0] >= 3 }
+    && { terminal-size[1] >= 3 }
+  }
+  "Minimum value for terminal X and Y is 3 "
+  "for mathematical minimum of 1x1 labyrinth grid"
+}
+
+# DFS (Depth First Search) labyrinth generation algorithm.
+#
+# This particular implementation requires both W and H to be odd numbers.
+const "dfs-labyrinth-grid-width" {
+  with-context {
+    terminal-size[0] - 2 # -2 to exclude the screen frame wall
+
+    if {
+      id { id { get-context } % 2 } == 0
+    } then {
+      id { get-context } - 1
+    } else {
+      get-context
+    }
+  }
+}
+const "dfs-labyrinth-grid-height" {
+  with-context {
+    terminal-size[1] - 2 # -2 to exclude the screen frame wall
+
+    if {
+      id { id { get-context } % 2 } == 0
+    } then {
+      id { get-context } - 1
+    } else {
+      get-context
+    }
+  }
+}
+const "dfs-labyrinth-grid-size" { dfs-labyrinth-grid-width * dfs-labyrinth-grid-height }
+
+# Maximum number of destination cells that DFS can visit.
+const "dfs-labyrinth-backtrace-size" {
+  id {
+    id { dfs-labyrinth-grid-width + 1 } / 2
+  } * {
+    id { dfs-labyrinth-grid-height + 1 } / 2
+  }
+}
+
+# 2-dimensional labyrinth grid.
+#
+# Coordinate point is indexed as: `(y * width) + x`.
+#
+# Considering 0 a wall cell (because array is initialized with zeroes;
+# and DFS starts “carving” with all cells being walls).
+# And 1 means a walkable passage.
+# Numbers above 1 can be used in the future for extra states, like destructible
+# walls, keys, and what not.
+# This is a one-dimensional array.
+arr-new "dfs-labyrinth-grid" u32 dfs-labyrinth-grid-size
+
+# Worst-case scenario sized backtrace stack.
+#
+# Contains coordinate pairs as consecutive array elements.
+# For a zero-based stack entry N:
+# - X is stored at index N * 2
+# - Y is stored at index N * 2 + 1
+# Where N is the coordinate of last move.
+#
+# The size is doubled to account for X and Y pair per record.
+arr-new "dfs-labyrinth-backtrace" u32 { dfs-labyrinth-backtrace-size * 2 }
+
+# Manhattan distance calculation.
+fn "manhattan-distance" args x1 y1 x2 y2 {
+  + {
+    max x1 x2 - min x1 x2
+    max y1 y2 - min y1 y2
+  }
+}

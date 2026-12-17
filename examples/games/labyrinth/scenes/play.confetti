@@ -7,6 +7,7 @@ include "../../modules/auto-increment.confetti"
 include "../../modules/text-graphics.confetti"
 include "../../modules/terminal-size.confetti"
 
+include "play/dfs-labyrinth.confetti"
 include "../actions.confetti"
 include "../scene-ids.confetti"
 
@@ -189,7 +190,7 @@ fn "scene-play-update" {
 
     # Action handling
     if { action == expand-macro "action" REQUEST-EXIT } do {
-      scene-play-is-confirming-exit = true
+      scene-play-is-confirming-exit = descend true
       return { descend SCENE-PLAY-ID }
     } else if { action == expand-macro "action" MOVE-LEFT } do {
       str-set "scene-play-msg-buf" 0 "LEFT"
@@ -263,8 +264,8 @@ fn "scene-play-exit-confirmation-modal" {
     local "from-idx" buf-idx
 
     macro "reset" args {
-      scene-play-is-confirming-exit = false
-      scene-play-exit-confirmation-modal-drawn = false
+      scene-play-is-confirming-exit = descend false
+      scene-play-exit-confirmation-modal-drawn = descend false
       set { descend { stringify SELECTED-OPTION-VAR }; descend SELECTED-OPTION-DEFAULT }
     }
 
@@ -297,7 +298,7 @@ fn "scene-play-exit-confirmation-modal" {
     }
 
     if { not scene-play-exit-confirmation-modal-drawn } do {
-      defer { scene-play-exit-confirmation-modal-drawn = true }
+      defer { scene-play-exit-confirmation-modal-drawn = descend true }
       scene-play-render-exit-confirmation-modal-frame {
         var-ref "from-idx"
         var-ref "buf-idx"
