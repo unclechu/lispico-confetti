@@ -1,0 +1,30 @@
+# The first step reads the context value. Later steps read the previous
+# result, while `get-context` continues to read the original value.
+with-context 123 {
+  _ + 10
+  _ * 2
+  assert { _ == { id { 123 + 10 } * 2 } }
+  assert { id { get-context } == 123 }
+}
+
+# Pick the last eligible index to make the coordinate example deterministic.
+# A zero-based range of “count” items ends at “count” minus one.
+fn "last-index" immutable-args count { count - 1 }
+
+# The terminal has a border on both sides. Choose the largest odd column
+# strictly inside the right border. For a width of 41, that column is 39.
+var "terminal-size" { arr 41 21 }
+with-context 0 {
+  terminal-size[_]
+  _ - 1 # Last terminal coordinate.
+  _ / 2 # Number of eligible odd coordinates.
+  last-index _ # Pick the last zero-based index.
+  _ * 2 # Convert the index to an even coordinate.
+  _ + 1 # Move to the adjacent odd coordinate.
+}
+assert { _ == 39 }
+
+# A standalone placeholder reads the preceding result outside a context too.
+21
+_
+_ + _

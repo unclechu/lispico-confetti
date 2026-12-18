@@ -234,6 +234,50 @@ int main(void) {
     42
   );
 
+  // The context supplies the initial value. Each call then reads the
+  // preceding result, including when “_” is an ordinary function argument.
+  check_program(
+    &interpreter,
+    "fn \"double\" immutable-args n { n * 2 }\n"
+    "with-context 123 {\n"
+    "  _ + 10\n"
+    "  double _\n"
+    "  _\n"
+    "}\n",
+    (123 + 10) * 2
+  );
+
+  // A bracket index ends before the closing bracket. It must match the
+  // same placeholder as an argument whose text ends with a NUL byte.
+  check_program(
+    &interpreter,
+    "var \"items\" { arr 10 20 }\n"
+    "1\n"
+    "items[_]\n",
+    20
+  );
+
+  // Quoting preserves a literal underscore. Names containing underscores
+  // and the separators inside numeric literals also keep their meaning.
+  check_program(
+    &interpreter,
+    "var \"_n\" 1_000\n"
+    "var \"_\" 0\n"
+    "7\n"
+    "_ = _\n"
+    "assert { get \"_\" == 7 }\n"
+    "assert { str-size \"_\" == 1 }\n"
+    "id _n\n",
+    1000
+  );
+
+  // The placeholder is already a call and cannot take arguments itself.
+  check_invalid(
+    &interpreter,
+    "_ 1\n",
+    "Expected a function name"
+  );
+
   // A literal with additional arguments or a block cannot be called.
   check_invalid(
     &interpreter,

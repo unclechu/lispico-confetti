@@ -631,6 +631,49 @@ static bool translate_bare_atom(
   );
 }
 
+// A generated reader has no source token of its own. Point both the call
+// and its name at the shorthand so failures highlight the original input.
+static bool new_reader_call(
+  ConfettiTranslator *translator,
+  const char *function,
+  size_t byte_offset,
+  uint32_t *index
+) {
+  if (!new_translation_expression(translator, EXPR_LIST, byte_offset, index)) return false;
+
+  uint32_t name = EXPR_NONE;
+  if (!new_name(translator, function, byte_offset, &name)) return false;
+  translation_expressions(translator)[*index].first_child = name;
+  return true;
+}
+
+// Only a bare value can stand for `(last-val)`. Assignment and indexed
+// targets go through `translate_bare_atom` directly to preserve their names.
+static bool translate_bare_value(
+  ConfettiTranslator *translator,
+  const char *text,
+  size_t length,
+  size_t byte_offset,
+  const char *spelling,
+  size_t spelling_length,
+  uint32_t *index
+) {
+  // An index such as the “_” in “items[_]” ends at the closing bracket.
+  // Check its exact length because the slice need not be NUL-terminated.
+  if (length == 1 && text[0] == '_')
+    return new_reader_call(translator, "last-val", byte_offset, index);
+
+  return translate_bare_atom(
+    translator,
+    text,
+    length,
+    byte_offset,
+    spelling,
+    spelling_length,
+    index
+  );
+}
+
 // The square brackets and `$` are ordinary Confetti argument characters.
 // Recognize only a single, unquoted NAME[INDEX] or $NAME[INDEX] argument.
 // Empty [] means its index comes from an adjacent native Confetti block.
@@ -722,7 +765,7 @@ static bool translate_argument_impl(
     if (parse_indexed_argument(translator, argument, &indexed)) {
       return translate_indexed_operation(translator, &indexed, NULL, NULL, 0, index);
     } else {
-      return translate_bare_atom(
+      return translate_bare_value(
         translator,
         text,
         length,
@@ -1409,7 +1452,7 @@ static bool translate_index_value(
     return translate_single_block(translator, index_block, index);
   }
 
-  return translate_bare_atom(
+  return translate_bare_value(
     translator,
     target->index_text,
     target->index_length,
@@ -1418,20 +1461,6 @@ static bool translate_index_value(
     0,
     index
   );
-}
-
-// A reader for the index bound by the compound assignment’s (with-context).
-// This is an ordinary single expression; it does not introduce a sequence.
-static bool translate_context_index(
-  ConfettiTranslator *translator,
-  size_t byte_offset,
-  uint32_t *index
-) {
-  if (!new_translation_expression(translator, EXPR_LIST, byte_offset, index)) return false;
-  uint32_t name = EXPR_NONE;
-  if (!new_name(translator, "get-context", byte_offset, &name)) return false;
-  translation_expressions(translator)[*index].first_child = name;
-  return true;
 }
 
 // Translate indexed reads and writes. A compound write first binds its index
@@ -1515,7 +1544,9 @@ static bool translate_indexed_operation_impl(
   append_child(translator, *index, &previous, child);
 
   if (use_context) {
-    if (!translate_context_index(translator, target->index_byte_offset, &child)) return false;
+    // A compound assignment reads the index saved by its `(with-context)`.
+    if (!new_reader_call(translator, "get-context", target->index_byte_offset, &child))
+      return false;
   } else {
     if (!translate_index_value(translator, target, index_block, &child)) return false;
   }
@@ -3291,6 +3322,15 @@ static bool translate_directive(
     count >= 2 &&
     parse_time_assignment_operator(translator, conf_get_argument(directive, 1), &assignment)
   ) return translate_parse_time_assignment(translator, directive, &assignment, index);
+
+  // A standalone `_` is already a complete call. Sending it through the
+  // ordinary call builder would put `(last-val)` in function position.
+  // Leave longer directives to the infix and assignment rules below.
+  if (
+    count == 1 &&
+    !has_block &&
+    is_bare_argument(translator, first, "_")
+  ) return translate_argument(translator, first, index);
 
   // A single quoted string or numeric literal is already an expression.
   // Lispico only permits a name as the head of a call, so neither literal

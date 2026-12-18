@@ -101,6 +101,27 @@ int main(void) {
   clean_evaluation(&interpreter);
   clean_symbols(&interpreter);
 
+  // The right operand is the first read of `(last-val)`. Evaluating the
+  // left operand alone does not complete a sequence step. Both the reader
+  // and its call must point at the “_” in column five.
+  source = "1 + _\n";
+  assert(parse_confetti_source(&interpreter, source, strlen(source), &error));
+  uint32_t reader = find_name(&interpreter, "last-val");
+  assert(reader != EXPR_NONE);
+  check_location(&interpreter, reader, source, "_", 1, 5);
+
+  result = evaluate(&interpreter, NULL, NULL);
+  assert(result.kind == EVAL_FAIL);
+  assert(strstr(result.as.fail_msg, "(last-val) no previous value") != NULL);
+  uint32_t call = result.failure_expression_index;
+  assert(call < interpreter.expression_count);
+  assert(expressions[call].kind == EXPR_LIST);
+  assert(expressions[call].first_child == reader);
+  assert(expressions[reader].next == EXPR_NONE);
+  check_location(&interpreter, call, source, "_", 1, 5);
+  clean_evaluation(&interpreter);
+  clean_symbols(&interpreter);
+
   // Indexing syntax is lowered into an arr-get call. Its original index
   // token must retain a distinct location, not the array name’s location.
   source =

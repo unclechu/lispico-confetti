@@ -2098,6 +2098,38 @@ some-fn-call 123 {2 + 3; 5; "foo"; 6}
 The block supplies four distinct arguments, without introducing a `do` scope.
 See `examples/standalone-literals.confetti` for executable examples.
 
+### Reading the previous result with `_`
+
+A bare `_` in a value position translates to the Lispico call
+`(last-val)`, just like `id { last-val }`. Use it as a complete expression,
+an operand, a function argument, or an index such as `items[_]`.
+
+```confetti
+fn "double" immutable-args n { n * 2 }
+
+with-context 123 {
+  _ + 10
+  double _
+  assert { _ == { id { 123 + 10 } * 2 } }
+  assert { id { get-context } == 123 }
+}
+```
+
+The first `_` reads 123. The addition produces 133, so `double _` returns
+266. The context itself stays at 123. Each use of `_` reads the result
+available at that point. For example, after a standalone `21`, the expression
+`_ + _` reads 21 twice.
+
+The same shorthand works outside `with-context`. If no previous value is
+available, the usual `(last-val)` error points to the underscore.
+
+Only the exact unquoted token `_` has this meaning. The string `"_"`, names
+such as `_count`, and numbers such as `1_000` retain their meaning. To read
+a variable named “_”, use `get "_"`. An assignment target still names the
+variable, so `_ = _` stores the previous result in that variable.
+
+See [the coordinate example](examples/last-val-placeholder.confetti).
+
 ### Function definitions (`fn`)
 
 `fn` has a declaration-specific translation rule. The first argument is the
