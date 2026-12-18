@@ -1,0 +1,23 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+# Manhattan distance calculation.
+#
+# Original Manhattan distance formula is:
+#
+#   + {
+#     abs { x1 - x2 }
+#     abs { y1 - y2 }
+#   }
+#
+# But it is intended to work on signed integers
+# while this implementation works with `u32`.
+#
+fn "manhattan-distance" args x1 y1 x2 y2 {
+  + {
+    max x1 x2 - min x1 x2
+    max y1 y2 - min y1 y2
+  }
+}
+freeze "manhattan-distance"

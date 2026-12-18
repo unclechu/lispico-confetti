@@ -43,6 +43,15 @@ fn "scene-play" do {
   scene-play-is-confirming-exit = descend false
   scene-play-exit-confirmation-modal-drawn = descend false
 
+  local "buf-idx" 0
+  local "from-idx" buf-idx
+
+  expand-macro "put-cursor" buf-idx 2 1
+  expand-macro "normal-color" "Generating labyrinth…"
+  expand-macro "draw-flush-slice" from-idx buf-idx
+
+  dfs-labyrinth-generate
+
   scene-play-draw 0 0 { terminal-size[0]; terminal-size[1] }
 }
 freeze "scene-play"
@@ -111,6 +120,25 @@ fn "scene-play-draw" {
     }
 
     # Print what is not rendered yet (if nothing then entire screen at once).
+    expand-macro "draw-flush-slice" from-idx buf-idx
+
+    buf-idx = 0
+    from-idx = buf-idx
+
+    ENTRANCE_COLOR := TC-BG-GREEN
+    EXIT_COLOR := TC-BG-RED
+
+    # Cut entrance
+    expand-macro "put-cursor" buf-idx dfs-labyrinth-entrance-x dfs-labyrinth-entrance-y
+    expand-macro "draw" buf-idx " " { expand ENTRANCE_COLOR }
+
+    # Cut exit
+    expand-macro "put-cursor" buf-idx dfs-labyrinth-exit-x dfs-labyrinth-exit-y
+    expand-macro "draw" buf-idx " " { expand EXIT_COLOR }
+
+    expand-macro "put-cursor" buf-idx 2 1
+    expand-macro "normal-color" "READY (TODO)"
+
     expand-macro "draw-flush-slice" from-idx buf-idx
   }
 }
@@ -206,7 +234,7 @@ fn "scene-play-update" {
     local "buf-idx" 0
     local "from-idx" buf-idx
 
-    expand-macro "put-cursor" buf-idx 2 1
+    expand-macro "put-cursor" buf-idx 2 2
     expand-macro "normal-color" scene-play-msg-buf
     expand-macro "draw-flush-slice" from-idx buf-idx
 

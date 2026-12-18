@@ -101,6 +101,8 @@ macro "normal-color" var-args {
 }
 
 fn "scene-intro" do {
+  dfs-labyrinth-generate
+
   local "row" 0
   local "col" 0
 

@@ -3,7 +3,8 @@
 instruction "include-once"
 
 include "../../../modules/terminal-size.confetti"
-# include "../../../modules/prng.confetti"
+include "../../../modules/manhattan-distance.confetti"
+include "../../../modules/prng.confetti"
 
 assert {
   id {
@@ -16,33 +17,9 @@ assert {
 
 # DFS (Depth First Search) labyrinth generation algorithm.
 #
-# This particular implementation requires both W and H to be odd numbers.
-const "dfs-labyrinth-grid-width" {
-  with-context {
-    terminal-size[0] - 2 # -2 to exclude the screen frame wall
-
-    if {
-      id { id { get-context } % 2 } == 0
-    } then {
-      id { get-context } - 1
-    } else {
-      get-context
-    }
-  }
-}
-const "dfs-labyrinth-grid-height" {
-  with-context {
-    terminal-size[1] - 2 # -2 to exclude the screen frame wall
-
-    if {
-      id { id { get-context } % 2 } == 0
-    } then {
-      id { get-context } - 1
-    } else {
-      get-context
-    }
-  }
-}
+# -2 to exclude the screen frame wall.
+const "dfs-labyrinth-grid-width" { terminal-size[0] - 2 }
+const "dfs-labyrinth-grid-height" { terminal-size[1] - 2 }
 const "dfs-labyrinth-grid-size" { dfs-labyrinth-grid-width * dfs-labyrinth-grid-height }
 
 # Maximum number of destination cells that DFS can visit.
@@ -66,6 +43,8 @@ const "dfs-labyrinth-backtrace-size" {
 # This is a one-dimensional array.
 arr-new "dfs-labyrinth-grid" u32 dfs-labyrinth-grid-size
 
+var "dfs-labyrinth-grid-is-reset" { descend true }
+
 # Worst-case scenario sized backtrace stack.
 #
 # Contains coordinate pairs as consecutive array elements.
@@ -77,10 +56,158 @@ arr-new "dfs-labyrinth-grid" u32 dfs-labyrinth-grid-size
 # The size is doubled to account for X and Y pair per record.
 arr-new "dfs-labyrinth-backtrace" u32 { dfs-labyrinth-backtrace-size * 2 }
 
-# Manhattan distance calculation.
-fn "manhattan-distance" args x1 y1 x2 y2 {
-  + {
-    max x1 x2 - min x1 x2
-    max y1 y2 - min y1 y2
+# Index of `dfs-labyrinth-backtrace` but relative to the coordinate pair.
+#
+# `dfs-labyrinth-backtrace-pivot * 2` is the index of the coordinate pair.
+# X: `dfs-labyrinth-backtrace[] {dfs-labyrinth-backtrace-pivot * 2}`
+# Y: `dfs-labyrinth-backtrace[] {1 + {dfs-labyrinth-backtrace-pivot * 2}}`
+var "dfs-labyrinth-backtrace-pivot" 0
+
+# Picked entrance point.
+#
+# Note that the point is outside of the `dfs-labyrinth-grid`,
+# positioned somewhere on the screen frame.
+#
+# 0 for X axis and 1 for Y axis.
+var "dfs-labyrinth-entrance-axis" 0
+# 0 for left/top and 1 for right/bottom
+var "dfs-labyrinth-entrance-side" 0
+# Either X or Y position from 0 to `terminal-size[dfs-labyrinth-entrance-axis] - 1`
+var "dfs-labyrinth-entrance-pos" 0
+# Calculated coordinates based on the above values
+var "dfs-labyrinth-entrance-x" 0
+var "dfs-labyrinth-entrance-y" 0
+
+# Picked exit point.
+#
+# Note that the point is outside of the `dfs-labyrinth-grid`,
+# positioned somewhere on the screen frame.
+#
+# 0 for X axis and 1 for Y axis.
+var "dfs-labyrinth-exit-axis" 0
+# 0 for left/top and 1 for right/bottom
+var "dfs-labyrinth-exit-side" 0
+# Either X or Y position from 0 to `terminal-size[dfs-labyrinth-exit-axis] - 1`
+var "dfs-labyrinth-exit-pos" 0
+# Calculated coordinates based on the above values
+var "dfs-labyrinth-exit-x" 0
+var "dfs-labyrinth-exit-y" 0
+
+fn "dfs-labyrinth-generate" {
+  immutable-args {}
+
+  do {
+    # Zero-fill the grid first.
+    if { not dfs-labyrinth-grid-is-reset } do {
+      local "i" 0
+      repeat { arr-size dfs-labyrinth-grid } do {
+        defer { i += 1 }
+        dfs-labyrinth-grid[i] = 0
+      }
+    }
+
+    macro "pick-opening" args door {
+      macro-assert { type-of door == s }
+      macro-assert { id { door == "entrance" } || { door == "exit" } }
+
+      macro "mk-name-str" args suffix {
+        macro-assert { type-of suffix == s }
+        descend { str "dfs-labyrinth-" door "-" suffix }
+      }
+
+      macro "mk-name" args suffix {
+        descend { type name { expand-macro "mk-name-str" suffix } }
+      }
+
+      set { expand-macro "mk-name-str" "axis"; prng-below 2 }
+      set { expand-macro "mk-name-str" "side"; prng-below 2 }
+      set {
+        expand-macro "mk-name-str" "pos"
+
+        # Pick a uniformly random odd terminal coordinate within the
+        # inclusive range [1, terminal axis size - 2].
+        #
+        # An odd terminal coordinate corresponds to an even DFS grid
+        # coordinate because of the one-cell screen frame offset.
+        #
+        # To satisfy DFS algorithm requirements the opening must be even
+        # relative to the DFS grid (odd relative to entire screen).
+        # This position is relative to the entire screen.
+        with-context {
+          expand-macro "mk-name" "axis"
+          terminal-size[_]
+          _ - 1 # Last terminal coordinate.
+          _ / 2 # Number of eligible odd coordinates.
+          prng-below _ # Pick a random zero-based index.
+          _ * 2 # Convert to an even DFS grid coordinate.
+          _ + 1 # Convert to an odd terminal coordinate.
+        }
+      }
+
+      set {
+        expand-macro "mk-name-str" "x"
+        if { expand-macro "mk-name" "axis" == 0 } then {
+          expand-macro "mk-name" "pos"
+        } else if { expand-macro "mk-name" "side" == 0 } then {
+          0 # Top
+        } else {
+          id terminal-last-col # Bottom
+        }
+      }
+
+      set {
+        expand-macro "mk-name-str" "y"
+        if { expand-macro "mk-name" "axis" == 1 } then {
+          expand-macro "mk-name" "pos"
+        } else if { expand-macro "mk-name" "side" == 0 } then {
+          0 # Left
+        } else {
+          id terminal-last-row # Right
+        }
+      }
+    }
+
+    # Pick entrance point randomly.
+    expand-macro "pick-opening" "entrance"
+
+    local-label "pick-another-exit"
+
+    # Pick exit point randomly.
+    # TODO: check that distance is big enough.
+    expand-macro "pick-opening" "exit"
+
+    # Maximum Manhattan distance from the entrance to a terminal corner.
+    # This is an upper bound because corners cannot contain openings.
+    local "max-distance" {
+      + {
+        max dfs-labyrinth-entrance-x { terminal-last-col - dfs-labyrinth-entrance-x }
+        max dfs-labyrinth-entrance-y { terminal-last-row - dfs-labyrinth-entrance-y }
+      }
+    }
+
+    when-defined "ENABLE-ASSERTS" {
+      assert { max-distance >= 8 }
+      "The farthest eligible opening is at most two coordinates "
+      "closer than the farthest corner. At a distance of 8, "
+      "those two coordinates account for exactly 25%."
+    }
+
+    MINIMAL_DISTANCE_THRESHOLD := 75 # Percentage of maximum distance.
+
+    if {
+      with-context {
+        manhattan-distance {
+          id dfs-labyrinth-entrance-x
+          id dfs-labyrinth-entrance-y
+          id dfs-labyrinth-exit-x
+          id dfs-labyrinth-exit-y
+        }
+        _ * 100
+        _ < { max-distance * descend MINIMAL_DISTANCE_THRESHOLD }
+      }
+    } then {
+      goto pick-another-exit
+    }
   }
 }
+freeze "dfs-labyrinth-generate"

@@ -224,10 +224,10 @@ macro "prng-range" args is-inlined min max {
   range-error-msg @= "Range minimum can’t be bigger than maximum"
 
   macro-if { type-of min == u32 } seq {
-    macro-assert { min <= max; range-error-msg }
+    macro-assert { min <= max; descend range-error-msg }
   } else seq {
     when-defined "ENABLE-ASSERTS" {
-      assert { min <= max; range-error-msg }
+      assert { min <= max; descend range-error-msg }
     }
   }
 
@@ -253,9 +253,9 @@ macro "prng-range" args is-inlined min max {
   } else {
     min + {
       macro-if { type-of total-expr == u32 } seq {
-        prng-below { descend { total + 1 } }
+        prng-below { descend { total-expr + 1 } }
       } else seq {
-        prng-below { total + 1 }
+        prng-below { expand total-expr + 1 }
       }
     }
   }
