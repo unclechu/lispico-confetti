@@ -22,6 +22,112 @@ TC-PASSAGE-BG := descend TC-BG-BLACK
 
 TG-WALL := expand TG-BOX-CROSS
 
+# L — Connect with left direction.
+# D — Connect with down direction.
+# U — Connect with up direction.
+# R — Connect with right direction.
+# LDUR is ordered as HJKL.
+TG-WALLS-MAP := seq {
+  # TG-WALL-LDUR := expand TG-BOX-CROSS
+  # TG-FRAME-LDUR := expand TG-DBOX-CROSS
+  seq { "LDUR"; "CROSS" }
+
+  seq { "L"; "HORIZONTAL" }
+  seq { "R"; "HORIZONTAL" }
+  seq { "LR"; "HORIZONTAL" }
+
+  seq { "D"; "VERTICAL" }
+  seq { "U"; "VERTICAL" }
+  seq { "DU"; "VERTICAL" }
+
+  seq { "LD"; "TOP-RIGHT" }
+  seq { "LU"; "BOTTOM-RIGHT" }
+
+  seq { "DR"; "TOP-LEFT" }
+  seq { "UR"; "BOTTOM-LEFT" }
+
+  seq { "LDU"; "RIGHT-TEE" }
+  seq { "DUR"; "LEFT-TEE" }
+
+  seq { "LDR"; "TOP-TEE" }
+  seq { "LUR"; "BOTTOM-TEE" }
+}
+
+i := 0
+macro-repeat { expr-size TG-WALLS-MAP } seq {
+  entry := expr-get TG-WALLS-MAP i
+  macro-assert { type-of entry == expr }
+  macro-assert { expr-is-seq entry }
+  macro-assert { expr-size entry == 2 }
+  macro-assert { type-of { expr-get entry 0 } == s }
+  macro-assert { type-of { expr-get entry 1 } == s }
+  define {
+    str "TG-WALL-" { expr-get entry 0 }
+    expand-from { str "TG-BOX-" { expr-get entry 1 } }
+  }
+  define {
+    str "TG-FRAME-" { expr-get entry 0 }
+    expand-from { str "TG-DBOX-" { expr-get entry 1 } }
+  }
+  i :+=! 1
+}
+
+# 0bLDUR
+#
+# 0b0000 for no connections (standalone pillar; with DFS should not happen though).
+# 0b1111 for all direction connections.
+macro "binary-connection-to-symbol" args wall-kind binary-connection {
+  macro-assert { type-of wall-kind == name }
+  macro-assert { id { stringify wall-kind == "WALL" } || { stringify wall-kind == "FRAME" } }
+  macro-assert { id { type-of binary-connection == u32 } || { type-of binary-connection == name } }
+
+  macro "get-symbol" args connection {
+    macro-assert { type-of connection == name }
+    expand-from { str "TG-" { stringify wall-kind; "-"; stringify connection } }
+  }
+
+  if { id { connect == 0b0000 } || { connect == 0b1111 } } then {
+    expand-macro "get-symbol" LDUR
+
+  } else if connect == 0b1000 {
+    expand-macro "get-symbol" L
+  } else if connect == 0b0001 {
+    expand-macro "get-symbol" R
+  } else if connect == 0b1001 {
+    expand-macro "get-symbol" LR
+
+  } else if connect == 0b0100 {
+    expand-macro "get-symbol" D
+  } else if connect == 0b0010 {
+    expand-macro "get-symbol" U
+  } else if connect == 0b0110 {
+    expand-macro "get-symbol" DU
+
+  } else if connect == 0b1100 {
+    expand-macro "get-symbol" LD
+  } else if connect == 0b1010 {
+    expand-macro "get-symbol" LU
+
+  } else if connect == 0b0101 {
+    expand-macro "get-symbol" DR
+  } else if connect == 0b0011 {
+    expand-macro "get-symbol" UR
+
+  } else if connect == 0b1110 {
+    expand-macro "get-symbol" LDU
+  } else if connect == 0b0111 {
+    expand-macro "get-symbol" DUR
+
+  } else if connect == 0b1101 {
+    expand-macro "get-symbol" LDR
+  } else if connect == 0b1011 {
+    expand-macro "get-symbol" LUR
+
+  } else {
+    fail "The wall connection check is not exhaustive"
+  }
+}
+
 fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
   # Offsetting frame
   if draw-x == 0 then {
@@ -103,7 +209,58 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
       # Wall
       if { cell == 0 } do {
-        expand-macro "draw" buf-idx TG-WALL TC-WALL-BG TC-WALL-FG
+        local "connect" 0b0000 # 0bLDUR (0b1111 for all direction connections)
+
+        # Check left direction
+        if {
+          id { dfs-x == 0 } || {
+            dfs-labyrinth-grid[] do {
+              local "offset-x" { dfs-x - 1 }
+              expand-macro "dfs-labyrinth-grid-pos" offset-x dfs-y
+            } == 0
+          }
+        } then {
+          connect |= 0b1000
+        }
+
+        # Check down direction
+        if {
+          id { dfs-y >= { dfs-labyrinth-grid-height - 1 } } || {
+            dfs-labyrinth-grid[] do {
+              local "offset-y" { dfs-y + 1 }
+              expand-macro "dfs-labyrinth-grid-pos" dfs-x offset-y
+            } == 0
+          }
+        } then {
+          connect |= 0b0100
+        }
+
+        # Check up direction
+        if {
+          id { dfs-y == 0 } || {
+            dfs-labyrinth-grid[] do {
+              local "offset-y" { dfs-y - 1 }
+              expand-macro "dfs-labyrinth-grid-pos" dfs-x offset-y
+            } == 0
+          }
+        } then {
+          connect |= 0b0010
+        }
+
+        # Check right direction
+        if {
+          id { dfs-x >= { dfs-labyrinth-grid-width - 1 } } || {
+            dfs-labyrinth-grid[] do {
+              local "offset-x" { dfs-x + 1 }
+              expand-macro "dfs-labyrinth-grid-pos" offset-x dfs-y
+            } == 0
+          }
+        } then {
+          connect |= 0b0001
+        }
+
+        local "wall-symbol" { expand-macro "binary-connection-to-symbol" WALL connect }
+        expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG wall-symbol
       }
       # Passage
       else do {
