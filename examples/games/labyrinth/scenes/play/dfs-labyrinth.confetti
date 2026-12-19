@@ -456,5 +456,33 @@ fn "dfs-labyrinth-carve-grid" do {
   # On even-sized grids a right or bottom exit may require
   # one additional passage beyond the last even coordinate.
   dfs-labyrinth-grid[] { expand-macro "dfs-labyrinth-grid-pos" exit-x exit-y } = 1
+
+  # When DFS grid width is even there is a wall on the right that is uncarved.
+  # Just carve to neighboring passage.
+  if { mod dfs-labyrinth-grid-width 2 == 0 } do {
+    y = 0
+    repeat dfs-labyrinth-grid-height do {
+      defer { y += 1 }
+      x = { dfs-labyrinth-grid-width - 2 }
+      pos = expand-macro "dfs-labyrinth-grid-pos" x y
+      if dfs-labyrinth-grid[pos] == 1 {
+        dfs-labyrinth-grid[] { pos + 1 } = 1
+      }
+    }
+  }
+
+  # When DFS grid height is even there is a wall on the bottom that is uncarved.
+  # Just carve to neighboring passage.
+  if { mod dfs-labyrinth-grid-height 2 == 0 } do {
+    x = 0
+    repeat dfs-labyrinth-grid-width do {
+      defer { x += 1 }
+      y = { dfs-labyrinth-grid-height - 2 }
+      pos = expand-macro "dfs-labyrinth-grid-pos" x y
+      if dfs-labyrinth-grid[pos] == 1 {
+        dfs-labyrinth-grid[] { pos + dfs-labyrinth-grid-width } = 1
+      }
+    }
+  }
 }
 freeze "dfs-labyrinth-carve-grid"
