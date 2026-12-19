@@ -39,6 +39,21 @@ macro "normal-color-inv" var-args {
 var "scene-play-is-confirming-exit" 0
 var "scene-play-exit-confirmation-modal-drawn" 0
 
+SELECTED-OPTION-VAR := scene-play-exit-confirmation-modal-selected-option
+SELECTED-OPTION-DEFAULT := 1
+var { descend { stringify SELECTED-OPTION-VAR }; descend SELECTED-OPTION-DEFAULT }
+OPTION-YES := 0
+OPTION-NO := 1
+
+WIDTH := 40
+HEIGHT := 7
+
+X-VAR := scene-play-render-exit-confirmation-modal-frame-x
+Y-VAR := scene-play-render-exit-confirmation-modal-frame-y
+
+const { descend { stringify X-VAR }; id { terminal-size[0] - descend WIDTH } / 2 }
+const { descend { stringify Y-VAR }; id { terminal-size[1] - descend HEIGHT } / 2 }
+
 fn "scene-play" do {
   scene-play-is-confirming-exit = descend false
   scene-play-exit-confirmation-modal-drawn = descend false
@@ -46,9 +61,36 @@ fn "scene-play" do {
   local "buf-idx" 0
   local "from-idx" buf-idx
 
-  expand-macro "put-cursor" buf-idx 2 1
-  expand-macro "normal-color" "Generating labyrinth…"
-  expand-macro "draw-flush-slice" from-idx buf-idx
+  # Show a message first that the maze is being generated.
+  seq {
+    scene-play-render-exit-confirmation-modal-frame {
+      var-ref "from-idx"
+      var-ref "buf-idx"
+    }
+
+    MSG := "Generating DFS maze…"
+    MSG-WIDTH :=! expand-macro "utf8-string-width" MSG
+    local "msg-x" {
+      + {
+        expand X-VAR
+        descend { id { WIDTH - MSG-WIDTH } / 2 }
+      }
+    }
+    local "msg-y" {
+      + {
+        expand Y-VAR
+        descend { id { HEIGHT - 1 } / 2 }
+      }
+    }
+
+    # Make sure it does not draw over the frame.
+    if { msg-y < terminal-last-row } do {
+      expand-macro "put-cursor" buf-idx msg-x msg-y
+      expand-macro "draw" buf-idx TC-BG-BRIGHT-BLACK TC-FG-WHITE { descend MSG }
+    }
+
+    expand-macro "draw-flush-slice" from-idx buf-idx
+  }
 
   dfs-labyrinth-generate
 
@@ -277,21 +319,6 @@ fn "scene-play-update" {
   }
 }
 freeze "scene-play-update"
-
-SELECTED-OPTION-VAR := scene-play-exit-confirmation-modal-selected-option
-SELECTED-OPTION-DEFAULT := 1
-var { descend { stringify SELECTED-OPTION-VAR }; descend SELECTED-OPTION-DEFAULT }
-OPTION-YES := 0
-OPTION-NO := 1
-
-WIDTH := 40
-HEIGHT := 7
-
-X-VAR := scene-play-render-exit-confirmation-modal-frame-x
-Y-VAR := scene-play-render-exit-confirmation-modal-frame-y
-
-const { descend { stringify X-VAR }; id { terminal-size[0] - descend WIDTH } / 2 }
-const { descend { stringify Y-VAR }; id { terminal-size[1] - descend HEIGHT } / 2 }
 
 BYE-MSG := seq {
   "       XXX   X   X  XXXX       "
