@@ -246,32 +246,32 @@ fn "scene-play-update" {
       else if { key == descend K-D } then { action = expand-macro "action" MOVE-RIGHT }
     }
 
-    if { kind-of "scene-play-msg-buf" == empty-kind } then {
-      var "scene-play-msg-buf" "          "
-    } else {
-      str-set "scene-play-msg-buf" 0 "          "
-    }
+    # if { kind-of "scene-play-msg-buf" == empty-kind } then {
+    #   var "scene-play-msg-buf" "          "
+    # } else {
+    #   str-set "scene-play-msg-buf" 0 "          "
+    # }
 
     # Action handling
     if { action == expand-macro "action" REQUEST-EXIT } do {
       scene-play-is-confirming-exit = descend true
       return { descend SCENE-PLAY-ID }
     } else if { action == expand-macro "action" MOVE-LEFT } do {
-      str-set "scene-play-msg-buf" 0 "LEFT"
+      # str-set "scene-play-msg-buf" 0 "LEFT"
     } else if { action == expand-macro "action" MOVE-RIGHT } do {
-      str-set "scene-play-msg-buf" 0 "RIGHT"
+      # str-set "scene-play-msg-buf" 0 "RIGHT"
     } else if { action == expand-macro "action" MOVE-DOWN } do {
-      str-set "scene-play-msg-buf" 0 "DOWN"
+      # str-set "scene-play-msg-buf" 0 "DOWN"
     } else if { action == expand-macro "action" MOVE-UP } do {
-      str-set "scene-play-msg-buf" 0 "UP"
+      # str-set "scene-play-msg-buf" 0 "UP"
     }
 
     local "buf-idx" 0
     local "from-idx" buf-idx
 
-    expand-macro "put-cursor" buf-idx 2 2
-    expand-macro "normal-color" scene-play-msg-buf
-    expand-macro "draw-flush-slice" from-idx buf-idx
+    # expand-macro "put-cursor" buf-idx 2 2
+    # expand-macro "normal-color" scene-play-msg-buf
+    # expand-macro "draw-flush-slice" from-idx buf-idx
 
     return { descend SCENE-PLAY-ID }
   }

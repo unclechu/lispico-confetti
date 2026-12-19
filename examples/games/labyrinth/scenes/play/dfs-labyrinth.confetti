@@ -58,25 +58,31 @@ macro "dfs-labyrinth-grid-pos" args x y {
   }
 }
 
+macro "dfs-labyrinth-grid-pos-to-xy" args pos x-var-name y-var-name {
+  macro-assert { id { type-of pos == name } || { type-of pos == u32 } }
+  macro-assert { type-of x-var-name == name }
+  macro-assert { type-of y-var-name == name }
+  x-var-name = { pos % dfs-labyrinth-grid-width }
+  y-var-name = { pos / dfs-labyrinth-grid-width }
+}
+
 var "dfs-labyrinth-grid-is-reset" { descend true }
 
 # Worst-case scenario sized backtrace stack.
 #
-# Contains coordinate pairs as consecutive array elements.
-# For a zero-based stack entry N:
-# - X is stored at index N * 2
-# - Y is stored at index N * 2 + 1
-# Where N is the coordinate of last move.
+# Each entry contains a zero-based index into `dfs-labyrinth-grid`
+# corresponding to a previously visited cell.
 #
-# The size is doubled to account for X and Y pair per record.
-arr-new "dfs-labyrinth-backtrace" u32 { dfs-labyrinth-backtrace-size * 2 }
+# Coordinates can be recovered using:
+#   X = index % dfs-labyrinth-grid-width
+#   Y = index / dfs-labyrinth-grid-width
+# Or simple use `dfs-labyrinth-grid-pos-to-xy` macro.
+arr-new "dfs-labyrinth-backtrace" u32 dfs-labyrinth-backtrace-size
 
-# Index of `dfs-labyrinth-backtrace` but relative to the coordinate pair.
-#
-# `dfs-labyrinth-backtrace-pivot * 2` is the index of the coordinate pair.
-# X: `dfs-labyrinth-backtrace[] {dfs-labyrinth-backtrace-pivot * 2}`
-# Y: `dfs-labyrinth-backtrace[] {1 + {dfs-labyrinth-backtrace-pivot * 2}}`
-var "dfs-labyrinth-backtrace-pivot" 0
+# Number of entries currently stored in the backtrace.
+# Also the index of the next available stack slot.
+# A value of zero indicates an empty stack.
+var "dfs-labyrinth-backtrace-count" 0
 
 # Picked entrance point.
 #
@@ -194,7 +200,6 @@ fn "dfs-labyrinth-pick-openings" do {
   local-label "pick-another-exit"
 
   # Pick exit point randomly.
-  # TODO: check that distance is big enough.
   expand-macro "pick-opening" "exit"
 
   # Maximum Manhattan distance from the entrance to a terminal corner.
@@ -236,30 +241,57 @@ fn "dfs-labyrinth-carve-grid" do {
   when-defined "ENABLE-ASSERTS" { assert { dfs-labyrinth-grid-is-reset == true } }
   dfs-labyrinth-grid-is-reset = false
 
-  # Entrance starting cell relative to DFS grid.
-  local "entrance-x" {
-    if dfs-labyrinth-entrance-axis == 0 {
-      dfs-labyrinth-entrance-pos - 1 # -1 to exclude frame offset
-    } else if dfs-labyrinth-entrance-side == 0 {
-      0
-    } else {
-      dfs-labyrinth-grid-width - 1 # -1 for 0-index offset
+  macro "set-dfs-grid-relative-coordinates" args door start-end {
+    macro-assert { type-of door == s }
+    macro-assert { id { door == "entrance" } || { door == "exit" } }
+    macro-assert { type-of start-end == s }
+    macro-assert { id { start-end == "start" } || { start-end == "end" } }
+
+    macro "mk-name-str" args suffix {
+      macro-assert { type-of suffix == s }
+      descend { str "dfs-labyrinth-" door "-" suffix }
     }
-  }
-  local "entrance-y" {
-    if dfs-labyrinth-entrance-axis == 1 {
-      dfs-labyrinth-entrance-pos - 1 # -1 to exclude frame offset
-    } else if dfs-labyrinth-entrance-side == 0 {
-      0
-    } else {
-      dfs-labyrinth-grid-height - 1 # -1 for 0-index offset
+
+    macro "mk-name" args suffix {
+      descend { type name { expand-macro "mk-name-str" suffix } }
     }
+
+    x-opening-str @=! str door "-x"
+    x-opening-name @=! type name x-opening-str
+    y-opening-str @=! str door "-y"
+    y-opening-name @=! type name y-opening-str
+
+    x-start-end-str @=! str start-end "-x"
+    y-start-end-str @=! str start-end "-y"
+
+    # Entrance starting cell relative to DFS grid.
+    local x-opening-str {
+      if { expand-macro "mk-name" "axis" == 0 } then {
+        expand-macro "mk-name" "pos" - 1 # -1 to exclude frame offset
+      } else if { expand-macro "mk-name" "side" == 0 } then {
+        0
+      } else {
+        dfs-labyrinth-grid-width - 1 # -1 for 0-index offset
+      }
+    }
+    local y-opening-str {
+      if { expand-macro "mk-name" "axis" == 1 } then {
+        expand-macro "mk-name" "pos" - 1 # -1 to exclude frame offset
+      } else if { expand-macro "mk-name" "side" == 0 } then {
+        0
+      } else {
+        dfs-labyrinth-grid-height - 1 # -1 for 0-index offset
+      }
+    }
+    # Round down to the nearest even coordinate.
+    # On even-sized terminals the right or bottom opening may
+    # require one additional passage to reach a DFS cell.
+    local x-start-end-str { x-opening-name - { x-opening-name % 2 } }
+    local y-start-end-str { y-opening-name - { y-opening-name % 2 } }
   }
-  # Round down to the nearest even coordinate.
-  # On even-sized terminals the right or bottom opening may
-  # require one additional passage to reach a DFS cell.
-  local "start-x" { entrance-x - { entrance-x % 2 } }
-  local "start-y" { entrance-y - { entrance-y % 2 } }
+
+  expand-macro "set-dfs-grid-relative-coordinates" "entrance" "start"
+  expand-macro "set-dfs-grid-relative-coordinates" "exit" "end"
 
   # Connect the entrance opening to the DFS starting cell.
   # On even-sized terminals these may be two distinct positions.
@@ -268,5 +300,161 @@ fn "dfs-labyrinth-carve-grid" do {
   # Mark starting cell as walkable/visited.
   # Can be the same as `entrance-x` `entrance-y`.
   dfs-labyrinth-grid[] { expand-macro "dfs-labyrinth-grid-pos" start-x start-y } = 1
+
+  # There are three kinds of DFS grid positions:
+  #
+  # -------------+--------------+--------------------------------------------
+  # X coordinate | Y coordinate | Purpose
+  # -------------+--------------+--------------------------------------------
+  # Even         | Even         | A destination cell that DFS can visit
+  # Odd          | Even         | A wall between horizontally adjacent cells
+  # Even         | Odd          | A wall between vertically adjacent cells
+  # Odd          | Odd          | A permanent wall intersection
+  # -------------+--------------+--------------------------------------------
+
+  if { kind-of "dfs-labyrinth-neighbors" != arr-kind } then {
+    # Flattened grid indices of `dfs-labyrinth-grid` of eligible neighboring cells.
+    # At most four neighbors — left, right, up and down.
+    #
+    # Note that “visited” carved cells are not considered “eligible” anymore.
+    #
+    # “Neighbor” cell relative to current position is one cell ahead.
+    # For example on a grid:
+    #
+    #   •∙∙∙∙∙•
+    #   •∙∙N•••
+    #   •∙∙∙∙∙•
+    #   •N•X•N•
+    #   •∙∙∙∙∙•
+    #   •∙∙N•••
+    #   •∙∙∙∙∙•
+    #
+    # X is the current point (`x` and `y`).
+    # N is marking a potentially “eligible neighbour”
+    # (“eligible” as long as that N point is an not yet carved/visited wall).
+    # So we are checking on cell ahead. When advancing to that “neighbor”
+    # carving also the wall in the middle. Note that in currectly implemented
+    # DFS algorithm that intermediate cell in the middle is always a wall.
+    #
+    arr-new "dfs-labyrinth-neighbors" u32 4
+  }
+  local "neighbors-count" 0
+
+  dfs-labyrinth-backtrace-count = 0
+
+  local "x" 0
+  local "y" 0
+  local "pos" 0
+
+  macro "set-current-pos-xy" args x-value y-value {
+    macro-assert { type-of x-value != expr }
+    macro-assert { type-of y-value != expr }
+    x = x-value
+    y = y-value
+    pos = expand-macro "dfs-labyrinth-grid-pos" x-value y-value
+  }
+
+  macro "set-current-pos" args pos-value {
+    macro-assert { type-of pos-value != expr }
+    pos = pos-value
+    expand-macro "dfs-labyrinth-grid-pos-to-xy" pos-value x y
+  }
+
+  expand-macro "set-current-pos-xy" start-x start-y
+
+  repeat do {
+    # Find eligible neighbors.
+    seq {
+      neighbors-count = 0
+
+      # Check left direction
+      if { x >= 2 } do {
+        local "n-x" { x - 2 }
+        local "pos" { expand-macro "dfs-labyrinth-grid-pos" n-x y }
+        if dfs-labyrinth-grid[pos] == 0 do {
+          dfs-labyrinth-neighbors[neighbors-count] = pos
+          neighbors-count += 1
+        }
+      }
+
+      # Check right direction
+      if { id { x + 2 } < dfs-labyrinth-grid-width } do {
+        local "n-x" { x + 2 }
+        local "pos" { expand-macro "dfs-labyrinth-grid-pos" n-x y }
+        if dfs-labyrinth-grid[pos] == 0 do {
+          dfs-labyrinth-neighbors[neighbors-count] = pos
+          neighbors-count += 1
+        }
+      }
+
+      # Check top direction
+      if { y >= 2 } do {
+        local "n-y" { y - 2 }
+        local "pos" { expand-macro "dfs-labyrinth-grid-pos" x n-y }
+        if dfs-labyrinth-grid[pos] == 0 do {
+          dfs-labyrinth-neighbors[neighbors-count] = pos
+          neighbors-count += 1
+        }
+      }
+
+      # Check bottom direction
+      if { id { y + 2 } < dfs-labyrinth-grid-height } do {
+        local "n-y" { y + 2 }
+        local "pos" { expand-macro "dfs-labyrinth-grid-pos" x n-y }
+        if dfs-labyrinth-grid[pos] == 0 do {
+          dfs-labyrinth-neighbors[neighbors-count] = pos
+          neighbors-count += 1
+        }
+      }
+    }
+
+    # Reached dead end.
+    if neighbors-count < 1 do {
+      # If backtrace is exhausted then the contruction is complete.
+      if dfs-labyrinth-backtrace-count < 1 { break }
+
+      # Pop the backtrace stack head.
+      dfs-labyrinth-backtrace-count -= 1
+      local "backtrace-previous-pos" dfs-labyrinth-backtrace[dfs-labyrinth-backtrace-count]
+      expand-macro "set-current-pos" backtrace-previous-pos
+      leave 2 # Next loop iteration
+    }
+
+    # Pick next step randomly.
+    local "destination-pos" { dfs-labyrinth-neighbors[] { prng-below neighbors-count } }
+    local "intermediate-wall-pos" { id { pos + destination-pos } / 2 }
+    when-defined "ENABLE-ASSERTS" {
+      assert {
+        dfs-labyrinth-grid[intermediate-wall-pos] == 0
+        "The intermediate wall must be intact when moving to an unvisited neighbor."
+      }
+    }
+
+    # Carve the passage
+    dfs-labyrinth-grid[intermediate-wall-pos] = 1
+    dfs-labyrinth-grid[destination-pos] = 1
+
+    when-defined "ENABLE-ASSERTS" {
+      assert { dfs-labyrinth-backtrace-count < dfs-labyrinth-backtrace-size }
+    }
+
+    # Add current position to the backtrace
+    dfs-labyrinth-backtrace[dfs-labyrinth-backtrace-count] = pos
+    dfs-labyrinth-backtrace-count += 1
+
+    expand-macro "set-current-pos" destination-pos
+  }
+
+  when-defined "ENABLE-ASSERTS" {
+    assert {
+      dfs-labyrinth-grid[] { expand-macro "dfs-labyrinth-grid-pos" end-x end-y } == 1
+      "DFS must have visited the destination cell adjacent to the exit."
+    }
+  }
+
+  # Ensure the exit is connected to the nearest visited DFS cell.
+  # On even-sized grids a right or bottom exit may require
+  # one additional passage beyond the last even coordinate.
+  dfs-labyrinth-grid[] { expand-macro "dfs-labyrinth-grid-pos" exit-x exit-y } = 1
 }
 freeze "dfs-labyrinth-carve-grid"
