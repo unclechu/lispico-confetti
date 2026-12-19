@@ -129,44 +129,6 @@ macro "binary-connection-to-symbol" args wall-kind binary-connection {
 }
 
 fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
-  # Offsetting frame
-  if draw-x == 0 then {
-    if draw-w > 1 do {
-      draw-x = 1
-      draw-w -= 1
-    } else {
-      return # Nothing to draw
-    }
-  }
-  if draw-x == terminal-last-col {
-    return # Nothing to draw
-  }
-  if { id { draw-x + draw-w } == terminal-size[0] } then {
-    if draw-w > 1 {
-      draw-w -= 1
-    } else {
-      return # Nothing to draw
-    }
-  }
-  if draw-y == 0 then {
-    if draw-h > 1 do {
-      draw-y = 1
-      draw-h -= 1
-    } else {
-      return # Nothing to draw
-    }
-  }
-  if draw-y == terminal-last-row {
-    return # Nothing to draw
-  }
-  if { id { draw-y + draw-h } == terminal-size[1] } then {
-    if draw-h > 1 {
-      draw-h -= 1
-    } else {
-      return # Nothing to draw
-    }
-  }
-
   local "buf-idx" 0
   local "from-idx" buf-idx
 
@@ -182,23 +144,135 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
   repeat draw-h do {
     defer { row += 1 }
 
-    # Ignoring frames.
-    # They are supposed to be drawn correctly by the Intro scene.
-    when-defined "ENABLE-ASSERTS" {
-      assert { id { row > 0 } && { row < terminal-last-row } }
-    }
-
     col = draw-x
     expand-macro "put-cursor" buf-idx col row
+
+    # Top and bottom screen frame
+    if { id { row == 0 } || { row == terminal-last-row } } do {
+
+      repeat draw-w do {
+        defer { col += 1 }
+
+        if row == 0 {
+
+          if col == 0 do {
+            expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-TOP-LEFT
+          } else if col == terminal-last-col do {
+            expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-TOP-RIGHT
+          } else do {
+
+            local "connect" 0b1001
+
+            # Check down direction
+            local "dfs-x" { col - 1 }
+            if { dfs-labyrinth-grid[dfs-x] == 0 } then { connect |= 0b0100 }
+
+            local "wall-symbol" {
+              if { id { connect & 0b0100 } == 0 } then {
+                expand TG-DBOX-HORIZONTAL
+              } else {
+                expand-macro "binary-connection-to-symbol" FRAME connect
+              }
+            }
+
+            expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG wall-symbol
+
+          }
+
+        } else if row == terminal-last-row {
+
+          if col == 0 do {
+            expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-BOTTOM-LEFT
+          } else if col == terminal-last-col do {
+            expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-BOTTOM-RIGHT
+          } else do {
+
+            local "connect" 0b1001
+
+            # Check up direction
+            local "dfs-x" { col - 1 }
+            local "dfs-y" { dfs-labyrinth-grid-height - 1 }
+            if {
+              dfs-labyrinth-grid[] {
+                expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y
+              } == 0
+            } then { connect |= 0b0010 }
+
+            local "wall-symbol" {
+              if { id { connect & 0b0010 } == 0 } then {
+                expand TG-DBOX-HORIZONTAL
+              } else {
+                expand-macro "binary-connection-to-symbol" FRAME connect
+              }
+            }
+
+            expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG wall-symbol
+
+          }
+
+        } else {
+          fail "Must be only first or last row here"
+        }
+      }
+
+      # Per-row printing
+      expand-macro "draw-flush-slice" from-idx buf-idx
+
+      leave 2 # Next row loop iteration (if-do + repeat-do)
+    }
 
     # Iterate over row columns
     repeat draw-w do {
       defer { col += 1 }
 
-      # Ignoring frames.
-      # They are supposed to be drawn correctly by the Intro scene.
-      when-defined "ENABLE-ASSERTS" {
-        assert { id { col > 0 } && { col < terminal-last-col } }
+      # Left and right screen frame
+      if { id { col == 0 } || { col == terminal-last-col } } do {
+
+        local "connect" 0b0110
+
+        local "dfs-y" { row - 1 }
+
+        local "wall-symbol" {
+
+          if col == 0 do {
+
+            # Check right direction
+            if {
+              dfs-labyrinth-grid[] {
+                expand-macro "dfs-labyrinth-grid-pos" 0 dfs-y
+              } == 0
+            } then { connect |= 0b0001 }
+
+            if { id { connect & 0b0001 } == 0 } then {
+              expand TG-DBOX-VERTICAL
+            } else {
+              expand-macro "binary-connection-to-symbol" FRAME connect
+            }
+
+          } else if col == terminal-last-col do {
+
+            # Check left direction
+            local "dfs-x" { col - 2 }
+            if {
+              dfs-labyrinth-grid[] {
+                expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y
+              } == 0
+            } then { connect |= 0b1000 }
+
+            if { id { connect & 0b1000 } == 0 } then {
+              expand TG-DBOX-VERTICAL
+            } else {
+              expand-macro "binary-connection-to-symbol" FRAME connect
+            }
+
+          } else {
+            fail "Must be only first and last column here"
+          }
+        }
+
+        expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG wall-symbol
+
+        leave 2 # Next column loop iteration (if-do + repeat-do)
       }
 
       local "dfs-x" { col - 1 }
