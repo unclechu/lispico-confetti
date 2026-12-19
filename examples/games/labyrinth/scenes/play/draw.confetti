@@ -1,0 +1,134 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "../../../modules/terminal-colors/color-constants.confetti"
+include "../../../modules/terminal-size.confetti"
+include "../../../modules/text-graphics.confetti"
+
+include "../../draw.confetti"
+
+include "dfs-labyrinth.confetti"
+
+TC-ENTRANCE-BG := descend TC-BG-GREEN
+TC-ENTRANCE-FG := descend TC-FG-WHITE
+TC-EXIT-BG := descend TC-BG-RED
+TC-EXIT-FG := descend TC-FG-WHITE
+
+TC-WALL-BG := descend TC-BG-BLACK
+TC-WALL-FG := descend TC-FG-BLUE
+
+TC-PASSAGE-BG := descend TC-BG-BLACK
+
+TG-WALL := expand TG-BOX-CROSS
+
+fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
+  # Offsetting frame
+  if draw-x == 0 then {
+    if draw-w > 1 do {
+      draw-x = 1
+      draw-w -= 1
+    } else {
+      return # Nothing to draw
+    }
+  }
+  if draw-x == terminal-last-col {
+    return # Nothing to draw
+  }
+  if { id { draw-x + draw-w } == terminal-size[0] } then {
+    if draw-w > 1 {
+      draw-w -= 1
+    } else {
+      return # Nothing to draw
+    }
+  }
+  if draw-y == 0 then {
+    if draw-h > 1 do {
+      draw-y = 1
+      draw-h -= 1
+    } else {
+      return # Nothing to draw
+    }
+  }
+  if draw-y == terminal-last-row {
+    return # Nothing to draw
+  }
+  if { id { draw-y + draw-h } == terminal-size[1] } then {
+    if draw-h > 1 {
+      draw-h -= 1
+    } else {
+      return # Nothing to draw
+    }
+  }
+
+  local "buf-idx" 0
+  local "from-idx" buf-idx
+
+  local "row" draw-y
+  local "col" draw-x
+
+  when-defined "ENABLE-ASSERTS" {
+    assert { id { draw-x + draw-w } <= terminal-size[0] }
+    assert { id { draw-y + draw-h } <= terminal-size[1] }
+  }
+
+  # Iterate over rows
+  repeat draw-h do {
+    defer { row += 1 }
+
+    # Ignoring frames.
+    # They are supposed to be drawn correctly by the Intro scene.
+    when-defined "ENABLE-ASSERTS" {
+      assert { id { row > 0 } && { row < terminal-last-row } }
+    }
+
+    col = draw-x
+    expand-macro "put-cursor" buf-idx col row
+
+    # Iterate over row columns
+    repeat draw-w do {
+      defer { col += 1 }
+
+      # Ignoring frames.
+      # They are supposed to be drawn correctly by the Intro scene.
+      when-defined "ENABLE-ASSERTS" {
+        assert { id { col > 0 } && { col < terminal-last-col } }
+      }
+
+      local "dfs-x" { col - 1 }
+      local "dfs-y" { row - 1 }
+      local "cell" {
+        dfs-labyrinth-grid[] { expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y }
+      }
+
+      # Wall
+      if { cell == 0 } do {
+        expand-macro "draw" buf-idx TG-WALL TC-WALL-BG TC-WALL-FG
+      }
+      # Passage
+      else do {
+        expand-macro "draw" buf-idx " " TC-PASSAGE-BG
+      }
+    }
+
+    # Per-row printing
+    expand-macro "draw-flush-slice" from-idx buf-idx
+  }
+
+  # Print what is not rendered yet (if nothing then entire screen at once).
+  expand-macro "draw-flush-slice" from-idx buf-idx
+
+  buf-idx = 0
+  from-idx = buf-idx
+
+  # Cut out (from the screen frame) and mark entrance.
+  expand-macro "put-cursor" buf-idx dfs-labyrinth-entrance-x dfs-labyrinth-entrance-y
+  expand-macro "draw" buf-idx TC-ENTRANCE-BG " "
+
+  # Cut out (from the screen frame) and mark exit.
+  expand-macro "put-cursor" buf-idx dfs-labyrinth-exit-x dfs-labyrinth-exit-y
+  expand-macro "draw" buf-idx TC-EXIT-BG " "
+
+  expand-macro "draw-flush-slice" from-idx buf-idx
+}
+freeze "scene-play-draw"

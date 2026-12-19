@@ -1,0 +1,348 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "../../modules/terminal-size.confetti"
+include "../../modules/print-num-to-buffer.confetti"
+include "../../modules/tty-cursor-control.confetti"
+
+include "buffers.confetti"
+
+# Efficient polymorphic implementation of writing colors into the drawing buffer.
+#
+# Prints colorized text. Colors are set by providing `TC-*` constant referendes.
+# Colors are combined and set at the beginning (but can appear mixed with other
+# macro arguments). So the text can be printed only with the set color
+# combination. Colors are automatically reset at the end of the printing.
+# `TG-*` text graphics constant references are resolved and their values are
+# transformed into regular text. Strings are printed as-is, names (other than
+# `TC-*` and `TG-*`) are considered variable references and will be expanded
+# in runtime as text. `u32` numbers are considered string bytes (converted to
+# text).
+macro "draw" var-args buf-idx {
+  macro-assert { type-of buf-idx == name }
+
+  i @= 1
+  colors @= seq {}
+  to-write @= seq {} # strings as text and names are variable references
+
+  macro "name-with-prefix" args value prefix {
+    macro-assert { type-of prefix == s }
+    descend {
+      id { type-of value == name }
+      && { str-size { stringify value } >= str-size prefix }
+      && { str-take { stringify value; str-size prefix } == prefix }
+    }
+  }
+
+  # Process arguments. Collect color constants,
+  # references to text graphics constants, strings, and names
+  # (variable references).
+  macro-repeat { argc - 1 } seq {
+    arg @= macro-get-arg i
+
+    macro-if { expand-macro "name-with-prefix" arg "TC-" } seq {
+      colors @= seq { expand colors; descend arg }
+    } else macro-if { expand-macro "name-with-prefix" arg "TG-" } seq {
+      # Add text graphics reference as a plain string
+      arg @= expand-from { stringify arg }
+      macro-assert { expr-size arg == 2 }
+      macro-assert { expr-get arg 0 == type name "immutable-ref" }
+      macro-assert { type-of { expr-get arg 1 } == s }
+      to-write @= seq { expand to-write; expr-get arg 1 }
+    } else macro-if { type-of arg == name } seq {
+      # To read name in runtime and write its value
+      to-write @= seq { expand to-write; descend { type name { stringify arg } } }
+    } else macro-if { type-of arg == u32 } seq {
+      # Writing numbers as string bytes
+      to-write @= seq { expand to-write; descend { str-from-chars arg } }
+    } else macro-if { type-of arg == s } seq {
+      # Write plain strings
+      to-write @= seq { expand to-write; descend arg }
+    } else macro-if {
+      id { type-of arg == expr }
+      && { expr-size arg == 2 }
+      && { type-of { expr-get arg 0 } == name }
+      && { stringify { expr-get arg 0 } == "runtime-color" }
+      && { type-of { expr-get arg 1 } == name }
+    } seq {
+      colors @= seq { expand colors; expr-get arg 1 }
+    } else {
+      error "Unsupported argument type: " { descend { show arg } }
+    }
+
+    i @+=! 1
+  }
+
+  colors @= expr-flatten-seq colors
+  to-write @= expr-flatten-seq to-write
+
+  acc @= seq {}
+  macro-if { expr-size colors > 0 } seq {
+    acc @= seq { expand acc; "\\x1B[" }
+
+    i @= 0
+    macro-repeat { expr-size colors } seq {
+      macro-if i > 0 {
+        acc @= seq { expand acc; ";" }
+      }
+      color @= expr-get colors i
+      macro-if { type-of color == name } seq {
+        acc @= seq { expand acc; id color }
+      } else {
+        acc @= seq { expand acc; descend { stringify color } }
+      }
+      i @+=! 1
+    }
+
+    acc @= seq { expand acc; "m" }
+  }
+  acc @= expr-flatten-seq acc
+  to-write @= seq { expand acc ; expand to-write }
+  to-write @= expr-flatten-seq to-write
+
+  # Concatenate neighboring strings
+  acc @= seq {}
+  tmp @= ""
+  i @= 0
+  macro-repeat { expr-size to-write } seq {
+    x @= expr-get to-write i
+    macro-if { type-of x == s } seq {
+      tmp @=! str tmp x
+    } else seq {
+      macro-if { str-size tmp > 0 } seq {
+        acc @= seq { expand acc; id tmp }
+        tmp @= ""
+      }
+      acc @= seq { expand acc; id x }
+    }
+    i @+=! 1
+  }
+  macro-if { expr-size colors > 0 } seq {
+    tmp @=! str tmp "\\x1B[0m"
+  }
+  macro-if { str-size tmp > 0 } seq {
+    acc @= seq { expand acc; id tmp }
+  }
+  acc @= expr-flatten-seq acc
+  to-write @= acc
+
+  buf @= "draw-stdout-buffer"
+
+  i @= 0
+  macro-repeat { expr-size to-write } seq {
+    x @= expr-get to-write i
+    macro-if { type-of x == s } seq {
+      str-set buf buf-idx { descend x }
+      buf-idx += descend { str-size x }
+    } else macro-if { type-of x == name } seq {
+      when-defined "ENABLE-ASSERTS" {
+        assert { id { type-of x == s } || { type-of x == u32 } }
+      }
+      if { type-of x == s } do {
+        str-set buf buf-idx x
+        buf-idx += str-size x
+      } else do {
+        expand-macro "print-num-to-buffer" buf buf-idx x
+      }
+    } else {
+      error "Unexpected `to-write` type: " { show x }
+    }
+    i @+=! 1
+  }
+}
+
+macro "draw-flush-slice" args from-idx to-idx {
+  macro-assert { type-of from-idx == name }
+  macro-assert { type-of to-idx == name }
+  print { str-slice draw-stdout-buffer from-idx { to-idx - from-idx } }
+  from-idx = to-idx
+  flush-stdout
+}
+
+macro "put-cursor" args buf-idx x y {
+  expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx x y
+}
+
+fn "end-draw" do {
+  local "buf-idx" 0
+
+  expand-macro "tty-move-cursor" {
+    "draw-stdout-buffer"
+    id buf-idx
+    id terminal-last-col
+    id terminal-last-row
+  }
+
+  println { str-slice draw-stdout-buffer 0 buf-idx }
+  flush-stdout
+}
+# Efficient polymorphic implementation of writing colors into the drawing buffer.
+#
+# Prints colorized text. Colors are set by providing `TC-*` constant referendes.
+# Colors are combined and set at the beginning (but can appear mixed with other
+# macro arguments). So the text can be printed only with the set color
+# combination. Colors are automatically reset at the end of the printing.
+# `TG-*` text graphics constant references are resolved and their values are
+# transformed into regular text. Strings are printed as-is, names (other than
+# `TC-*` and `TG-*`) are considered variable references and will be expanded
+# in runtime as text. `u32` numbers are considered string bytes (converted to
+# text).
+macro "draw" var-args buf-idx {
+  macro-assert { type-of buf-idx == name }
+
+  i @= 1
+  colors @= seq {}
+  to-write @= seq {} # strings as text and names are variable references
+
+  macro "name-with-prefix" args value prefix {
+    macro-assert { type-of prefix == s }
+    descend {
+      id { type-of value == name }
+      && { str-size { stringify value } >= str-size prefix }
+      && { str-take { stringify value; str-size prefix } == prefix }
+    }
+  }
+
+  # Process arguments. Collect color constants,
+  # references to text graphics constants, strings, and names
+  # (variable references).
+  macro-repeat { argc - 1 } seq {
+    arg @= macro-get-arg i
+
+    macro-if { expand-macro "name-with-prefix" arg "TC-" } seq {
+      colors @= seq { expand colors; descend arg }
+    } else macro-if { expand-macro "name-with-prefix" arg "TG-" } seq {
+      # Add text graphics reference as a plain string
+      arg @= expand-from { stringify arg }
+      macro-assert { expr-size arg == 2 }
+      macro-assert { expr-get arg 0 == type name "immutable-ref" }
+      macro-assert { type-of { expr-get arg 1 } == s }
+      to-write @= seq { expand to-write; expr-get arg 1 }
+    } else macro-if { type-of arg == name } seq {
+      # To read name in runtime and write its value
+      to-write @= seq { expand to-write; descend { type name { stringify arg } } }
+    } else macro-if { type-of arg == u32 } seq {
+      # Writing numbers as string bytes
+      to-write @= seq { expand to-write; descend { str-from-chars arg } }
+    } else macro-if { type-of arg == s } seq {
+      # Write plain strings
+      to-write @= seq { expand to-write; descend arg }
+    } else macro-if {
+      id { type-of arg == expr }
+      && { expr-size arg == 2 }
+      && { type-of { expr-get arg 0 } == name }
+      && { stringify { expr-get arg 0 } == "runtime-color" }
+      && { type-of { expr-get arg 1 } == name }
+    } seq {
+      colors @= seq { expand colors; expr-get arg 1 }
+    } else {
+      error "Unsupported argument type: " { descend { show arg } }
+    }
+
+    i @+=! 1
+  }
+
+  colors @= expr-flatten-seq colors
+  to-write @= expr-flatten-seq to-write
+
+  acc @= seq {}
+  macro-if { expr-size colors > 0 } seq {
+    acc @= seq { expand acc; "\\x1B[" }
+
+    i @= 0
+    macro-repeat { expr-size colors } seq {
+      macro-if i > 0 {
+        acc @= seq { expand acc; ";" }
+      }
+      color @= expr-get colors i
+      macro-if { type-of color == name } seq {
+        acc @= seq { expand acc; id color }
+      } else {
+        acc @= seq { expand acc; descend { stringify color } }
+      }
+      i @+=! 1
+    }
+
+    acc @= seq { expand acc; "m" }
+  }
+  acc @= expr-flatten-seq acc
+  to-write @= seq { expand acc ; expand to-write }
+  to-write @= expr-flatten-seq to-write
+
+  # Concatenate neighboring strings
+  acc @= seq {}
+  tmp @= ""
+  i @= 0
+  macro-repeat { expr-size to-write } seq {
+    x @= expr-get to-write i
+    macro-if { type-of x == s } seq {
+      tmp @=! str tmp x
+    } else seq {
+      macro-if { str-size tmp > 0 } seq {
+        acc @= seq { expand acc; id tmp }
+        tmp @= ""
+      }
+      acc @= seq { expand acc; id x }
+    }
+    i @+=! 1
+  }
+  macro-if { expr-size colors > 0 } seq {
+    tmp @=! str tmp "\\x1B[0m"
+  }
+  macro-if { str-size tmp > 0 } seq {
+    acc @= seq { expand acc; id tmp }
+  }
+  acc @= expr-flatten-seq acc
+  to-write @= acc
+
+  buf @= "draw-stdout-buffer"
+
+  i @= 0
+  macro-repeat { expr-size to-write } seq {
+    x @= expr-get to-write i
+    macro-if { type-of x == s } seq {
+      str-set buf buf-idx { descend x }
+      buf-idx += descend { str-size x }
+    } else macro-if { type-of x == name } seq {
+      when-defined "ENABLE-ASSERTS" {
+        assert { id { type-of x == s } || { type-of x == u32 } }
+      }
+      if { type-of x == s } do {
+        str-set buf buf-idx x
+        buf-idx += str-size x
+      } else do {
+        expand-macro "print-num-to-buffer" buf buf-idx x
+      }
+    } else {
+      error "Unexpected `to-write` type: " { show x }
+    }
+    i @+=! 1
+  }
+}
+
+macro "draw-flush-slice" args from-idx to-idx {
+  macro-assert { type-of from-idx == name }
+  macro-assert { type-of to-idx == name }
+  print { str-slice draw-stdout-buffer from-idx { to-idx - from-idx } }
+  from-idx = to-idx
+  flush-stdout
+}
+
+macro "put-cursor" args buf-idx x y {
+  expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx x y
+}
+
+fn "end-draw" do {
+  local "buf-idx" 0
+
+  expand-macro "tty-move-cursor" {
+    "draw-stdout-buffer"
+    id buf-idx
+    id terminal-last-col
+    id terminal-last-row
+  }
+
+  println { str-slice draw-stdout-buffer 0 buf-idx }
+  flush-stdout
+}

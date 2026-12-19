@@ -2,6 +2,8 @@
 
 instruction "include-once"
 
+include "../modules/auto-increment.confetti"
+
 macro "mk-actions" var-args {
   action { id NOP; expand-macro "auto-increment-next-value" }
   i @= 0

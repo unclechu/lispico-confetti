@@ -1,0 +1,53 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "dimensions-and-position.confetti"
+
+TC-MODAL-BG := descend TC-BG-BRIGHT-BLACK
+TC-MODAL-FG := descend TC-FG-WHITE
+TC-MODAL-BORDER-BG := descend TC-BG-BLACK
+TC-MODAL-BORDER-FG := descend TC-FG-BLUE
+TG-MODAL-BORDER := expand TG-FULL-BLOCK
+
+# N.B. Does not flush the buffer automatically, only appends to it.
+fn "draw-modal-frame" immutable-args from-idx-ref buf-idx-ref do {
+  when-defined "ENABLE-ASSERTS" {
+    assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
+    assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
+  }
+
+  local "from-idx" { get from-idx-ref }
+  local "buf-idx" { get buf-idx-ref }
+  defer do {
+    set from-idx-ref from-idx
+    set buf-idx-ref buf-idx
+  }
+
+  local "row" { expand MODAL-Y-VAR }
+  local "col" 0
+
+  repeat { descend MODAL-HEIGHT } do {
+    col = expand MODAL-X-VAR
+    expand-macro "put-cursor" buf-idx col row
+    repeat { descend MODAL-WIDTH } do {
+
+      if {
+        id { row == expand MODAL-Y-VAR }
+        || { row == { expand MODAL-Y-VAR + { descend { MODAL-HEIGHT - 1 } } } }
+        || { col == expand MODAL-X-VAR }
+        || { col == { expand MODAL-X-VAR + { descend { MODAL-WIDTH - 1 } } } }
+      } do {
+        # Draw border
+        expand-macro "draw" buf-idx TC-MODAL-BORDER-BG TC-MODAL-BORDER-FG TG-MODAL-BORDER
+      } else do {
+        # Draw modal background
+        expand-macro "draw" buf-idx TC-MODAL-BG " "
+      }
+
+      col += 1
+    }
+    row += 1
+  }
+}
+freeze "draw-modal-frame"

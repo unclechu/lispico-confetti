@@ -1,0 +1,14 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "../../../modules/terminal-size.confetti"
+
+MODAL-WIDTH := 40
+MODAL-HEIGHT := 7
+
+MODAL-X-VAR := scene-play-render-exit-confirmation-modal-frame-x
+MODAL-Y-VAR := scene-play-render-exit-confirmation-modal-frame-y
+
+const { descend { stringify MODAL-X-VAR }; id { terminal-size[0] - descend MODAL-WIDTH } / 2 }
+const { descend { stringify MODAL-Y-VAR }; id { terminal-size[1] - descend MODAL-HEIGHT } / 2 }

@@ -7,10 +7,7 @@ include "../../modules/mk-const-arr.confetti"
 include "../../modules/prng.confetti"
 include "../../modules/text-graphics.confetti"
 include "../../modules/terminal-size.confetti"
-
-# define "UTF8-RUNTIME-WIDTH-FUNCTIONS" 1
 include "../../modules/unicode/column-width.confetti"
-
 include "../../modules/key-codes.confetti"
 include "../../modules/auto-increment.confetti"
 
