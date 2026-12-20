@@ -153,6 +153,34 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
   local "buf-idx" 0
   local "from-idx" buf-idx
 
+  macro "draw-entrance" args {
+    if {
+      id { scene-play-player-x == dfs-labyrinth-entrance-x }
+      && { scene-play-player-y == dfs-labyrinth-entrance-y }
+    } do {
+      local "player-symbol" {
+        expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
+      }
+      expand-macro "draw" buf-idx TC-ENTRANCE-BG TC-ENTRANCE-FG player-symbol
+    } else do {
+      expand-macro "draw" buf-idx TC-ENTRANCE-BG " "
+    }
+  }
+
+  macro "draw-exit" args {
+    if {
+      id { scene-play-player-x == dfs-labyrinth-exit-x }
+      && { scene-play-player-y == dfs-labyrinth-exit-y }
+    } do {
+      local "player-symbol" {
+        expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
+      }
+      expand-macro "draw" buf-idx TC-EXIT-BG TC-EXIT-FG player-symbol
+    } else do {
+      expand-macro "draw" buf-idx TC-EXIT-BG " "
+    }
+  }
+
   local "row" draw-y
   local "col" draw-x
 
@@ -174,7 +202,19 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
       repeat draw-w do {
         defer { col += 1 }
 
-        if row == 0 {
+        if {
+          id { col == dfs-labyrinth-entrance-x }
+          && { row == dfs-labyrinth-entrance-y }
+        } then {
+          expand-macro "draw-entrance"
+
+        } else if {
+          id { col == dfs-labyrinth-exit-x }
+          && { row == dfs-labyrinth-exit-y }
+        } then {
+          expand-macro "draw-exit"
+
+        } else if row == 0 {
 
           if col == 0 do {
             expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-TOP-LEFT
@@ -248,6 +288,21 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
       # Left and right screen frame
       if { id { col == 0 } || { col == terminal-last-col } } do {
+
+        if {
+          id { col == dfs-labyrinth-entrance-x }
+          && { row == dfs-labyrinth-entrance-y }
+        } do {
+          expand-macro "draw-entrance"
+          leave 3 # Next column loop iteration (2x if-do + repeat-do)
+
+        } else if {
+          id { col == dfs-labyrinth-exit-x }
+          && { row == dfs-labyrinth-exit-y }
+        } do {
+          expand-macro "draw-exit"
+          leave 3 # Next column loop iteration (2x if-do + repeat-do)
+        }
 
         local "connect" 0b0110
 
@@ -359,7 +414,21 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
       }
       # Passage
       else do {
-        expand-macro "draw" buf-idx " " TC-PASSAGE-BG
+        if {
+          id { scene-play-player-x == col }
+          && { scene-play-player-y == row }
+        } do {
+          local "player-symbol" {
+            expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
+          }
+          if scene-play-last-move-successful do {
+            expand-macro "draw" buf-idx TC-PASSAGE-BG TC-PLAYER-FG player-symbol
+          } else do {
+            expand-macro "draw" buf-idx TC-PASSAGE-BG TC-PLAYER-CANT-MOVE-FG player-symbol
+          }
+        } else do {
+          expand-macro "draw" buf-idx " " TC-PASSAGE-BG
+        }
       }
     }
 
@@ -368,39 +437,6 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
   }
 
   # Print what is not rendered yet (if nothing then entire screen at once).
-  expand-macro "draw-flush-slice" from-idx buf-idx
-
-  buf-idx = 0
-  from-idx = buf-idx
-
-  # Cut out (from the screen frame) and mark entrance.
-  expand-macro "put-cursor" buf-idx dfs-labyrinth-entrance-x dfs-labyrinth-entrance-y
-  if {
-    id { scene-play-player-x == dfs-labyrinth-entrance-x }
-    && { scene-play-player-y == dfs-labyrinth-entrance-y }
-  } do {
-    local "player-symbol" {
-      expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
-    }
-    expand-macro "draw" buf-idx TC-ENTRANCE-BG TC-ENTRANCE-FG player-symbol
-  } else do {
-    expand-macro "draw" buf-idx TC-ENTRANCE-BG " "
-  }
-
-  # Cut out (from the screen frame) and mark exit.
-  expand-macro "put-cursor" buf-idx dfs-labyrinth-exit-x dfs-labyrinth-exit-y
-  if {
-    id { scene-play-player-x == dfs-labyrinth-exit-x }
-    && { scene-play-player-y == dfs-labyrinth-exit-y }
-  } do {
-    local "player-symbol" {
-      expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
-    }
-    expand-macro "draw" buf-idx TC-EXIT-BG TC-EXIT-FG player-symbol
-  } else do {
-    expand-macro "draw" buf-idx TC-EXIT-BG " "
-  }
-
   expand-macro "draw-flush-slice" from-idx buf-idx
 }
 freeze "scene-play-draw"

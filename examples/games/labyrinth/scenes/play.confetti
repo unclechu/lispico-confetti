@@ -24,7 +24,7 @@ include "play/exit-confirmation-modal.confetti"
 var "scene-play-player-x" 0
 var "scene-play-player-y" 0
 var "scene-play-last-move-direction" 0 # HJLK/0123 order, ←↓↑→
-var "scene-play-last-move-success" { descend false }
+var "scene-play-last-move-successful" { descend false }
 
 fn "scene-play" do {
   scene-play-is-confirming-exit = descend false
@@ -70,7 +70,7 @@ fn "scene-play" do {
   seq {
     scene-play-player-x = dfs-labyrinth-entrance-x
     scene-play-player-y = dfs-labyrinth-entrance-y
-    scene-play-last-move-success = descend true
+    scene-play-last-move-successful = descend true
     scene-play-last-move-direction = do {
       # X
       if dfs-labyrinth-entrance-axis == 0 {
@@ -174,13 +174,13 @@ fn "scene-play-update" args is-key-pressed key do {
     scene-play-is-confirming-exit = descend true
     return { descend SCENE-PLAY-ID }
   } else if { action == expand-macro "action" MOVE-LEFT } do {
-    # TODO
+    scene-play-move-left
   } else if { action == expand-macro "action" MOVE-RIGHT } do {
-    # TODO
+    scene-play-move-right
   } else if { action == expand-macro "action" MOVE-DOWN } do {
-    # TODO
+    scene-play-move-down
   } else if { action == expand-macro "action" MOVE-UP } do {
-    # TODO
+    scene-play-move-up
   }
 
   local "buf-idx" 0
@@ -189,3 +189,151 @@ fn "scene-play-update" args is-key-pressed key do {
   return { descend SCENE-PLAY-ID }
 }
 freeze "scene-play-update"
+
+fn "scene-play-move-left" do {
+  scene-play-last-move-direction = descend MOVE-DIRECTION-LEFT
+
+  local "redraw-x" scene-play-player-x # decrease if move successful
+  local "redraw-y" scene-play-player-y
+  local "redraw-w" 2 # decrease if move unsuccessful
+  local "redraw-h" 1
+
+  if {
+    id {
+      id { scene-play-player-x == 1 }
+      && { dfs-labyrinth-exit-x == 0 }
+      && { dfs-labyrinth-exit-y == scene-play-player-y }
+    } || {
+      id { scene-play-player-x > 1 }
+      && { scene-play-player-y > 0 }
+      && { scene-play-player-y < terminal-last-row }
+      && do {
+        local "dfs-x" { scene-play-player-x - 2 }
+        local "dfs-y" { scene-play-player-y - 1 }
+        dfs-labyrinth-grid[] {
+          expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y
+        } == 1
+      }
+    }
+  } do {
+    redraw-x = { scene-play-player-x -= 1 }
+    scene-play-last-move-successful = true
+  } else do {
+    redraw-w -= 1
+    scene-play-last-move-successful = false
+  }
+
+  scene-play-draw redraw-x redraw-y redraw-w redraw-h
+}
+freeze "scene-play-move-left"
+
+fn "scene-play-move-right" do {
+  scene-play-last-move-direction = descend MOVE-DIRECTION-RIGHT
+
+  local "redraw-x" scene-play-player-x
+  local "redraw-y" scene-play-player-y
+  local "redraw-w" 2 # decrease if move unsuccessful
+  local "redraw-h" 1
+
+  if {
+    id {
+      id { scene-play-player-x == { terminal-last-col - 1 } }
+      && { dfs-labyrinth-exit-x == terminal-last-col }
+      && { dfs-labyrinth-exit-y == scene-play-player-y }
+    } || {
+      id { scene-play-player-x < { terminal-last-col - 1 } }
+      && { scene-play-player-y > 0 }
+      && { scene-play-player-y < terminal-last-row }
+      && do {
+        local "dfs-x" scene-play-player-x
+        local "dfs-y" { scene-play-player-y - 1 }
+        dfs-labyrinth-grid[] {
+          expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y
+        } == 1
+      }
+    }
+  } do {
+    scene-play-player-x += 1
+    scene-play-last-move-successful = true
+  } else do {
+    redraw-w -= 1
+    scene-play-last-move-successful = false
+  }
+
+  scene-play-draw redraw-x redraw-y redraw-w redraw-h
+}
+freeze "scene-play-move-right"
+
+fn "scene-play-move-down" do {
+  scene-play-last-move-direction = descend MOVE-DIRECTION-DOWN
+
+  local "redraw-x" scene-play-player-x
+  local "redraw-y" scene-play-player-y # increase if move successful
+  local "redraw-w" 1
+  local "redraw-h" 2 # decrease if move unsuccessful
+
+  if {
+    id {
+      id { scene-play-player-y == { terminal-last-row - 1 } }
+      && { dfs-labyrinth-exit-y == terminal-last-row }
+      && { dfs-labyrinth-exit-x == scene-play-player-x }
+    } || {
+      id { scene-play-player-y < { terminal-last-row - 1 } }
+      && { scene-play-player-x > 0 }
+      && { scene-play-player-x < terminal-last-col }
+      && do {
+        local "dfs-x" { scene-play-player-x - 1 }
+        local "dfs-y" scene-play-player-y
+        dfs-labyrinth-grid[] {
+          expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y
+        } == 1
+      }
+    }
+  } do {
+    scene-play-player-y += 1
+    scene-play-last-move-successful = true
+  } else do {
+    redraw-h -= 1
+    scene-play-last-move-successful = false
+  }
+
+  scene-play-draw redraw-x redraw-y redraw-w redraw-h
+}
+freeze "scene-play-move-down"
+
+fn "scene-play-move-up" do {
+  scene-play-last-move-direction = descend MOVE-DIRECTION-UP
+
+  local "redraw-x" scene-play-player-x
+  local "redraw-y" scene-play-player-y # decrease if move successful
+  local "redraw-w" 1
+  local "redraw-h" 2 # decrease if move unsuccessful
+
+  if {
+    id {
+      id { scene-play-player-y == 1 }
+      && { dfs-labyrinth-exit-y == 0 }
+      && { dfs-labyrinth-exit-x == scene-play-player-x }
+    } || {
+      id { scene-play-player-y > 1 }
+      && { scene-play-player-x > 0 }
+      && { scene-play-player-x < terminal-last-col }
+      && do {
+        local "dfs-x" { scene-play-player-x - 1 }
+        local "dfs-y" { scene-play-player-y - 2 }
+        dfs-labyrinth-grid[] {
+          expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y
+        } == 1
+      }
+    }
+  } do {
+    redraw-y = { scene-play-player-y -= 1 }
+    scene-play-last-move-successful = true
+  } else do {
+    redraw-h -= 1
+    scene-play-last-move-successful = false
+  }
+
+  scene-play-draw redraw-x redraw-y redraw-w redraw-h
+}
+freeze "scene-play-move-up"
