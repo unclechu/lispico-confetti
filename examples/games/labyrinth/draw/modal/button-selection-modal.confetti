@@ -1,0 +1,392 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "../../../modules/unicode/column-width.confetti"
+
+include "../../actions.confetti"
+include "../drawing-helpers.confetti"
+
+TC-BUTTON-SELECTION-MODAL-BUTTON-BG := descend TC-BG-BLACK
+TC-BUTTON-SELECTION-MODAL-BUTTON-FG := descend TC-FG-BLUE
+TC-BUTTON-SELECTION-MODAL-SELECTED-BUTTON-BG := descend TC-BG-BLUE
+TC-BUTTON-SELECTION-MODAL-SELECTED-BUTTON-FG := descend TC-FG-BLACK
+
+BUTTON-WIDTH := 10
+
+MAX-BUTTONS-AMOUNT := 3
+arr-new "button-selection-modal-values" u32 { descend MAX-BUTTONS-AMOUNT }
+arr-new "button-selection-modal-labels" s { descend MAX-BUTTONS-AMOUNT }
+arr-new "button-selection-modal-labels-selected" s { descend MAX-BUTTONS-AMOUNT }
+var "button-selection-modal-selected-option-value" { descend u32-max }
+var "button-selection-modal-default-selected-option-value" { descend u32-max }
+var "button-selection-modal-options-count" 0
+
+# Coordinates and spaces
+var "button-selection-modal-space-between-buttons" 0
+var "button-selection-modal-buttons-y" 0
+arr-new "button-selection-modal-buttons-x" u32 { descend MAX-BUTTONS-AMOUNT }
+
+macro "parse-option-spec" args option-spec label-ref value-ref is-default-ref {
+  macro-assert { type-of option-spec == expr }
+  macro-assert { stringify { expr-get option-spec 0 } == "option" }
+
+  macro-assert { id { type-of label-ref == s } && { kind-of label-ref == var-kind } }
+  macro-assert { id { type-of value-ref == s } && { kind-of value-ref == var-kind } }
+  macro-assert { id { type-of is-default-ref == s } && { kind-of is-default-ref == var-kind } }
+
+  define label-ref ""
+  define-reduced value-ref u32-max
+  define-reduced is-default-ref false
+
+  # Parse option params
+  n @= 1 # Skip `option`
+  macro-repeat { expr-size option-spec - n } seq {
+    option-param @= expr-get option-spec n
+
+    macro-if {
+      id { type-of option-param == expr }
+      && { expr-size option-param == 1 }
+      && { type-of { expr-get option-param 0 } == name }
+      && { stringify { expr-get option-param 0 } == "default" }
+    } then {
+      define-reduced is-default-ref true
+    }
+
+    else macro-if {
+      id { type-of option-param == expr }
+      && { expr-size option-param == 2 }
+      && { type-of { expr-get option-param 0 } == name }
+      && { stringify { expr-get option-param 0 } == "label" }
+      && { type-of { expr-get option-param 1 } == s }
+    } then {
+      define-reduced label-ref { expr-get option-param 1 }
+    }
+
+    else macro-if {
+      id { type-of option-param == expr }
+      && { expr-size option-param == 2 }
+      && { type-of { expr-get option-param 0 } == name }
+      && { stringify { expr-get option-param 0 } == "value" }
+      && { type-of { expr-get option-param 1 } == u32 }
+    } then {
+      define-reduced value-ref { expr-get option-param 1 }
+    }
+
+    else {
+      error "Unrecognized option spec param: " { show option-param }
+    }
+
+    n @+=! 1
+  }
+
+  macro-assert { get label-ref != ""; "Label is required" }
+  macro-assert { get value-ref < u32-max; "Value is required" }
+}
+
+# `options-spec` example:
+#
+#    OPTIONS-SPEC := seq {
+#      option { label "OK"; value { expand-macro "auto-increment-next-value" } }
+#      option { label "NO"; value { expand-macro "auto-increment-next-value" }; default }
+#    }
+#
+# Does not render anything, only initializes internal buttons state.
+macro "init-button-selection-modal" args options-spec {
+  macro-assert { type-of options-spec == expr }
+  macro-assert { expr-is-seq options-spec }
+
+  BUTTONS-COUNT @=! expr-size options-spec
+  macro-assert { BUTTONS-COUNT <= MAX-BUTTONS-AMOUNT }
+
+  # By default there is no automatically selected option.
+  button-selection-modal-selected-option-value = { descend u32-max }
+  button-selection-modal-default-selected-option-value = { descend u32-max }
+
+  button-selection-modal-options-count = BUTTONS-COUNT
+
+  SPACE-BETWEEN @=! {
+    id {
+      # -2 to exclude modal frame, to center relative to the inner width.
+      id { MODAL-WIDTH - 2 }
+      - { BUTTON-WIDTH * BUTTONS-COUNT }
+    } / {
+      BUTTONS-COUNT + 1
+    }
+  }
+
+  button-selection-modal-space-between-buttons = descend SPACE-BETWEEN
+
+  button-selection-modal-buttons-y = {
+    expand MODAL-Y-VAR + descend {
+      # Exclude 1 for bottom frame.
+      # Exclude 1 to add an empty line spacer between the frame and the buttons.
+      # And exclude 1 for the button itself.
+      MODAL-HEIGHT - 3
+    }
+  }
+
+  # Parse options
+  i @= 0
+  macro-repeat { expr-size options-spec } seq {
+    option-spec @= expr-get options-spec i
+
+    label @= 0
+    value @= 0
+    is-default @= 0
+
+    expand-macro "parse-option-spec" {
+      expand option-spec
+      descend { define-ref "label" }
+      descend { define-ref "value" }
+      descend { define-ref "is-default" }
+    }
+
+    macro-if is-default seq {
+      button-selection-modal-selected-option-value = value
+      button-selection-modal-default-selected-option-value = value
+    }
+
+    button-selection-modal-values[i] = value
+
+    seq {
+      label-len @=! expand-macro "utf8-string-width" label
+
+      # -2 for minimal 1 col padding on both sides
+      macro-assert { label-len <= { BUTTON-WIDTH - 2 } }
+
+      pad-total @=! { BUTTON-WIDTH - 2 - label-len }
+
+      # left-pad, right-pad.
+      lp @=! { pad-total / 2 }
+      rp @=! { pad-total - lp }
+
+      acc @=! " " # Minimal 1 col padding
+      macro-repeat lp seq { acc @=! str acc " " }
+      acc-selected @=! acc
+
+      TEXT-UNDERLINE-ON @=! str { "\\x1B["; stringify TC-UNDERLINE; "m" }
+      TEXT-UNDERLINE-OFF @=! str { "\\x1B["; stringify TC-NO-UNDERLINE; "m" }
+
+      acc @=! str acc label
+      acc-selected @=! str acc-selected TEXT-UNDERLINE-ON label TEXT-UNDERLINE-OFF
+
+      # Fill right-padding (+1 to add minimal 1 col padding)
+      macro-repeat { rp + 1 } seq {
+        acc @=! str acc " "
+        acc-selected @=! str acc-selected " "
+      }
+
+      button-selection-modal-labels[i] = immutable-ref acc
+      button-selection-modal-labels-selected[i] = immutable-ref acc-selected
+    }
+
+    button-selection-modal-buttons-x[i] = {
+      expand MODAL-X-VAR + descend {
+        # Initial 1 to shift the modal frame
+        1 + { BUTTON-WIDTH * i } + { SPACE-BETWEEN * { i + 1 } }
+      }
+    }
+
+    i @+=! 1
+  }
+}
+
+macro "button-selection-modal-option-value-by-label" args options-spec by-label {
+  macro-assert { type-of options-spec == expr }
+  macro-assert { expr-is-seq options-spec }
+  macro-assert { type-of by-label == s }
+
+  BUTTONS-COUNT @=! expr-size options-spec
+  macro-assert { BUTTONS-COUNT > 0 }
+  macro-assert { BUTTONS-COUNT <= MAX-BUTTONS-AMOUNT }
+
+  i @= 0
+  found-value @=! u32-max
+  macro-while { id { found-value == u32-max } && { i < BUTTONS-COUNT } } seq {
+    option-spec @= expr-get options-spec i
+
+    label @= 0
+    value @= 0
+    is-default @= 0
+
+    expand-macro "parse-option-spec" {
+      expand option-spec
+      descend { define-ref "label" }
+      descend { define-ref "value" }
+      descend { define-ref "is-default" }
+    }
+
+    macro-if { label == by-label } then { found-value @=! value }
+
+    i @+=! 1
+  }
+
+  macro-if { found-value < u32-max } then {
+    descend found-value
+  } else {
+    error {
+      "Could not find value by label "; show label
+      " in the options spec: "; show options-spec
+    }
+  }
+}
+
+# Draw either modal frame + buttons or just buttons.
+#
+# Does not draw any text in the modal, only buttons.
+#
+# Does not automatically flush the buffer to stdout.
+#
+# Set `draw-modal-frame` to false if frame is already drawn.
+fn "draw-button-selection-modal" immutable-args draw-modal-frame from-idx-ref buf-idx-ref do {
+  when-defined "ENABLE-ASSERTS" {
+    assert { type-of draw-modal-frame == u32 } # boolean flag
+    assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
+    assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
+    assert { button-selection-modal-options-count > 0 }
+  }
+
+  local "buf-idx" { get buf-idx-ref }
+  local "from-idx" { get from-idx-ref }
+  defer do {
+    set from-idx-ref from-idx
+    set buf-idx-ref buf-idx
+  }
+
+  if draw-modal-frame {
+    draw-modal-frame {
+      var-ref "from-idx"
+      var-ref "buf-idx"
+    }
+  }
+
+  local "i" 0
+  repeat button-selection-modal-options-count do {
+    defer { i += 1 }
+    local "button-x" button-selection-modal-buttons-x[i]
+    expand-macro "put-cursor" buf-idx button-x button-selection-modal-buttons-y
+    if {
+       button-selection-modal-values[i] == button-selection-modal-selected-option-value
+    } do {
+      local "button-label" button-selection-modal-labels-selected[i]
+      expand-macro "draw" buf-idx {
+        id TC-BUTTON-SELECTION-MODAL-SELECTED-BUTTON-BG
+        id TC-BUTTON-SELECTION-MODAL-SELECTED-BUTTON-FG
+        id TC-BOLD
+        id button-label
+      }
+    } else do {
+      local "button-label" button-selection-modal-labels[i]
+      expand-macro "draw" buf-idx {
+        id TC-BUTTON-SELECTION-MODAL-BUTTON-BG
+        id TC-BUTTON-SELECTION-MODAL-BUTTON-FG
+        id button-label
+      }
+    }
+  }
+}
+
+BUTTON-SELECTION-MODAL-NOP :=! u32-max
+BUTTON-SELECTION-MODAL-CANCEL :=! { u32-max - 1 }
+
+# Handle button selection.
+#
+# Returns button associated numeric value (see `button-selection-modal-values`)
+# when selected option is confirmed (Enter or Space is pressed).
+#
+# Returns `BUTTON-SELECTION-MODAL-NOP` when no action detected
+# (e.g. attempt to confirm selected option while no option is selected;
+# possible scenario when there is no default selected option provided).
+#
+# Returns `BUTTON-SELECTION-MODAL-CANCEL` when modal/selection is cancelled
+# (Escape is pressed). Caller can treat this as no-op when the modal should not
+# be cancellable.
+#
+# On confirmed option or canceled modal/selection it does not redraw anything.
+fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-key-pressed key do {
+  when-defined "ENABLE-ASSERTS" {
+    assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
+    assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
+    assert { button-selection-modal-options-count > 0 }
+  }
+
+  local "buf-idx" { get buf-idx-ref }
+  local "from-idx" { get from-idx-ref }
+  defer do {
+    set from-idx-ref from-idx
+    set buf-idx-ref buf-idx
+  }
+
+  ACTIONS := expand-macro "mk-actions" {
+    id CANCEL
+    id CONFIRM-OPTION
+    id FOCUS-NEXT-OPTION
+  }
+  macro "action" args action {
+    expand-macro "get-action-num" { expand ACTIONS; id action }
+  }
+
+  local "action" { expand-macro "action" NOP }
+
+  if is-key-pressed {
+    if { key == descend K-ESCAPE } then {
+      action = expand-macro "action" CANCEL
+    } else if {
+      id { key == descend K-SPACE }
+      || { key == descend K-ENTER }
+    } then {
+      action = expand-macro "action" CONFIRM-OPTION
+    } else {
+      action = expand-macro "action" FOCUS-NEXT-OPTION
+    }
+  }
+
+  if { action == expand-macro "action" CANCEL } then {
+    return { descend BUTTON-SELECTION-MODAL-CANCEL }
+  } else if { action == expand-macro "action" FOCUS-NEXT-OPTION } do {
+
+    if { button-selection-modal-selected-option-value == descend u32 } then {
+      button-selection-modal-selected-option-value = button-selection-modal-values[0]
+    } else do {
+
+      local "i" 0
+      repeat button-selection-modal-options-count do {
+        defer { i += 1 }
+        if {
+          button-selection-modal-selected-option-value == button-selection-modal-values[i]
+        } then {
+          leave 2 i
+        } else {
+          id u32-max # not a match
+        }
+      }
+
+      with-context _ {
+        if _ == u32-max {
+          fail-poly "Could not find index of value " button-selection-modal-selected-option-value
+        }
+        id { get-context } + 1
+        if _ < button-selection-modal-options-count { _ } else { 0 }
+        button-selection-modal-selected-option-value = button-selection-modal-values[_]
+      }
+    }
+
+    draw-button-selection-modal {
+      descend false
+      var-ref "from-idx"
+      var-ref "buf-idx"
+    }
+
+    expand-macro "draw-flush-slice" from-idx buf-idx
+    return { descend BUTTON-SELECTION-MODAL-NOP }
+
+  } else if {
+    id { action == expand-macro "action" CONFIRM-OPTION }
+    && { button-selection-modal-selected-option-value != descend u32 }
+  } then {
+    return button-selection-modal-selected-option-value
+  } else {
+    return { descend BUTTON-SELECTION-MODAL-NOP }
+  }
+}

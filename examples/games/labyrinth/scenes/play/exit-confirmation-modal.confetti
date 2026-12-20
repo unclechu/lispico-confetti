@@ -16,221 +16,97 @@ include "goodbye-modal.confetti"
 var "scene-play-is-confirming-exit" 0
 var "scene-play-exit-confirmation-modal-drawn" 0
 
-TC-MODAL-BUTTON-BG := descend TC-BG-BLACK
-TC-MODAL-BUTTON-FG := descend TC-FG-BLUE
-TC-SELECTED-MODAL-BUTTON-BG := descend TC-BG-BLUE
-TC-SELECTED-MODAL-BUTTON-FG := descend TC-FG-BLACK
+YES-LABEL := "EXIT"
+NO-LABEL := "STAY"
 
-SELECTED-OPTION-VAR := scene-play-exit-confirmation-modal-selected-option
-SELECTED-OPTION-DEFAULT := 1
-var { descend { stringify SELECTED-OPTION-VAR }; descend SELECTED-OPTION-DEFAULT }
-OPTION-YES := 0
-OPTION-NO := 1
+OPTIONS-SPEC := seq {
+  option { label { descend YES-LABEL }; value { expand-macro "auto-increment-next-value" } }
+  option { label { descend NO-LABEL }; value { expand-macro "auto-increment-next-value" }; default }
+}
 
 fn "scene-play-exit-confirmation-modal" args is-key-pressed key do {
-  ACTIONS := expand-macro "mk-actions" {
-    id CANCEL
-    id CONFIRM-OPTION
-    id FOCUS-NEXT-OPTION
-  }
-  macro "action" args action {
-    expand-macro "get-action-num" { expand ACTIONS; id action }
-  }
-
-  local "action" { expand-macro "action" NOP }
-
-  if is-key-pressed {
-    if { key == descend K-ESCAPE } then {
-      action = expand-macro "action" CANCEL
-    } else if {
-      id { key == descend K-SPACE }
-      || { key == descend K-ENTER }
-    } then {
-      action = expand-macro "action" CONFIRM-OPTION
-    } else {
-      action = expand-macro "action" FOCUS-NEXT-OPTION
-    }
-  }
-
   local "buf-idx" 0
   local "from-idx" buf-idx
 
   macro "reset" args {
     scene-play-is-confirming-exit = descend false
-    set { descend { stringify SELECTED-OPTION-VAR }; descend SELECTED-OPTION-DEFAULT }
-  }
-
-  local-label "again"
-  if { action == expand-macro "action" CANCEL } do {
-
-    expand-macro "reset"
-    return { descend SCENE-PLAY-ID }
-
-  } else if { id scene-play-exit-confirmation-modal-drawn } then {
-
-    if { action == expand-macro "action" FOCUS-NEXT-OPTION } do {
-
-      set {
-        descend { stringify SELECTED-OPTION-VAR }
-        id { expand SELECTED-OPTION-VAR + 1 } % 2
-      }
-      scene-play-draw-exit-confirmation-modal-buttons {
-        var-ref "from-idx"
-        var-ref "buf-idx"
-      }
-      expand-macro "draw-flush-slice" from-idx buf-idx
-      return { descend SCENE-PLAY-ID }
-
-    } else if { action == expand-macro "action" CONFIRM-OPTION } then {
-
-      if { expand SELECTED-OPTION-VAR == descend OPTION-YES } do {
-
-        scene-play-draw-goodbye-modal
-
-        expand-macro "reset"
-        return { descend SCENE-EXIT-ID }
-
-      } else if { expand SELECTED-OPTION-VAR == descend OPTION-NO } do {
-        action = expand-macro "action" CANCEL
-        goto again
-      }
-
+    button-selection-modal-selected-option-value = {
+      id button-selection-modal-default-selected-option-value
     }
   }
 
   if { not scene-play-exit-confirmation-modal-drawn } do {
     defer { scene-play-exit-confirmation-modal-drawn = descend true }
-    scene-play-draw-exit-confirmation-modal {
+
+    expand-macro "init-button-selection-modal" { expand OPTIONS-SPEC }
+
+    draw-button-selection-modal {
+      descend true
       var-ref "from-idx"
       var-ref "buf-idx"
     }
-  }
 
-  return { descend SCENE-PLAY-ID }
-}
-freeze "scene-play-exit-confirmation-modal"
-
-fn "scene-play-draw-exit-confirmation-modal" immutable-args from-idx-ref buf-idx-ref do {
-  when-defined "ENABLE-ASSERTS" {
-    assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
-    assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
-  }
-
-  local "from-idx" { get from-idx-ref }
-  local "buf-idx" { get buf-idx-ref }
-  defer do {
-    set from-idx-ref from-idx
-    set buf-idx-ref buf-idx
-  }
-
-  draw-modal-frame {
-    var-ref "from-idx"
-    var-ref "buf-idx"
-  }
-
-  MSG := "Would you like to exit?"
-  local "msg-x" {
-    expand MODAL-X-VAR + descend {
-      2 + { id { MODAL-WIDTH - 4 - str-size MSG } / 2 }
-    }
-  }
-  local "msg-y" { expand MODAL-Y-VAR + 2 }
-  expand-macro "put-cursor" buf-idx msg-x msg-y
-  expand-macro "draw" buf-idx TC-MODAL-BG TC-MODAL-FG { descend MSG }
-
-  scene-play-draw-exit-confirmation-modal-buttons {
-    var-ref "from-idx"
-    var-ref "buf-idx"
-  }
-
-  expand-macro "draw-flush-slice" from-idx buf-idx
-}
-freeze "scene-play-draw-exit-confirmation-modal"
-
-fn "scene-play-draw-exit-confirmation-modal-buttons" immutable-args from-idx-ref buf-idx-ref do {
-  when-defined "ENABLE-ASSERTS" {
-    assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
-    assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
-  }
-
-  BTN-YES := "EXIT"
-  BTN-NO := "NO"
-  BTN-WIDTH := 10
-
-  local "from-idx" { get from-idx-ref }
-  local "buf-idx" { get buf-idx-ref }
-  defer do {
-    set from-idx-ref from-idx
-    set buf-idx-ref buf-idx
-  }
-
-  macro "pad-btn-text" args is-selected btn-text {
-    macro-assert { type-of is-selected == u32 }
-    macro-assert { type-of btn-text == s }
-    btn-len @=! str-size btn-text
-    macro-assert { btn-len <= { BTN-WIDTH - 2 } }
-    pad-total @=! { BTN-WIDTH - 2 - btn-len }
-    lp @=! { pad-total / 2 }
-    rp @=! { pad-total - lp }
-    acc @=! " "
-    macro-repeat lp seq { acc @=! str acc " " }
-    macro-if is-selected {
-      acc @=! {
-        str acc {
-          "\\x1B["; stringify TC-UNDERLINE; "m"
-          id btn-text
-          "\\x1B["; stringify TC-NO-UNDERLINE; "m"
+    # Print the modal message
+    seq {
+      MSG := "Would you like to exit?"
+      local "msg-x" {
+        expand MODAL-X-VAR + descend {
+          # -4 to exclude modal frames (2) and add minimum padding (2)
+          # Initial 2 to account for minimum padding and frame.
+          2 + { id { MODAL-WIDTH - 4 - str-size MSG } / 2 }
         }
       }
-    } else {
-      acc @=! str acc btn-text
+      local "msg-y" { expand MODAL-Y-VAR + 2 } # + 2 for frame and padding
+      expand-macro "put-cursor" buf-idx msg-x msg-y
+      expand-macro "draw" buf-idx TC-MODAL-BG TC-MODAL-FG { descend MSG }
     }
-    macro-repeat rp seq { acc @=! str acc " " }
-    acc @=! str acc " "
-    descend acc
+
+    expand-macro "draw-flush-slice" from-idx buf-idx
   }
 
-  local "btns-y" { expand MODAL-Y-VAR + 4 }
-
-  SPACE-BETWEEN :=! { id { id { MODAL-WIDTH - 2 } - { BTN-WIDTH * 2 } } / 3 }
-
-  local "yes-btn-x" {
-    expand MODAL-X-VAR + descend { 1 + SPACE-BETWEEN }
-  }
-
-  local "no-btn-x" {
-    expand MODAL-X-VAR + descend { 1 + { SPACE-BETWEEN * 2 } + BTN-WIDTH }
-  }
-
-  macro "draw-btn" args is-selected btn-text {
-    macro-assert { type-of is-selected == u32 }
-    macro-assert { type-of btn-text == s }
-    macro-if is-selected seq {
-      expand-macro "draw" buf-idx {
-        id TC-SELECTED-MODAL-BUTTON-BG
-        id TC-SELECTED-MODAL-BUTTON-FG
-        id TC-BOLD
-        expand-macro "pad-btn-text" { descend true; id btn-text }
-      }
-    } else {
-      expand-macro "draw" buf-idx TC-MODAL-BUTTON-BG TC-MODAL-BUTTON-FG {
-        expand-macro "pad-btn-text" { descend false; id btn-text }
-      }
+  local "update-result" {
+    update-button-selection-modal {
+      var-ref "from-idx"
+      var-ref "buf-idx"
+      id is-key-pressed
+      id key
     }
   }
 
-  expand-macro "put-cursor" buf-idx yes-btn-x btns-y
-  if { expand SELECTED-OPTION-VAR == descend OPTION-YES } do {
-    expand-macro "draw-btn" { descend true; descend BTN-YES }
-  } else do {
-    expand-macro "draw-btn" { descend false; descend BTN-YES }
-  }
+  if { update-result == descend BUTTON-SELECTION-MODAL-NOP } then {
+    descend SCENE-PLAY-ID
+  } else if { update-result == descend BUTTON-SELECTION-MODAL-CANCEL } do {
+    expand-macro "reset"
+    descend SCENE-PLAY-ID
+  } else {
 
-  expand-macro "put-cursor" buf-idx no-btn-x btns-y
-  if { expand SELECTED-OPTION-VAR == descend OPTION-NO } do {
-    expand-macro "draw-btn" { descend true; descend BTN-NO }
-  } else do {
-    expand-macro "draw-btn" { descend false; descend BTN-NO }
+    if {
+      update-result == expand-macro {
+        "button-selection-modal-option-value-by-label"
+        expand OPTIONS-SPEC
+        descend YES-LABEL
+      }
+    } do {
+      scene-play-draw-goodbye-modal
+      expand-macro "reset"
+      descend SCENE-EXIT-ID
+    }
+
+    else if {
+      update-result == expand-macro {
+        "button-selection-modal-option-value-by-label"
+        expand OPTIONS-SPEC
+        descend NO-LABEL
+      }
+    } do {
+      expand-macro "reset"
+      descend SCENE-PLAY-ID
+    }
+
+    else {
+      fail-poly "Unexpected selected button option: " update-result
+    }
+
   }
 }
-freeze "scene-play-draw-exit-confirmation-modal-buttons"
+freeze "scene-play-exit-confirmation-modal"
