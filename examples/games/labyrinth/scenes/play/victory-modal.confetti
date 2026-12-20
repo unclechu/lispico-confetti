@@ -1,0 +1,119 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "../../../modules/auto-increment.confetti"
+
+include "../../draw.confetti"
+include "../../actions.confetti"
+include "../../scene-ids.confetti"
+
+include "goodbye-modal.confetti"
+
+var "scene-play-is-victory" { descend false }
+var "scene-play-victory-modal-drawn" { descend false }
+
+EXIT-LABEL := "EXIT"
+NEW-GAME-LABEL := "NEW GAME"
+
+OPTIONS-SPEC := seq {
+  option {
+    label { descend EXIT-LABEL }
+    value { expand-macro "auto-increment-next-value" }
+  }
+  option {
+    label { descend NEW-GAME-LABEL }
+    value { expand-macro "auto-increment-next-value" }
+    default
+  }
+}
+
+fn "scene-play-victory-modal" args is-key-pressed key do {
+  local "buf-idx" 0
+  local "from-idx" buf-idx
+
+  macro "reset" args {
+    scene-play-is-victory = descend false
+    button-selection-modal-selected-option-value = {
+      id button-selection-modal-default-selected-option-value
+    }
+  }
+
+  if { not scene-play-victory-modal-drawn } do {
+    defer { scene-play-victory-modal-drawn = descend true }
+
+    expand-macro "init-button-selection-modal" { expand OPTIONS-SPEC }
+
+    draw-button-selection-modal {
+      descend true
+      var-ref "from-idx"
+      var-ref "buf-idx"
+    }
+
+    # Print the modal message
+    seq {
+      MSG := "You successfully found the exit 🏆"
+      MSG-LEN :=! expand-macro "utf8-string-width" MSG
+      local "msg-x" {
+        expand MODAL-X-VAR + descend {
+          # -4 to exclude modal frames (2) and add minimum padding (2)
+          # Initial 2 to account for minimum padding and frame.
+          2 + { id { MODAL-WIDTH - 4 - MSG-LEN } / 2 }
+        }
+      }
+      local "msg-y" { expand MODAL-Y-VAR + 2 } # + 2 for frame and padding
+      expand-macro "put-cursor" buf-idx msg-x msg-y
+      expand-macro "draw" buf-idx TC-MODAL-BG TC-MODAL-FG { descend MSG }
+    }
+
+    expand-macro "draw-flush-slice" from-idx buf-idx
+  }
+
+  local "update-result" {
+    update-button-selection-modal {
+      var-ref "from-idx"
+      var-ref "buf-idx"
+      id is-key-pressed
+      id key
+    }
+  }
+
+  if {
+    # This modal is not cancellable.
+    id { update-result == descend BUTTON-SELECTION-MODAL-NOP }
+    || { update-result == descend BUTTON-SELECTION-MODAL-CANCEL }
+  } then {
+    descend SCENE-PLAY-ID
+  } else {
+
+    if {
+      update-result == expand-macro {
+        "button-selection-modal-option-value-by-label"
+        expand OPTIONS-SPEC
+        descend EXIT-LABEL
+      }
+    } do {
+      scene-play-draw-goodbye-modal
+      expand-macro "reset"
+      descend SCENE-EXIT-ID
+    }
+
+    else if {
+      update-result == expand-macro {
+        "button-selection-modal-option-value-by-label"
+        expand OPTIONS-SPEC
+        descend NEW-GAME-LABEL
+      }
+    } do {
+      expand-macro "reset"
+      scene-play # Restart the scene
+      descend SCENE-PLAY-ID
+    }
+
+    else {
+      fail-poly "Unexpected selected button option: " update-result
+    }
+
+  }
+}
+freeze "scene-play-victory-modal"

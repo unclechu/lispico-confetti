@@ -20,6 +20,7 @@ MOVE-DIRECTION-RIGHT := 3
 include "play/dfs-labyrinth.confetti"
 include "play/draw.confetti"
 include "play/exit-confirmation-modal.confetti"
+include "play/victory-modal.confetti"
 
 var "scene-play-player-x" 0
 var "scene-play-player-y" 0
@@ -29,6 +30,9 @@ var "scene-play-last-move-successful" { descend false }
 fn "scene-play" do {
   scene-play-is-confirming-exit = descend false
   scene-play-exit-confirmation-modal-drawn = descend false
+
+  scene-play-is-victory = descend false
+  scene-play-victory-modal-drawn = descend false
 
   local "buf-idx" 0
   local "from-idx" buf-idx
@@ -121,6 +125,31 @@ fn "scene-play-update" args is-key-pressed key do {
     }
 
     scene-play-exit-confirmation-modal-drawn = descend false
+  }
+
+  if scene-play-is-victory do {
+
+    return { scene-play-victory-modal { expand ARGS-TO-FORWARD } }
+
+  } else if scene-play-victory-modal-drawn do {
+
+    # Restore the area that was drawn over for by the modal
+    scene-play-draw {
+      expand MODAL-X-VAR
+      expand MODAL-Y-VAR
+      descend MODAL-WIDTH
+      descend MODAL-HEIGHT
+    }
+
+    scene-play-victory-modal-drawn = descend false
+  }
+
+  if {
+    id { scene-play-player-x == dfs-labyrinth-exit-x }
+    && { scene-play-player-y == dfs-labyrinth-exit-y }
+  } do {
+    scene-play-is-victory = descend true
+    return { descend SCENE-PLAY-ID }
   }
 
   ACTIONS := expand-macro "mk-actions" {

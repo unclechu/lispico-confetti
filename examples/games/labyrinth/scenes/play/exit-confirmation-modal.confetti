@@ -2,10 +2,7 @@
 
 instruction "include-once"
 
-include "../../../modules/mk-const-arr.confetti"
-include "../../../modules/key-codes.confetti"
-include "../../../modules/text-graphics.confetti"
-include "../../../modules/terminal-colors/color-constants.confetti"
+include "../../../modules/auto-increment.confetti"
 
 include "../../draw.confetti"
 include "../../actions.confetti"
@@ -13,8 +10,8 @@ include "../../scene-ids.confetti"
 
 include "goodbye-modal.confetti"
 
-var "scene-play-is-confirming-exit" 0
-var "scene-play-exit-confirmation-modal-drawn" 0
+var "scene-play-is-confirming-exit" { descend false }
+var "scene-play-exit-confirmation-modal-drawn" { descend false }
 
 YES-LABEL := "EXIT"
 NO-LABEL := "STAY"
