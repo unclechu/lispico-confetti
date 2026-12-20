@@ -11,9 +11,9 @@ include "../../draw.confetti"
 include "dfs-labyrinth.confetti"
 
 TC-ENTRANCE-BG := descend TC-BG-GREEN
-TC-ENTRANCE-FG := descend TC-FG-WHITE
+TC-ENTRANCE-FG := descend TC-FG-BLACK # For a player
 TC-EXIT-BG := descend TC-BG-RED
-TC-EXIT-FG := descend TC-FG-WHITE
+TC-EXIT-FG := descend TC-FG-WHITE # For a player
 
 TC-WALL-BG := descend TC-BG-BLACK
 TC-WALL-FG := descend TC-FG-BLUE
@@ -28,8 +28,6 @@ TG-WALL := expand TG-BOX-CROSS
 # R — Connect with right direction.
 # LDUR is ordered as HJKL.
 TG-WALLS-MAP := seq {
-  # TG-WALL-LDUR := expand TG-BOX-CROSS
-  # TG-FRAME-LDUR := expand TG-DBOX-CROSS
   seq { "LDUR"; "CROSS" }
 
   seq { "L"; "HORIZONTAL" }
@@ -125,6 +123,29 @@ macro "binary-connection-to-symbol" args wall-kind binary-connection {
 
   } else {
     fail "The wall connection check is not exhaustive"
+  }
+}
+
+TG-PLAYER-LEFT := expand TG-SOLID-LEFT-TRIANGLE
+TG-PLAYER-DOWN := expand TG-SOLID-DOWN-TRIANGLE
+TG-PLAYER-UP := expand TG-SOLID-UP-TRIANGLE
+TG-PLAYER-RIGHT := expand TG-SOLID-RIGHT-TRIANGLE
+
+TC-PLAYER-FG := descend TC-FG-WHITE
+TC-PLAYER-CANT-MOVE-FG := descend TC-FG-RED
+
+macro "player-move-direction-to-symbol" args direction {
+  macro-assert { id { type-of direction == u32 } || { type-of direction == name } }
+  if { direction == descend MOVE-DIRECTION-LEFT } then {
+    expand TG-PLAYER-LEFT
+  } else if { direction == descend MOVE-DIRECTION-DOWN } then {
+    expand TG-PLAYER-DOWN
+  } else if { direction == descend MOVE-DIRECTION-UP } then {
+    expand TG-PLAYER-UP
+  } else if { direction == descend MOVE-DIRECTION-RIGHT } then {
+    expand TG-PLAYER-RIGHT
+  } else {
+    fail-poly "Unexpected player move direction: " direction
   }
 }
 
@@ -354,11 +375,31 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
   # Cut out (from the screen frame) and mark entrance.
   expand-macro "put-cursor" buf-idx dfs-labyrinth-entrance-x dfs-labyrinth-entrance-y
-  expand-macro "draw" buf-idx TC-ENTRANCE-BG " "
+  if {
+    id { scene-play-player-x == dfs-labyrinth-entrance-x }
+    && { scene-play-player-y == dfs-labyrinth-entrance-y }
+  } do {
+    local "player-symbol" {
+      expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
+    }
+    expand-macro "draw" buf-idx TC-ENTRANCE-BG TC-ENTRANCE-FG player-symbol
+  } else do {
+    expand-macro "draw" buf-idx TC-ENTRANCE-BG " "
+  }
 
   # Cut out (from the screen frame) and mark exit.
   expand-macro "put-cursor" buf-idx dfs-labyrinth-exit-x dfs-labyrinth-exit-y
-  expand-macro "draw" buf-idx TC-EXIT-BG " "
+  if {
+    id { scene-play-player-x == dfs-labyrinth-exit-x }
+    && { scene-play-player-y == dfs-labyrinth-exit-y }
+  } do {
+    local "player-symbol" {
+      expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
+    }
+    expand-macro "draw" buf-idx TC-EXIT-BG TC-EXIT-FG player-symbol
+  } else do {
+    expand-macro "draw" buf-idx TC-EXIT-BG " "
+  }
 
   expand-macro "draw-flush-slice" from-idx buf-idx
 }

@@ -12,9 +12,19 @@ include "../draw.confetti"
 include "../actions.confetti"
 include "../scene-ids.confetti"
 
+MOVE-DIRECTION-LEFT := 0
+MOVE-DIRECTION-DOWN := 1
+MOVE-DIRECTION-UP := 2
+MOVE-DIRECTION-RIGHT := 3
+
 include "play/dfs-labyrinth.confetti"
 include "play/draw.confetti"
 include "play/exit-confirmation-modal.confetti"
+
+var "scene-play-player-x" 0
+var "scene-play-player-y" 0
+var "scene-play-last-move-direction" 0 # HJLK/0123 order, ←↓↑→
+var "scene-play-last-move-success" { descend false }
 
 fn "scene-play" do {
   scene-play-is-confirming-exit = descend false
@@ -55,6 +65,31 @@ fn "scene-play" do {
   }
 
   dfs-labyrinth-generate
+
+  # Place player at the entrace point
+  seq {
+    scene-play-player-x = dfs-labyrinth-entrance-x
+    scene-play-player-y = dfs-labyrinth-entrance-y
+    scene-play-last-move-success = descend true
+    scene-play-last-move-direction = do {
+      # X
+      if dfs-labyrinth-entrance-axis == 0 {
+        if dfs-labyrinth-entrance-side == 0 {
+          descend MOVE-DIRECTION-DOWN
+        } else {
+          descend MOVE-DIRECTION-UP
+        }
+      }
+      # Y
+      else {
+        if dfs-labyrinth-entrance-side == 0 {
+          descend MOVE-DIRECTION-RIGHT
+        } else {
+          descend MOVE-DIRECTION-LEFT
+        }
+      }
+    }
+  }
 
   scene-play-draw 0 0 { terminal-size[0]; terminal-size[1] }
 }
