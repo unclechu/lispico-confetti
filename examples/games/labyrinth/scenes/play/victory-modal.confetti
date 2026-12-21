@@ -78,6 +78,16 @@ fn "scene-play-victory-modal" args is-key-pressed key do {
     }
   }
 
+  macro "is-label" args label {
+    macro-assert { type-of label == name }
+    macro-assert { kind-of { stringify label } == var-kind }
+    update-result == expand-macro {
+      "button-selection-modal-option-value-by-label"
+      expand OPTIONS-SPEC
+      descend label
+    }
+  }
+
   if {
     # This modal is not cancellable.
     id { update-result == descend BUTTON-SELECTION-MODAL-NOP }
@@ -86,31 +96,15 @@ fn "scene-play-victory-modal" args is-key-pressed key do {
     descend SCENE-PLAY-ID
   } else {
 
-    if {
-      update-result == expand-macro {
-        "button-selection-modal-option-value-by-label"
-        expand OPTIONS-SPEC
-        descend EXIT-LABEL
-      }
-    } do {
+    if { expand-macro "is-label" EXIT-LABEL } do {
       scene-play-draw-goodbye-modal
       expand-macro "reset"
       descend SCENE-EXIT-ID
-    }
-
-    else if {
-      update-result == expand-macro {
-        "button-selection-modal-option-value-by-label"
-        expand OPTIONS-SPEC
-        descend NEW-GAME-LABEL
-      }
-    } do {
+    } else if { expand-macro "is-label" NEW-GAME-LABEL } do {
       expand-macro "reset"
       scene-play # Restart the scene
       descend SCENE-PLAY-ID
-    }
-
-    else {
+    } else {
       fail-poly "Unexpected selected button option: " update-result
     }
 

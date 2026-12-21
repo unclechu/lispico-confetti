@@ -14,10 +14,12 @@ var "scene-play-is-confirming-exit" { descend false }
 var "scene-play-exit-confirmation-modal-drawn" { descend false }
 
 YES-LABEL := "EXIT"
+NEW-GAME-LABEL := "NEW GAME"
 NO-LABEL := "STAY"
 
 OPTIONS-SPEC := seq {
   option { label { descend YES-LABEL }; value { expand-macro "auto-increment-next-value" } }
+  option { label { descend NEW-GAME-LABEL }; value { expand-macro "auto-increment-next-value" } }
   option { label { descend NO-LABEL }; value { expand-macro "auto-increment-next-value" }; default }
 }
 
@@ -70,6 +72,16 @@ fn "scene-play-exit-confirmation-modal" args is-key-pressed key do {
     }
   }
 
+  macro "is-label" args label {
+    macro-assert { type-of label == name }
+    macro-assert { kind-of { stringify label } == var-kind }
+    update-result == expand-macro {
+      "button-selection-modal-option-value-by-label"
+      expand OPTIONS-SPEC
+      descend label
+    }
+  }
+
   if { update-result == descend BUTTON-SELECTION-MODAL-NOP } then {
     descend SCENE-PLAY-ID
   } else if { update-result == descend BUTTON-SELECTION-MODAL-CANCEL } do {
@@ -77,30 +89,18 @@ fn "scene-play-exit-confirmation-modal" args is-key-pressed key do {
     descend SCENE-PLAY-ID
   } else {
 
-    if {
-      update-result == expand-macro {
-        "button-selection-modal-option-value-by-label"
-        expand OPTIONS-SPEC
-        descend YES-LABEL
-      }
-    } do {
+    if { expand-macro "is-label" YES-LABEL } do {
       scene-play-draw-goodbye-modal
       expand-macro "reset"
       descend SCENE-EXIT-ID
-    }
-
-    else if {
-      update-result == expand-macro {
-        "button-selection-modal-option-value-by-label"
-        expand OPTIONS-SPEC
-        descend NO-LABEL
-      }
-    } do {
+    } else if { expand-macro "is-label" NO-LABEL } do {
       expand-macro "reset"
       descend SCENE-PLAY-ID
-    }
-
-    else {
+    } else if { expand-macro "is-label" NEW-GAME-LABEL } do {
+      expand-macro "reset"
+      scene-play # Restart the scene
+      descend SCENE-PLAY-ID
+    } else {
       fail-poly "Unexpected selected button option: " update-result
     }
 
