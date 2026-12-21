@@ -87,6 +87,21 @@ See the [entry point](examples/games/labyrinth.confetti),
 See also [examples](examples) for smaller programs demonstrating
 individual language features.
 
+#### Inspecting the generated Lispico expressions
+
+You can also inspect the fully expanded program in Lispico's native
+S-expression syntax, after all parse-time metaprogramming has taken place:
+
+```sh
+./lispico-confetti \
+  --debug-expressions \
+  --debug-expressions-renderer=lispico \
+  examples/games/labyrinth.confetti
+```
+
+See [Debugging expanded expressions](#debugging-expanded-expressions)
+for more details.
+
 ## Build and run
 
 For a local build, initialize the Git submodules first:
