@@ -9,11 +9,6 @@ This frontend uses **Confetti’s native `{ … }` blocks exclusively** for nest
 expressions. It does not enable Confetti’s parenthesized-expression extension,
 and it does not tokenize or parse expression strings independently.
 
-See [examples](examples) for runnable programs,
-[examples/ported-lispico-examples](examples/ported-lispico-examples) for all
-original Lispico examples ported to Confetti syntax, and
-[examples/fail](examples/fail) for expected translation failures.
-
 ## Relationship to Lispico
 
 Lispico Confetti is an alternative **frontend**, not another implementation
@@ -29,6 +24,68 @@ become available here too, although some may need additional translation rules.
 For the complete feature set and runtime documentation, consult
 **[Lispico’s README](https://github.com/unclechu/lispico#readme)**. This README
 concentrates on expressing Lispico programs using Confetti syntax.
+
+## Example programs
+
+### Labyrinth
+
+[Labyrinth](examples/games/labyrinth.confetti) is a fully playable terminal
+game written entirely in Lispico Confetti. Find your way through a
+procedurally generated labyrinth and reach the exit.
+
+![Labyrinth — Intro screen](https://raw.githubusercontent.com/unclechu/lispico-confetti/2d38d6fc3f798d935bfdc076e79beebeaa24b82a/labyrinth-game/labyrinth-intro-screen-small.gif)
+
+The game demonstrates how various features of the language can be combined
+to build a complete interactive application:
+
+- User-defined functions and macros.
+- Extensive parse-time metaprogramming, including expression inspection
+  and manipulation, macro expansion, loops, conditional code generation
+  and evaluation of parse-time expressions.
+- Modular program organization across multiple source files using
+  `include` and `instruction "include-once"`.
+- Host instructions for configuring interpreter storage capacity.
+- Typed arrays, mutable strings and manually managed reusable buffers.
+- Pseudorandom number generation and procedural labyrinth generation
+  using randomized depth-first search (DFS).
+- Interactive terminal I/O, ANSI escape sequences, Unicode text graphics
+  and terminal column width calculation.
+
+The game also makes extensive use of metaprogramming to move computations
+from runtime to parse time. For example, the display widths of static
+Unicode strings are calculated while parsing the program.
+
+![Labyrinth — Gameplay](https://raw.githubusercontent.com/unclechu/lispico-confetti/2d38d6fc3f798d935bfdc076e79beebeaa24b82a/labyrinth-game/labyrinth-gameplay-small.gif)
+
+Every new game generates a different labyrinth. You can switch between
+two wall rendering styles at any time.
+
+| Key                        | Action                                            |
+| ---                        | ---                                               |
+| `Enter`                    | Start playing                                     |
+| `HJKL`, `WASD`, arrow keys | Move                                              |
+| `G`                        | Toggle wall rendering style                       |
+| `Esc`, `Q`                 | Open the exit confirmation dialog during gameplay |
+
+Run it from the repository root after [building](#build-and-run)
+the interpreter:
+
+```sh
+./lispico-confetti examples/games/labyrinth.confetti
+```
+
+Or run it directly if you have `lispico-confetti` in your `PATH`:
+
+```sh
+examples/games/labyrinth.confetti
+```
+
+See the [entry point](examples/games/labyrinth.confetti),
+[game implementation](examples/games/labyrinth) and
+[shared modules](examples/games/modules) for the complete source code.
+
+See also [examples](examples) for smaller programs demonstrating
+individual language features.
 
 ## Build and run
 
