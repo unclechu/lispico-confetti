@@ -1,0 +1,14 @@
+# Nix default build artifacts
+result
+result-*
+
+# Archives
+*.zip
+*.tar
+*.gz
+
+# direnv configuration
+.envrc
+
+# Temporary development patches
+*.patch
