@@ -8,6 +8,7 @@ K-SPACE := 32
 K-TAB := 9
 
 K-Q := 113
+K-G := 103
 
 # HJKL key codes
 K-H := 104

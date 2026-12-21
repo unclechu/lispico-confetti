@@ -69,12 +69,29 @@ const "scene-intro-logo-pos-y-last" {
 TC-INTRO-BG := TC-BG-BLACK
 TC-INTRO-FG := TC-FG-BLUE
 
+TC-INTRO-BG-INV := TC-BG-BLUE
+TC-INTRO-FG-INV := TC-FG-WHITE
+
 # Foreground for the logo is randomized
 TC-INTRO-LOGO-BG := TC-BG-WHITE
 
 MSG-PRE-LINE-1 := "Entrance — 1 | Exit — 2 | Player — 3 | Path is blocked — 4"
-MSG-PRE-LINE-1-LEN := expand-macro "utf8-string-width" MSG-PRE-LINE-1
+MSG-PRE-LINE-1-LEN :=! expand-macro "utf8-string-width" MSG-PRE-LINE-1
 MSG-PRE-LINES-TOTAL := 1
+
+macro "colors" var-args {
+  acc @= "\\x1B["
+  i @= 0
+  macro-repeat argc seq {
+    color :=! macro-get-arg i
+    macro-assert { type-of color == u32 }
+    macro-if i > 0 { acc @=! str acc ";" }
+    acc @=! str acc { descend { stringify color } }
+    i @+=! 1
+  }
+  acc @=! str acc "m"
+  descend acc
+}
 
 acc := ""
 i := 0
@@ -83,27 +100,27 @@ macro-repeat { str-size MSG-PRE-LINE-1 } seq {
 
   macro-if { char == str-char "1" } then {
     acc :=! str acc {
-      "\\x1B["; stringify TC-ENTRANCE-BG; "m";
+      expand-macro "colors" TC-ENTRANCE-BG
       " ";
-      "\\x1B["; stringify { descend TC-INTRO-BG }; "m"
+      expand-macro "colors" TC-INTRO-BG
     }
   } else macro-if { char == str-char "2" } then {
     acc :=! str acc {
-      "\\x1B["; stringify TC-EXIT-BG; "m"
+      expand-macro "colors" TC-EXIT-BG
       " "
-      "\\x1B["; stringify { descend TC-INTRO-BG }; "m"
+      expand-macro "colors" TC-INTRO-BG
     }
   } else macro-if { char == str-char "3" } then {
     acc :=! str acc {
-      "\\x1B["; stringify TC-PLAYER-FG; "m"
+      expand-macro "colors" TC-PLAYER-FG
       expr-get TG-PLAYER-RIGHT 1
-      "\\x1B["; stringify { descend TC-INTRO-FG }; "m"
+      expand-macro "colors" TC-INTRO-FG
     }
   } else macro-if { char == str-char "4" } then {
     acc :=! str acc {
-      "\\x1B["; stringify TC-PLAYER-CANT-MOVE-FG; "m";
+      expand-macro "colors" TC-PLAYER-CANT-MOVE-FG
       expr-get TG-PLAYER-RIGHT 1
-      "\\x1B["; stringify { descend TC-INTRO-FG }; "m"
+      expand-macro "colors" TC-INTRO-FG
     }
   } else {
     acc :=! str acc { str-from-chars char }
@@ -123,30 +140,87 @@ const "scene-intro-msg-pre-lines-y" {
   }
 }
 
-const "scene-intro-msg-pre-line-1-x" {
-  id { terminal-size[0] - descend MSG-PRE-LINE-1-LEN } / 2
+i := 1
+macro-repeat MSG-PRE-LINES-TOTAL seq {
+  const {
+    descend {
+      str "scene-intro-msg-pre-line-" { stringify i; "-x" }
+    }
+    id {
+      terminal-size[0] - descend {
+        get { str "MSG-PRE-LINE-" { stringify i; "-LEN" } }
+      }
+    } / 2
+  }
+  i :+=! 1
 }
 
+WALL-GRAPHICS-MSG-LINE := "MSG-POST-LINE-4"
+WALL-GRAPHICS-MSG-LINE-PREFIX := "Press G to toggle between "
+WALL-GRAPHICS-MSG-LINE-SIMPLE-WALLS := "simple walls graphics"
+WALL-GRAPHICS-MSG-LINE-INFIX := " or "
+WALL-GRAPHICS-MSG-LINE-CONNECTED-THIN-WALLS := "connected thin walls"
+
 MSG-POST-LINE-1 := "Press Q to exit"
-MSG-POST-LINE-1-LEN := str-size MSG-POST-LINE-1
+MSG-POST-LINE-1-LEN :=! str-size MSG-POST-LINE-1
 MSG-POST-LINE-2 := "Press ENTER to start playing"
-MSG-POST-LINE-2-LEN := str-size MSG-POST-LINE-2
+MSG-POST-LINE-2-LEN :=! str-size MSG-POST-LINE-2
 MSG-POST-LINE-3 := "When playing press HJKL / WASD / ←↓↑→ to walk"
-MSG-POST-LINE-3-LEN := expand-macro "utf8-string-width" MSG-POST-LINE-3
-MSG-POST-LINES-TOTAL := 3
+MSG-POST-LINE-3-LEN :=! expand-macro "utf8-string-width" MSG-POST-LINE-3
+MSG-POST-LINE-4 :=! str {
+  id WALL-GRAPHICS-MSG-LINE-PREFIX
+  id WALL-GRAPHICS-MSG-LINE-SIMPLE-WALLS
+  id WALL-GRAPHICS-MSG-LINE-INFIX
+  id WALL-GRAPHICS-MSG-LINE-CONNECTED-THIN-WALLS
+}
+MSG-POST-LINE-4-LEN :=! str-size MSG-POST-LINE-4
+MSG-POST-LINES-TOTAL := 4
+
+SIMPLE-WALL-GRAPHICS :=! str {
+  id WALL-GRAPHICS-MSG-LINE-PREFIX
+
+  expand-macro "colors" TC-BOLD TC-UNDERLINE TC-INTRO-FG-INV
+  id WALL-GRAPHICS-MSG-LINE-SIMPLE-WALLS
+  expand-macro "colors" TC-NORMAL-INTENSITY TC-NO-UNDERLINE TC-INTRO-FG
+
+  id WALL-GRAPHICS-MSG-LINE-INFIX
+
+  expand-macro "colors" TC-BOLD
+  id WALL-GRAPHICS-MSG-LINE-CONNECTED-THIN-WALLS
+  expand-macro "colors" TC-NORMAL-INTENSITY
+}
+
+CONNECTED-THIN-WALLS :=! str {
+  id WALL-GRAPHICS-MSG-LINE-PREFIX
+
+  expand-macro "colors" TC-BOLD
+  id WALL-GRAPHICS-MSG-LINE-SIMPLE-WALLS
+  expand-macro "colors" TC-NORMAL-INTENSITY
+
+  id WALL-GRAPHICS-MSG-LINE-INFIX
+
+  expand-macro "colors" TC-BOLD TC-UNDERLINE TC-INTRO-FG-INV
+  id WALL-GRAPHICS-MSG-LINE-CONNECTED-THIN-WALLS
+  expand-macro "colors" TC-NORMAL-INTENSITY TC-NO-UNDERLINE TC-INTRO-FG
+}
 
 const "scene-intro-msg-post-lines-y" {
   scene-intro-logo-pos-y-last + 2
 }
 
-const "scene-intro-msg-post-line-1-x" {
-  id { terminal-size[0] - descend MSG-POST-LINE-1-LEN } / 2
-}
-const "scene-intro-msg-post-line-2-x" {
-  id { terminal-size[0] - descend MSG-POST-LINE-2-LEN } / 2
-}
-const "scene-intro-msg-post-line-3-x" {
-  id { terminal-size[0] - descend MSG-POST-LINE-3-LEN } / 2
+i := 1
+macro-repeat MSG-POST-LINES-TOTAL seq {
+  const {
+    descend {
+      str "scene-intro-msg-post-line-" { stringify i; "-x" }
+    }
+    id {
+      terminal-size[0] - descend {
+        get { str "MSG-POST-LINE-" { stringify i; "-LEN" } }
+      }
+    } / 2
+  }
+  i :+=! 1
 }
 
 macro "normal-color" var-args {
@@ -272,16 +346,14 @@ fn "scene-intro" do {
 
   i := 1
   macro-repeat MSG-PRE-LINES-TOTAL seq {
-    local "x" {
-      descend { type name { str "scene-intro-msg-pre-line-" { stringify i; "-x" } } }
-    }
-
     local "y" {
       scene-intro-msg-pre-lines-y + descend { i - 1 }
     }
-
     # Make sure it does not draw over the frame.
     if y > 0 do {
+      local "x" {
+        descend { type name { str "scene-intro-msg-pre-line-" { stringify i; "-x" } } }
+      }
       expand-macro "put-cursor" buf-idx x y
       expand-macro "normal-color" { expand-from { str "MSG-PRE-LINE-" { stringify i } } }
     }
@@ -290,18 +362,25 @@ fn "scene-intro" do {
 
   i := 1
   macro-repeat MSG-POST-LINES-TOTAL seq {
-    local "x" {
-      descend { type name { str "scene-intro-msg-post-line-" { stringify i; "-x" } } }
-    }
-
     local "y" {
       scene-intro-msg-post-lines-y + descend { i - 1 }
     }
-
     # Make sure it does not draw over the frame.
     if y < terminal-last-row do {
+      local "x" {
+        descend { type name { str "scene-intro-msg-post-line-" { stringify i; "-x" } } }
+      }
       expand-macro "put-cursor" buf-idx x y
-      expand-macro "normal-color" { expand-from { str "MSG-POST-LINE-" { stringify i } } }
+      MSG-LINE-VAR :=! str "MSG-POST-LINE-" { stringify i }
+      macro-if MSG-LINE-VAR == WALL-GRAPHICS-MSG-LINE {
+        if scene-play-simple-walls-renderer do {
+          expand-macro "normal-color" { descend SIMPLE-WALL-GRAPHICS }
+        } else do {
+          expand-macro "normal-color" { descend CONNECTED-THIN-WALLS }
+        }
+      } else {
+        expand-macro "normal-color" { expand-from MSG-LINE-VAR }
+      }
     }
     i :+=! 1
   }
@@ -317,7 +396,7 @@ fn "scene-intro-update" args is-key-pressed key do {
     assert { type-of key == u32 }
   }
 
-  ACTIONS := expand-macro "mk-actions" QUIT START
+  ACTIONS := expand-macro "mk-actions" QUIT START WALLS-GRAPHICS-TOGGLE
   macro "action" args action {
     expand-macro "get-action-num" { expand ACTIONS; id action }
   }
@@ -328,6 +407,7 @@ fn "scene-intro-update" args is-key-pressed key do {
   if is-key-pressed {
     if { key == descend K-Q } then { action = expand-macro "action" QUIT }
     else if { key == descend K-ENTER } then { action = expand-macro "action" START }
+    else if { key == descend K-G } then { action = expand-macro "action" WALLS-GRAPHICS-TOGGLE }
   }
 
   # Action handling
@@ -335,6 +415,8 @@ fn "scene-intro-update" args is-key-pressed key do {
     return { descend SCENE-EXIT-ID }
   } else if { action == expand-macro "action" START } then {
     return { descend SCENE-PLAY-ID }
+  } else if { action == expand-macro "action" WALLS-GRAPHICS-TOGGLE } then {
+    scene-play-simple-walls-renderer = not scene-play-simple-walls-renderer
   }
 
   # Animate the logo
@@ -364,10 +446,35 @@ fn "scene-intro-update" args is-key-pressed key do {
 
       row += 1
     }
-
-    # Print the colors update at once.
-    expand-macro "draw-flush-slice" from-idx buf-idx
   }
+
+  # Update the dynamic POST messages
+  i := 1
+  macro-repeat MSG-POST-LINES-TOTAL seq {
+    MSG-LINE-VAR :=! str "MSG-POST-LINE-" { stringify i }
+
+    macro-if MSG-LINE-VAR == WALL-GRAPHICS-MSG-LINE seq {
+      local "y" {
+        scene-intro-msg-post-lines-y + descend { i - 1 }
+      }
+      # Make sure it does not draw over the frame.
+      if y < terminal-last-row do {
+        local "x" {
+          descend { type name { str "scene-intro-msg-post-line-" { stringify i; "-x" } } }
+        }
+        expand-macro "put-cursor" buf-idx x y
+        if scene-play-simple-walls-renderer do {
+          expand-macro "normal-color" { descend SIMPLE-WALL-GRAPHICS }
+        } else do {
+          expand-macro "normal-color" { descend CONNECTED-THIN-WALLS }
+        }
+      }
+    }
+    i :+=! 1
+  }
+
+  # Print the entire update at once
+  expand-macro "draw-flush-slice" from-idx buf-idx
 
   return { descend SCENE-INTRO-ID } # Staying on this scene
 }

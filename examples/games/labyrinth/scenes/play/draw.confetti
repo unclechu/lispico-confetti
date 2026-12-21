@@ -85,17 +85,21 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
             expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-TOP-RIGHT
           } else do {
 
-            local "connect" 0b1001
-
-            # Check down direction
-            local "dfs-x" { col - 1 }
-            if { dfs-labyrinth-grid[dfs-x] == 0 } then { connect |= 0b0100 }
-
             local "wall-symbol" {
-              if { id { connect & 0b0100 } == 0 } then {
+              if scene-play-simple-walls-renderer {
                 expand TG-DBOX-HORIZONTAL
-              } else {
-                expand-macro "binary-connection-to-symbol" FRAME connect
+              } else do {
+                local "connect" 0b1001
+
+                # Check down direction
+                local "dfs-x" { col - 1 }
+                if { dfs-labyrinth-grid[dfs-x] == 0 } then { connect |= 0b0100 }
+
+                if { id { connect & 0b0100 } == 0 } then {
+                  expand TG-DBOX-HORIZONTAL
+                } else {
+                  expand-macro "binary-connection-to-symbol" FRAME connect
+                }
               }
             }
 
@@ -111,22 +115,27 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
             expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-BOTTOM-RIGHT
           } else do {
 
-            local "connect" 0b1001
-
-            # Check up direction
-            local "dfs-x" { col - 1 }
-            local "dfs-y" { dfs-labyrinth-grid-height - 1 }
-            if {
-              dfs-labyrinth-grid[] {
-                expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y
-              } == 0
-            } then { connect |= 0b0010 }
-
             local "wall-symbol" {
-              if { id { connect & 0b0010 } == 0 } then {
+              if scene-play-simple-walls-renderer {
                 expand TG-DBOX-HORIZONTAL
-              } else {
-                expand-macro "binary-connection-to-symbol" FRAME connect
+              } else do {
+
+                local "connect" 0b1001
+
+                # Check up direction
+                local "dfs-x" { col - 1 }
+                local "dfs-y" { dfs-labyrinth-grid-height - 1 }
+                if {
+                  dfs-labyrinth-grid[] {
+                    expand-macro "dfs-labyrinth-grid-pos" dfs-x dfs-y
+                  } == 0
+                } then { connect |= 0b0010 }
+
+                if { id { connect & 0b0010 } == 0 } then {
+                  expand TG-DBOX-HORIZONTAL
+                } else {
+                  expand-macro "binary-connection-to-symbol" FRAME connect
+                }
               }
             }
 
@@ -173,7 +182,11 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
         local "wall-symbol" {
 
-          if col == 0 do {
+          if scene-play-simple-walls-renderer {
+
+            expand TG-DBOX-VERTICAL
+
+          } else if col == 0 do {
 
             # Check right direction
             if {
@@ -222,6 +235,11 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
       # Wall
       if { cell == 0 } do {
+        if scene-play-simple-walls-renderer do {
+          expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-MEDIUM-SHADE
+          leave 2
+        }
+
         local "connect" 0b0000 # 0bLDUR (0b1111 for all direction connections)
 
         # Check left direction

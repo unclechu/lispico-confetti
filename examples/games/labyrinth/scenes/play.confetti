@@ -27,6 +27,10 @@ var "scene-play-player-y" 0
 var "scene-play-last-move-direction" 0 # HJLK/0123 order, ←↓↑→
 var "scene-play-last-move-successful" { descend false }
 
+# True — Just solid cell filling blocks.
+# False — Text graphics with rendered connections.
+var "scene-play-simple-walls-renderer" { descend false }
+
 fn "scene-play" do {
   scene-play-is-confirming-exit = descend false
   scene-play-exit-confirmation-modal-drawn = descend false
@@ -158,6 +162,7 @@ fn "scene-play-update" args is-key-pressed key do {
     id MOVE-DOWN
     id MOVE-UP
     id MOVE-RIGHT
+    id WALLS-GRAPHICS-TOGGLE
   }
   macro "action" args action {
     expand-macro "get-action-num" { expand ACTIONS; id action }
@@ -169,6 +174,10 @@ fn "scene-play-update" args is-key-pressed key do {
   if is-key-pressed {
     if { key == descend K-Q } then {
       action = expand-macro "action" REQUEST-EXIT
+    }
+
+    else if { key == descend K-G } then {
+      action = expand-macro "action" WALLS-GRAPHICS-TOGGLE
     }
 
     # Read arrow keys
@@ -201,21 +210,20 @@ fn "scene-play-update" args is-key-pressed key do {
   }
 
   # Action handling
-  if { action == expand-macro "action" REQUEST-EXIT } do {
+  if { action == expand-macro "action" REQUEST-EXIT } then {
     scene-play-is-confirming-exit = descend true
-    return { descend SCENE-PLAY-ID }
-  } else if { action == expand-macro "action" MOVE-LEFT } do {
+  } else if { action == expand-macro "action" MOVE-LEFT } then {
     scene-play-move-left
-  } else if { action == expand-macro "action" MOVE-RIGHT } do {
+  } else if { action == expand-macro "action" MOVE-RIGHT } then {
     scene-play-move-right
-  } else if { action == expand-macro "action" MOVE-DOWN } do {
+  } else if { action == expand-macro "action" MOVE-DOWN } then {
     scene-play-move-down
-  } else if { action == expand-macro "action" MOVE-UP } do {
+  } else if { action == expand-macro "action" MOVE-UP } then {
     scene-play-move-up
+  } else if { action == expand-macro "action" WALLS-GRAPHICS-TOGGLE } do {
+    scene-play-simple-walls-renderer = not scene-play-simple-walls-renderer
+    scene-play-draw 0 0 { terminal-size[0]; terminal-size[1] }
   }
-
-  local "buf-idx" 0
-  local "from-idx" buf-idx
 
   return { descend SCENE-PLAY-ID }
 }
