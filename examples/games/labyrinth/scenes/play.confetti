@@ -172,16 +172,18 @@ fn "scene-play-update" args is-key-pressed key do {
     }
 
     # Read arrow keys
-    else if { key == descend K-ARROW-SEQ-1 } then {
+    else if { key == descend K-ESCAPE } then {
       if {
          id { tty-read-byte "key" 0 }
-         && { key == descend K-ARROW-SEQ-2 }
+         && { key == descend K-ARROW-SEQ }
          && { tty-read-byte "key" 0 }
       } then {
         if { key == descend K-ARROW-LEFT } then { action = expand-macro "action" MOVE-LEFT }
         else if { key == descend K-ARROW-RIGHT } then { action = expand-macro "action" MOVE-RIGHT }
         else if { key == descend K-ARROW-UP } then { action = expand-macro "action" MOVE-UP }
         else if { key == descend K-ARROW-DOWN } then { action = expand-macro "action" MOVE-DOWN }
+      } else if { key == descend K-ESCAPE } then {
+        action = expand-macro "action" REQUEST-EXIT
       }
     }
 

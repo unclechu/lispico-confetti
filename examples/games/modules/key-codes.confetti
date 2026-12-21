@@ -21,9 +21,9 @@ K-A := 97
 K-S := 115
 K-D := 100
 
-# Arrow key codes
-K-ARROW-SEQ-1 := 27
-K-ARROW-SEQ-2 := 91
+# Arrow key codes.
+# Delivered as a sequence: K-ESCAPE + K-ARROW-SEQ + K-ARROW-{UP,DOWN,LEFT,RIGHT}.
+K-ARROW-SEQ := 91
 K-ARROW-UP := 65
 K-ARROW-DOWN := 66
 K-ARROW-RIGHT := 67

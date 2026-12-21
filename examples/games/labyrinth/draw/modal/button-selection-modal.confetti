@@ -322,6 +322,7 @@ fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-ke
     id CANCEL
     id CONFIRM-OPTION
     id FOCUS-NEXT-OPTION
+    id FOCUS-PREV-OPTION
   }
   macro "action" args action {
     expand-macro "get-action-num" { expand ACTIONS; id action }
@@ -330,24 +331,61 @@ fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-ke
   local "action" { expand-macro "action" NOP }
 
   if is-key-pressed {
-    if { key == descend K-ESCAPE } then {
-      action = expand-macro "action" CANCEL
-    } else if {
+    if {
       id { key == descend K-SPACE }
       || { key == descend K-ENTER }
     } then {
       action = expand-macro "action" CONFIRM-OPTION
-    } else {
+    }
+
+    # Read arrow keys
+    else if { key == descend K-ESCAPE } then {
+      if {
+        id { tty-read-byte "key" 0 }
+        && { key == descend K-ARROW-SEQ }
+        && { tty-read-byte "key" 0 }
+      } then {
+        if { key == descend K-ARROW-LEFT } then { action = expand-macro "action" FOCUS-PREV-OPTION }
+        else if { key == descend K-ARROW-RIGHT } then { action = expand-macro "action" FOCUS-NEXT-OPTION }
+        else if { key == descend K-ARROW-UP } then { action = expand-macro "action" FOCUS-PREV-OPTION }
+        else if { key == descend K-ARROW-DOWN } then { action = expand-macro "action" FOCUS-NEXT-OPTION }
+      } else if { key == descend K-ESCAPE } then {
+        action = expand-macro "action" CANCEL
+      }
+    }
+
+    # Read HJKL
+    else if { key == descend K-H } then { action = expand-macro "action" FOCUS-PREV-OPTION }
+    else if { key == descend K-J } then { action = expand-macro "action" FOCUS-NEXT-OPTION }
+    else if { key == descend K-K } then { action = expand-macro "action" FOCUS-PREV-OPTION }
+    else if { key == descend K-L } then { action = expand-macro "action" FOCUS-NEXT-OPTION }
+
+    # Read SAD-W
+    else if { key == descend K-W } then { action = expand-macro "action" FOCUS-PREV-OPTION }
+    else if { key == descend K-A } then { action = expand-macro "action" FOCUS-PREV-OPTION }
+    else if { key == descend K-S } then { action = expand-macro "action" FOCUS-NEXT-OPTION }
+    else if { key == descend K-D } then { action = expand-macro "action" FOCUS-NEXT-OPTION }
+
+    else {
       action = expand-macro "action" FOCUS-NEXT-OPTION
     }
   }
 
   if { action == expand-macro "action" CANCEL } then {
     return { descend BUTTON-SELECTION-MODAL-CANCEL }
-  } else if { action == expand-macro "action" FOCUS-NEXT-OPTION } do {
+  } else if {
+    id { action == expand-macro "action" FOCUS-NEXT-OPTION }
+    || { action == expand-macro "action" FOCUS-PREV-OPTION }
+  } do {
 
     if { button-selection-modal-selected-option-value == descend u32-max } then {
-      button-selection-modal-selected-option-value = button-selection-modal-values[0]
+      if { action == expand-macro "action" FOCUS-NEXT-OPTION } then {
+        button-selection-modal-selected-option-value = button-selection-modal-values[0]
+      } else {
+        button-selection-modal-selected-option-value = {
+          button-selection-modal-values[] { button-selection-modal-options-count - 1 }
+        }
+      }
     } else do {
 
       local "i" 0
@@ -366,7 +404,15 @@ fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-ke
         if _ == u32-max {
           fail-poly "Could not find index of value " button-selection-modal-selected-option-value
         }
-        id { get-context } + 1
+
+        if { action == expand-macro "action" FOCUS-NEXT-OPTION } then {
+          id { get-context } + 1
+        } else if { id { get-context } > 0 } then {
+          id { get-context } - 1
+        } else {
+          button-selection-modal-options-count - 1
+        }
+
         if _ < button-selection-modal-options-count { _ } else { 0 }
         button-selection-modal-selected-option-value = button-selection-modal-values[_]
       }
