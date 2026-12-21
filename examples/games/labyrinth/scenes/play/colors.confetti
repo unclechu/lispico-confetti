@@ -1,0 +1,15 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+include "../../../modules/terminal-colors/color-constants.confetti"
+
+TC-ENTRANCE-BG := descend TC-BG-GREEN
+TC-ENTRANCE-FG := descend TC-FG-BLACK # For a player
+TC-EXIT-BG := descend TC-BG-RED
+TC-EXIT-FG := descend TC-FG-WHITE # For a player
+
+TC-WALL-BG := descend TC-BG-BLACK
+TC-WALL-FG := descend TC-FG-BLUE
+
+TC-PASSAGE-BG := descend TC-BG-BLACK

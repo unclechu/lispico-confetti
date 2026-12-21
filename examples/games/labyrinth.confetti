@@ -1,9 +1,8 @@
 #!/usr/bin/env lispico-confetti
 # License SPDX: MIT
 
-# WORK IN PROGRESS…
+instruction "symbols-capacity" 1024
 
-# set-stdout-buffering 0
 set-stdout-buffering 512_000 # Huge buffer, only manually flushing
 
 include "modules/const.confetti"

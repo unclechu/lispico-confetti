@@ -14,6 +14,9 @@ include "../../modules/auto-increment.confetti"
 include "../actions.confetti"
 include "../scene-ids.confetti"
 
+include "play/colors.confetti"
+include "play/symbols.confetti"
+
 SCENE-INTRO-LOGO := seq {
   "X      XXX  XXXX  X   X XXXX  XXXXX X   X XXXXX X   X"
   "X     X   X X   X X   X X   X   X   X   X   X   X   X"
@@ -42,14 +45,6 @@ const "scene-intro-logo-pos-x" {
   }
 }
 
-MSG-LINE-1 := "Press Q to exit"
-MSG-LINE-1-LEN := str-size MSG-LINE-1
-MSG-LINE-2 := "Press ENTER to start playing"
-MSG-LINE-2-LEN := str-size MSG-LINE-2
-MSG-LINE-3 := "When playing press HJKL / WASD / ←↓↑→ to walk"
-MSG-LINE-3-LEN := expand-macro "utf8-string-width" MSG-LINE-3
-MSG-LINES-TOTAL := 3
-
 const "scene-intro-logo-pos-y" {
   with-context {
     id {
@@ -71,29 +66,141 @@ const "scene-intro-logo-pos-y-last" {
   id { scene-intro-logo-pos-y + descend SCENE-INTRO-LOGO-H } - 1
 }
 
-const "scene-intro-msg-lines-y" {
+TC-INTRO-BG := TC-BG-BLACK
+TC-INTRO-FG := TC-FG-BLUE
+
+# Foreground for the logo is randomized
+TC-INTRO-LOGO-BG := TC-BG-WHITE
+
+MSG-PRE-LINE-1 := "Entrance — 1 | Exit — 2 | Player — 3 | Path is blocked — 4"
+MSG-PRE-LINE-1-LEN := expand-macro "utf8-string-width" MSG-PRE-LINE-1
+MSG-PRE-LINES-TOTAL := 1
+
+acc := ""
+i := 0
+macro-repeat { str-size MSG-PRE-LINE-1 } seq {
+  char :=! str-char MSG-PRE-LINE-1 i
+
+  macro-if { char == str-char "1" } then {
+    acc :=! str acc {
+      "\\x1B["; stringify TC-ENTRANCE-BG; "m";
+      " ";
+      "\\x1B["; stringify { descend TC-INTRO-BG }; "m"
+    }
+  } else macro-if { char == str-char "2" } then {
+    acc :=! str acc {
+      "\\x1B["; stringify TC-EXIT-BG; "m"
+      " "
+      "\\x1B["; stringify { descend TC-INTRO-BG }; "m"
+    }
+  } else macro-if { char == str-char "3" } then {
+    acc :=! str acc {
+      "\\x1B["; stringify TC-PLAYER-FG; "m"
+      expr-get TG-PLAYER-RIGHT 1
+      "\\x1B["; stringify { descend TC-INTRO-FG }; "m"
+    }
+  } else macro-if { char == str-char "4" } then {
+    acc :=! str acc {
+      "\\x1B["; stringify TC-PLAYER-CANT-MOVE-FG; "m";
+      expr-get TG-PLAYER-RIGHT 1
+      "\\x1B["; stringify { descend TC-INTRO-FG }; "m"
+    }
+  } else {
+    acc :=! str acc { str-from-chars char }
+  }
+
+  i :+=! 1
+}
+MSG-PRE-LINE-1 :=! acc
+
+MSG-PRE-Y-OFFSET :=! { 1 + MSG-PRE-LINES-TOTAL }
+
+const "scene-intro-msg-pre-lines-y" {
+  if { scene-intro-logo-pos-y > descend MSG-PRE-Y-OFFSET } then {
+    scene-intro-logo-pos-y - descend MSG-PRE-Y-OFFSET
+  } else {
+    0
+  }
+}
+
+const "scene-intro-msg-pre-line-1-x" {
+  id { terminal-size[0] - descend MSG-PRE-LINE-1-LEN } / 2
+}
+
+MSG-POST-LINE-1 := "Press Q to exit"
+MSG-POST-LINE-1-LEN := str-size MSG-POST-LINE-1
+MSG-POST-LINE-2 := "Press ENTER to start playing"
+MSG-POST-LINE-2-LEN := str-size MSG-POST-LINE-2
+MSG-POST-LINE-3 := "When playing press HJKL / WASD / ←↓↑→ to walk"
+MSG-POST-LINE-3-LEN := expand-macro "utf8-string-width" MSG-POST-LINE-3
+MSG-POST-LINES-TOTAL := 3
+
+const "scene-intro-msg-post-lines-y" {
   scene-intro-logo-pos-y-last + 2
 }
 
-const "scene-intro-msg-line-1-x" {
-  id { terminal-size[0] - descend MSG-LINE-1-LEN } / 2
+const "scene-intro-msg-post-line-1-x" {
+  id { terminal-size[0] - descend MSG-POST-LINE-1-LEN } / 2
 }
-const "scene-intro-msg-line-2-x" {
-  id { terminal-size[0] - descend MSG-LINE-2-LEN } / 2
+const "scene-intro-msg-post-line-2-x" {
+  id { terminal-size[0] - descend MSG-POST-LINE-2-LEN } / 2
 }
-const "scene-intro-msg-line-3-x" {
-  id { terminal-size[0] - descend MSG-LINE-3-LEN } / 2
+const "scene-intro-msg-post-line-3-x" {
+  id { terminal-size[0] - descend MSG-POST-LINE-3-LEN } / 2
 }
 
 macro "normal-color" var-args {
+  when-defined "ENABLE-ASSERTS" {
+    assert { kind-of "buf-idx" == var-kind }
+    assert { type-of buf-idx == u32 }
+  }
   args @= seq {}
   i @= 0
   macro-repeat argc seq {
     args @= seq { expand args; macro-get-arg i }
     i @+=! 1
   }
-  expand-macro "draw" buf-idx TC-BG-BLACK TC-FG-BLUE {
+  expand-macro "draw" buf-idx {
+    expand TC-INTRO-BG
+    expand TC-INTRO-FG
     macro-splice { expr-flatten-seq args }
+  }
+}
+
+macro "scene-intro-draw-logo" args {
+  when-defined "ENABLE-ASSERTS" {
+    assert { kind-of "col" == var-kind }
+    assert { type-of col == u32 }
+    assert { kind-of "buf-idx" == var-kind }
+    assert { type-of buf-idx == u32 }
+  }
+
+  local "logo-line" {
+    immutable-ref { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
+  }
+
+  local "logo-char" {
+    $logo-line[] { col - scene-intro-logo-pos-x }
+  }
+
+  # Render space character as normal
+  if { logo-char == descend { str-char " " } } do {
+
+    expand-macro "normal-color" { descend { str-char " " } }
+
+  } else do {
+
+    local "random-color" {
+      tc-all-non-default-fg[] do {
+        expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
+      }
+    }
+
+    expand-macro "draw" buf-idx TG-MEDIUM-SHADE {
+      expand TC-INTRO-LOGO-BG
+      runtime-color random-color
+    }
+
   }
 }
 
@@ -141,49 +248,16 @@ fn "scene-intro" do {
       } else {
 
         if { id { col == 0 } || { col == terminal-last-col } } do {
-
           expand-macro "normal-color" TG-DBOX-VERTICAL
-
         } else if {
           id { row >= scene-intro-logo-pos-y }
           && { row <= scene-intro-logo-pos-y-last }
           && { col >= scene-intro-logo-pos-x }
           && { col <= scene-intro-logo-pos-x-last }
         } do {
-
-          # Logo rendering
-
-          local "logo-line" {
-            immutable-ref { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
-          }
-
-          local "logo-char" {
-            $logo-line[] { col - scene-intro-logo-pos-x }
-          }
-
-          # Render space character as normal
-          if { logo-char == descend { str-char " " } } do {
-
-            expand-macro "normal-color" { descend { str-char " " } }
-
-          } else do {
-
-            local "random-color" {
-              tc-all-non-default-fg[] do {
-                expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
-              }
-            }
-
-            expand-macro "draw" buf-idx TC-BG-WHITE TG-MEDIUM-SHADE {
-              runtime-color random-color
-            }
-
-          }
-
+          expand-macro "scene-intro-draw-logo"
         } else do {
-
           expand-macro "normal-color" { descend { str-char " " } }
-
         }
       }
 
@@ -197,19 +271,37 @@ fn "scene-intro" do {
   }
 
   i := 1
-  macro-repeat MSG-LINES-TOTAL seq {
+  macro-repeat MSG-PRE-LINES-TOTAL seq {
     local "x" {
-      descend { type name { str "scene-intro-msg-line-" { stringify i; "-x" } } }
+      descend { type name { str "scene-intro-msg-pre-line-" { stringify i; "-x" } } }
     }
 
     local "y" {
-      scene-intro-msg-lines-y + descend { i - 1 }
+      scene-intro-msg-pre-lines-y + descend { i - 1 }
     }
 
     # Make sure it does not draw over the frame.
-    if { y < terminal-last-row } do {
+    if y > 0 do {
       expand-macro "put-cursor" buf-idx x y
-      expand-macro "normal-color" { expand-from { str "MSG-LINE-" { stringify i } } }
+      expand-macro "normal-color" { expand-from { str "MSG-PRE-LINE-" { stringify i } } }
+    }
+    i :+=! 1
+  }
+
+  i := 1
+  macro-repeat MSG-POST-LINES-TOTAL seq {
+    local "x" {
+      descend { type name { str "scene-intro-msg-post-line-" { stringify i; "-x" } } }
+    }
+
+    local "y" {
+      scene-intro-msg-post-lines-y + descend { i - 1 }
+    }
+
+    # Make sure it does not draw over the frame.
+    if y < terminal-last-row do {
+      expand-macro "put-cursor" buf-idx x y
+      expand-macro "normal-color" { expand-from { str "MSG-POST-LINE-" { stringify i } } }
     }
     i :+=! 1
   }
@@ -219,98 +311,65 @@ fn "scene-intro" do {
 
 freeze "scene-intro"
 
-fn "scene-intro-update" {
-  immutable-args {
-    "is-key-pressed"
-    "key"
+fn "scene-intro-update" args is-key-pressed key do {
+  when-defined "ENABLE-ASSERTS" {
+    assert { type-of is-key-pressed == u32 }
+    assert { type-of key == u32 }
   }
 
-  do {
-    when-defined "ENABLE-ASSERTS" {
-      assert { type-of is-key-pressed == u32 }
-      assert { type-of key == u32 }
-    }
+  ACTIONS := expand-macro "mk-actions" QUIT START
+  macro "action" args action {
+    expand-macro "get-action-num" { expand ACTIONS; id action }
+  }
 
-    ACTIONS := expand-macro "mk-actions" QUIT START
-    macro "action" args action {
-      expand-macro "get-action-num" { expand ACTIONS; id action }
-    }
+  local "action" { expand-macro "action" NOP }
 
-    local "action" { expand-macro "action" NOP }
+  # Process keys
+  if is-key-pressed {
+    if { key == descend K-Q } then { action = expand-macro "action" QUIT }
+    else if { key == descend K-ENTER } then { action = expand-macro "action" START }
+  }
 
-    # Process keys
-    if is-key-pressed {
-      if { key == descend K-Q } then { action = expand-macro "action" QUIT }
-      else if { key == descend K-ENTER } then { action = expand-macro "action" START }
-    }
+  # Action handling
+  if { action == expand-macro "action" QUIT } then {
+    return { descend SCENE-EXIT-ID }
+  } else if { action == expand-macro "action" START } then {
+    return { descend SCENE-PLAY-ID }
+  }
 
-    # Action handling
-    if { action == expand-macro "action" QUIT } then {
-      return { descend SCENE-EXIT-ID }
-    } else if { action == expand-macro "action" START } then {
-      return { descend SCENE-PLAY-ID }
-    }
+  # Animate the logo
+  seq {
+    local "row" 0
+    local "col" 0
 
-    # Animate the logo
-    seq {
-      local "row" 0
-      local "col" 0
+    local "buf-idx" 0
+    local "from-idx" buf-idx
 
-      local "buf-idx" 0
-      local "from-idx" buf-idx
+    row = scene-intro-logo-pos-y
+    if row == 0 { row += 1 }
 
-      row = scene-intro-logo-pos-y
-      if row == 0 { row += 1 }
+    repeat { descend SCENE-INTRO-LOGO-H } do {
+      if { row > { terminal-size[1] - 2 } } then { break }
 
-      repeat { descend SCENE-INTRO-LOGO-H } do {
-        if { row > { terminal-size[1] - 2 } } then { break }
+      col = scene-intro-logo-pos-x
+      if col == 0 { col += 1 }
 
-        col = scene-intro-logo-pos-x
-        if col == 0 { col += 1 }
+      expand-macro "put-cursor" buf-idx col row
 
-        expand-macro "put-cursor" buf-idx col row
-
-        repeat { descend SCENE-INTRO-LOGO-W } do {
-          if { col > { terminal-size[0] - 2 } } then { break }
-
-          local "logo-line" {
-            immutable-ref { scene-intro-logo[] { row - scene-intro-logo-pos-y } }
-          }
-
-          local "logo-char" {
-            $logo-line[] { col - scene-intro-logo-pos-x }
-          }
-
-          if { logo-char == descend { str-char " " } } do {
-
-            expand-macro "normal-color" { descend { str-char " " } }
-
-          } else do {
-
-            local "random-color" {
-              tc-all-non-default-fg[] do {
-                expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
-              }
-            }
-
-            expand-macro "draw" buf-idx TC-BG-WHITE TG-MEDIUM-SHADE {
-              runtime-color random-color
-            }
-
-          }
-
-          col += 1
-        }
-
-        row += 1
+      repeat { descend SCENE-INTRO-LOGO-W } do {
+        if { col > { terminal-size[0] - 2 } } then { break }
+        expand-macro "scene-intro-draw-logo"
+        col += 1
       }
 
-      # Print the colors update at once.
-      expand-macro "draw-flush-slice" from-idx buf-idx
+      row += 1
     }
 
-    return { descend SCENE-INTRO-ID } # Staying on this scene
+    # Print the colors update at once.
+    expand-macro "draw-flush-slice" from-idx buf-idx
   }
+
+  return { descend SCENE-INTRO-ID } # Staying on this scene
 }
 
 freeze "scene-intro-update"
