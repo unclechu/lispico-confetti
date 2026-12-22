@@ -1,0 +1,30 @@
+# The first step sees the preceding result, even outside a context.
+10 + 5
+series {
+  _ * 2
+  _ + 12
+}
+assert { _ == 42 }
+
+# The enclosing scope owns both the local and the deferred assignment.
+var "seen" 0
+do {
+  series {
+    local "n" 41
+    defer { seen = n }
+  }
+  assert { seen == 0 }
+  n += 1
+}
+assert { seen == 42 }
+
+# Re-enter the series at the label, skipping the initial increment.
+var "count" 0
+series {
+  count += 1
+  label "again"
+  count += 1
+}
+if count == 2 { goto again }
+assert { count == 3 }
+series { id seen }

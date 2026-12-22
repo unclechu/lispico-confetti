@@ -807,6 +807,18 @@ static bool is_bare_argument(
   );
 }
 
+// Only bare markers introduce runtime blocks. A quoted “series” or “do”
+// remains a regular argument, and `seq` keeps its parse-time splicing rules.
+static bool is_runtime_sequence(
+  const ConfettiTranslator *translator,
+  const conf_argument *argument
+) {
+  return (
+    is_bare_argument(translator, argument, "do") ||
+    is_bare_argument(translator, argument, "series")
+  );
+}
+
 static void append_child(
   ConfettiTranslator *translator,
   uint32_t parent_index,
@@ -1164,10 +1176,10 @@ static bool translate_call_span(
     )
   ) return false;
   uint32_t previous_child = EXPR_NONE;
-  bool explicit_do = (
+  bool explicit_sequence = (
     include_block &&
-    end - first > 1 &&
-    is_bare_argument(translator, conf_get_argument(directive, end - 1), "do")
+    (end - first) > 1 &&
+    is_runtime_sequence(translator, conf_get_argument(directive, end - 1))
   );
   // A definition owns the sequence wrapper; do not flatten its block into
   // additional initializer arguments, even if the sequence is empty.
@@ -1182,7 +1194,10 @@ static bool translate_call_span(
     ) &&
     is_bare_argument(translator, conf_get_argument(directive, end - 1), "seq")
   );
-  for (long i = first; i < end - ((explicit_do || definition_seq) ? 1 : 0); ++i) {
+  // Exclude the block marker from the ordinary arguments.
+  long argument_end = end;
+  if (explicit_sequence || definition_seq) argument_end--;
+  for (long i = first; i < argument_end; ++i) {
     uint32_t argument = EXPR_NONE;
     const conf_argument *item = conf_get_argument(directive, i);
     if (
@@ -1206,7 +1221,7 @@ static bool translate_call_span(
     uint32_t argument = EXPR_NONE;
     if (!translate_seq_block(translator, directive, &argument)) return false;
     append_child(translator, *index, &previous_child, argument);
-  } else if (explicit_do) {
+  } else if (explicit_sequence) {
     uint32_t argument = EXPR_NONE;
     if (!translate_sequence_block(translator, directive, &argument)) return false;
     append_child(translator, *index, &previous_child, argument);
@@ -1425,15 +1440,15 @@ static bool translate_compound_assignment_value(
   return true;
 }
 
-// An explicit `foo[] do { … }` index is a sequence expression. Without
-// `do`, `foo[] { … }` remains a grouping block with exactly one expression.
-static bool has_index_do_block(
+// A computed index may use `do` or `series` for several steps.
+// A plain `foo[] { … }` still requires exactly one expression.
+static bool has_index_sequence_block(
   const ConfettiTranslator *translator,
   const conf_directive *directive
 ) {
   return (
     conf_get_argument_count(directive) == 2 &&
-    is_bare_argument(translator, conf_get_argument(directive, 1), "do") &&
+    is_runtime_sequence(translator, conf_get_argument(directive, 1)) &&
     has_directive_block(translator, directive)
   );
 }
@@ -1447,7 +1462,7 @@ static bool translate_index_value(
   uint32_t *index
 ) {
   if (index_block != NULL) {
-    if (has_index_do_block(translator, index_block))
+    if (has_index_sequence_block(translator, index_block))
       return translate_sequence_block(translator, index_block, index);
     return translate_single_block(translator, index_block, index);
   }
@@ -1996,8 +2011,8 @@ static bool translate_single_block(
   return false;
 }
 
-// Normalize an explicit `do` or `seq` block as a named list. The emission
-// step decides whether the list introduces a runtime scope or is spliced.
+// Preserve the block name. Only `seq` splices its children during emission.
+// Both `do` and `series` remain a single expression at runtime.
 static bool translate_named_block(
   ConfettiTranslator *translator,
   const conf_directive *directive,
@@ -2025,7 +2040,18 @@ static bool translate_sequence_block(
   const conf_directive *directive,
   uint32_t *index
 ) {
-  return translate_named_block(translator, directive, "do", directive_offset(directive), index);
+  // The caller recognized the marker immediately before the block. The
+  // final argument (count minus one for zero-based indexing) tells us
+  // whether the runtime should enter a scope or reuse the current one.
+  long count = conf_get_argument_count(directive);
+  const conf_argument *marker = conf_get_argument(directive, count - 1);
+  return translate_named_block(
+    translator,
+    directive,
+    marker->value,
+    directive_offset(directive),
+    index
+  );
 }
 
 static bool translate_seq_block(
@@ -2245,7 +2271,7 @@ static bool translate_conditional_branch(
   else return translate_single_block(translator, directive, index);
 }
 
-// An explicit `do` preceding a blocked value belongs to the value,
+// A `do` or `series` preceding a blocked value belongs to the value,
 // not to the subsequent body. Confetti splits the two blocks into sibling
 // directives, so their separator is read from the following directive.
 static bool is_blocked_control_value(
@@ -2258,7 +2284,7 @@ static bool is_blocked_control_value(
     has_directive_block(translator, directive) && (
       argc == value_start || (
         argc == value_start + 1 &&
-        is_bare_argument(translator, conf_get_argument(directive, value_start), "do")
+        is_runtime_sequence(translator, conf_get_argument(directive, value_start))
       )
     )
   );
@@ -2277,7 +2303,7 @@ static bool translate_blocked_control_pair(
   long argc = conf_get_argument_count(directive);
   if (
     argc == value_start + 1 &&
-    is_bare_argument(translator, conf_get_argument(directive, value_start), "do")
+    is_runtime_sequence(translator, conf_get_argument(directive, value_start))
   ) {
     if (!translate_sequence_block(translator, directive, value)) return false;
   } else {
@@ -2307,13 +2333,13 @@ static bool translate_blocked_control_pair(
   const conf_argument *first = conf_get_argument(next, 0);
   long next_argc = conf_get_argument_count(next);
   bool is_then = is_bare_argument(translator, first, "then");
-  bool is_do = is_bare_argument(translator, first, "do");
-  bool then_do = (
+  bool is_sequence = is_runtime_sequence(translator, first);
+  bool then_sequence = (
     next_argc == 2 &&
     is_then &&
-    is_bare_argument(translator, conf_get_argument(next, 1), "do")
+    is_runtime_sequence(translator, conf_get_argument(next, 1))
   );
-  if ((!is_then && !is_do) || (next_argc != 1 && !then_do)) {
+  if ((!is_then && !is_sequence) || (next_argc != 1 && !then_sequence)) {
     snprintf(
       *translator->error,
       ERR_MSG_SIZE,
@@ -2322,7 +2348,8 @@ static bool translate_blocked_control_pair(
     );
     return false;
   }
-  if (!translate_conditional_branch(translator, next, is_do || then_do, body)) return false;
+  bool sequence = is_sequence || then_sequence;
+  if (!translate_conditional_branch(translator, next, sequence, body)) return false;
   ++*position;
   return true;
 }
@@ -2363,7 +2390,7 @@ static bool translate_if_clause(
   bool sequence = false;
   if (
     condition_end > condition_start &&
-    is_bare_argument(translator, conf_get_argument(clause, condition_end - 1), "do")
+    is_runtime_sequence(translator, conf_get_argument(clause, condition_end - 1))
   ) {
     sequence = true;
     --condition_end;
@@ -2422,7 +2449,7 @@ static bool defer_branch_error(
 
 // Lower a parse-time body or grouped control operand without evaluating it.
 // `then` and plain `else` require one source expression, not one emitted node.
-// `seq` and `do` explicitly select transparent and scoped lists respectively.
+// Keep `do` and `series` as runtime blocks and let `seq` splice its children.
 static bool translate_macro_control_block(
   ConfettiTranslator *translator,
   const conf_directive *directive,
@@ -2496,7 +2523,7 @@ static const char *macro_control_branch_style(
 ) {
   if (is_bare_argument(translator, argument, "then")) return "then";
   if (is_bare_argument(translator, argument, "seq")) return "seq";
-  if (is_bare_argument(translator, argument, "do")) return "do";
+  if (is_runtime_sequence(translator, argument)) return argument->value;
   return NULL;
 }
 
@@ -2698,7 +2725,7 @@ static bool translate_if_chain(
       break;
     }
 
-    bool sequence = argc == 2 && is_bare_argument(translator, conf_get_argument(next, 1), "do");
+    bool sequence = argc == 2 && is_runtime_sequence(translator, conf_get_argument(next, 1));
     if (argc != 1 && !sequence) {
       snprintf(*translator->error, ERR_MSG_SIZE, "`else` expects a block or `do { … }`");
       return false;
@@ -2713,8 +2740,8 @@ static bool translate_if_chain(
 }
 
 // A control value can be an ordinary atom/infix expression, one grouping
-// block, or an explicit sequence `do { … }`. For a blocked value, `then` and
-// `do` are separate Confetti directives. No scope is added for `then`.
+// block, or a runtime sequence. A blocked value has a separate body
+// directive that starts with `then`, `do` or `series`.
 static bool translate_control_form(
   ConfettiTranslator *translator,
   const conf_directive *container,
@@ -2757,15 +2784,17 @@ static bool translate_control_form(
     }
 
     const conf_argument *separator = conf_get_argument(clause, argc - 1);
-    bool is_do = is_bare_argument(translator, separator, "do");
+    bool is_sequence = is_runtime_sequence(translator, separator);
     bool is_then = is_bare_argument(translator, separator, "then");
-    bool then_do = (
-      is_do &&
+    bool then_sequence = (
+      is_sequence &&
       argc >= 3 &&
       is_bare_argument(translator, conf_get_argument(clause, argc - 2), "then")
     );
-    long value_end = argc - 1 - (then_do ? 1 : 0);
-    if ((!is_do && !is_then) || value_end <= 1) {
+    // Exclude the final separator and any preceding `then` from the value.
+    long value_end = argc - 1;
+    if (then_sequence) value_end--;
+    if ((!is_sequence && !is_then) || value_end <= 1) {
       snprintf(
         *translator->error,
         ERR_MSG_SIZE,
@@ -2782,7 +2811,7 @@ static bool translate_control_form(
       form_name,
       &value
     )) return false;
-    if (!translate_conditional_branch(translator, clause, is_do, &body)) return false;
+    if (!translate_conditional_branch(translator, clause, is_sequence, &body)) return false;
     ++*position;
   }
 
@@ -2824,10 +2853,10 @@ static bool translate_named_definition(
   long first = tail == directive ? 2 : 0;
   long count = conf_get_argument_count(tail);
   bool has_block = has_directive_block(translator, tail);
-  bool explicit_do = (
+  bool explicit_sequence = (
     has_block &&
     count > first &&
-    is_bare_argument(translator, conf_get_argument(tail, count - 1), "do")
+    is_runtime_sequence(translator, conf_get_argument(tail, count - 1))
   );
   // As with `do`, inspect the final argument (count - 1) for a body marker.
   bool explicit_seq = (
@@ -2838,10 +2867,8 @@ static bool translate_named_definition(
   );
   // Exclude the explicit body marker or the final inline body expression (-1)
   // when determining where the parameter declaration ends.
-  long declaration_end =
-    has_block
-      ? count - ((explicit_do || explicit_seq) ? 1 : 0)
-      : count - 1;
+  long declaration_end = count;
+  if (!has_block || explicit_sequence || explicit_seq) declaration_end--;
   // An empty template is written as `macro "foo" args {}`. Without a
   // block, the final argument is the sole body expression, as with `fn`.
 
@@ -2939,7 +2966,7 @@ static bool translate_named_definition(
   // Macro bodies are raw sibling expressions, never an implicit (do).
   // `macro "foo" args a b { 1 + a; 3 + b }` is equivalent to
   // `(macro "foo" (args "a" "b") (+ 1 a) (+ 3 b))`.
-  if (is_macro && has_block && !explicit_do && !explicit_seq) {
+  if (is_macro && has_block && !explicit_sequence && !explicit_seq) {
     long body_count = conf_get_directive_count(tail);
     for (long position = 0; position < body_count;) {
       ConfettiExpressions body = { .first = EXPR_NONE, .last = EXPR_NONE };
@@ -2949,10 +2976,10 @@ static bool translate_named_definition(
     return true;
   }
 
-  // The body is one source expression. A trailing `do { … }` emits a
-  // scoped list, while `seq { … }` splices its children during expansion.
+  // Keep the entire runtime body as one expression. A macro can also
+  // request `seq` to splice the children during expansion.
   if (has_block) {
-    if (explicit_do) {
+    if (explicit_sequence) {
       if (!translate_sequence_block(translator, tail, &child)) return false;
     } else if (explicit_seq) {
       if (!translate_seq_block(translator, tail, &child)) return false;
@@ -3011,10 +3038,10 @@ static bool translate_compile_time_condition(
   // Match ordinary calls: a trailing `do { … }` is one sequence expression,
   // e.g. `when-defined "DEBUG" do {id 1; id 2}` lowers to
   // `(when-defined "DEBUG" (do 1 2))`, not `(when-defined "DEBUG" do 1 2)`.
-  bool explicit_do = (
+  bool explicit_sequence = (
     count > 2 &&
     has_directive_block(translator, directive) &&
-    is_bare_argument(translator, conf_get_argument(directive, count - 1), "do")
+    is_runtime_sequence(translator, conf_get_argument(directive, count - 1))
   );
   // The final argument (count - 1) may explicitly name a scope-free body.
   bool explicit_seq = (
@@ -3023,19 +3050,20 @@ static bool translate_compile_time_condition(
     is_bare_argument(translator, conf_get_argument(directive, count - 1), "seq")
   );
   // The last argument is a block marker, not a separate expression (-1).
-  long argument_end = count - ((explicit_do || explicit_seq) ? 1 : 0);
+  long argument_end = count;
+  if (explicit_sequence || explicit_seq) argument_end--;
   for (long i = 2; i < argument_end; ++i) {
     uint32_t child = EXPR_NONE;
     failure_offset = argument_offset(conf_get_argument(directive, i));
     if (!translate_argument(&branch, conf_get_argument(directive, i), &child)) goto defer_error;
     append_child(translator, *index, &previous, child);
   }
-  if (explicit_do || explicit_seq) {
+  if (explicit_sequence || explicit_seq) {
     uint32_t child = EXPR_NONE;
     // -1 selects the final argument, which names the explicit body block.
     failure_offset = argument_offset(conf_get_argument(directive, count - 1));
     bool success =
-      explicit_do
+      explicit_sequence
         ? translate_sequence_block(&branch, directive, &child)
         : translate_seq_block(&branch, directive, &child);
     if (!success) goto defer_error;
@@ -3091,7 +3119,7 @@ static bool translate_sequence_item_one(
 
   // Recognize explicit control separators without changing ordinary
   // two-argument calls or native argument blocks. A blocked value may use
-  // either `{ … }` or `do { … }` and is followed by a sibling body block.
+  // a plain group, `do` or `series`, followed by a sibling body block.
   const char *form_name = NULL;
   if (is_bare_argument(translator, first, "while")) form_name = "while";
   else if (is_bare_argument(translator, first, "repeat")) form_name = "repeat";
@@ -3106,14 +3134,14 @@ static bool translate_sequence_item_one(
       has_block &&
       argc >= 2 && (
         is_bare_argument(translator, conf_get_argument(directive, argc - 1), "then") ||
-        is_bare_argument(translator, conf_get_argument(directive, argc - 1), "do")
+        is_runtime_sequence(translator, conf_get_argument(directive, argc - 1))
       )
     );
     if (blocked && next != NULL) {
       const conf_argument *separator = conf_get_argument(next, 0);
       separated_body = (
         is_bare_argument(translator, separator, "then") ||
-        is_bare_argument(translator, separator, "do")
+        is_runtime_sequence(translator, separator)
       );
     }
     if (separated_body)
@@ -3125,9 +3153,14 @@ static bool translate_sequence_item_one(
       strcmp(form_name, "while") == 0 &&
       blocked &&
       argc == 2 &&
-      is_bare_argument(translator, conf_get_argument(directive, 1), "do")
+      is_runtime_sequence(translator, conf_get_argument(directive, 1))
     ) {
-      snprintf(*translator->error, ERR_MSG_SIZE, "`while` requires a condition before `do`");
+      snprintf(
+        *translator->error,
+        ERR_MSG_SIZE,
+        "`while` requires a condition before `%s`",
+        conf_get_argument(directive, 1)->value
+      );
       return false;
     }
   }
@@ -3186,7 +3219,7 @@ static bool translate_sequence_item_one(
     parse_indexed_argument(translator, first, &indexed) &&
     indexed.block_index &&
     has_directive_block(translator, directive) &&
-    (indexed_argc == 1 || has_index_do_block(translator, directive)) &&
+    (indexed_argc == 1 || has_index_sequence_block(translator, directive)) &&
     next != NULL
   ) {
     if (parse_time_assignment_operator(translator, conf_get_argument(next, 0), &assignment)) {
@@ -3380,8 +3413,8 @@ static bool translate_directive(
   if (is_bare_argument(translator, first, "operator"))
     return translate_operator_reference(translator, directive, 0, count, has_block, index);
 
-  // Standalone `do` consumes all of its subdirectives as a single sequence.
-  if (count == 1 && has_block && is_bare_argument(translator, first, "do"))
+  // Standalone `do` or `series` consumes all of its subdirectives as a single sequence.
+  if (count == 1 && has_block && is_runtime_sequence(translator, first))
     return translate_sequence_block(translator, directive, index);
 
   IndexedArgument indexed = {0};
@@ -3398,8 +3431,8 @@ static bool translate_directive(
   }
 
   // An indexed argument by itself is an expression, not a function call.
-  // A computed [] index uses one grouping expression or an explicit `do`.
-  if (has_index && (count == 1 || has_index_do_block(translator, directive))) {
+  // A computed [] index uses one grouping expression or a runtime sequence.
+  if (has_index && (count == 1 || has_index_sequence_block(translator, directive))) {
     return translate_indexed_operation(
       translator,
       &indexed,

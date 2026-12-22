@@ -1153,8 +1153,8 @@ the author deliberately wants one scoped runtime expression. An inline
 condition may omit `then`, just like runtime `if`: `macro-if true {42}`
 is equivalent to `macro-if true then {42}`. This also applies to
 `else macro-if` continuations. A grouped condition still requires an
-explicit `then`, `seq`, or `do` marker before the branch block. A condition
-must resolve to a numeric value. If it is false and no `else` is present,
+explicit `then`, `seq`, `do`, or `series` marker before the branch block.
+A condition must resolve to a number. If false with no `else`,
 nothing is emitted. The wrapper itself does not affect `include-once` placement;
 only the chosen branch can change it or register `macro-defer` expressions.
 
@@ -2368,8 +2368,7 @@ assignments inside single-expression blocks.
 An index written inside brackets is one bare numeric literal or variable
 reference. Use **empty brackets and a trailing native Confetti block** for a
 computed index. A plain `{ … }` index block must contain exactly one logical
-expression, while an explicit `do { … }` index block accepts a sequence of
-expressions, with the last result used as the index:
+expression. A `do` or `series` index block uses the last result as the index.
 
 ```confetti
 numbers[] {i * 2}
@@ -2800,10 +2799,44 @@ use the explicit `id` form above.
 
 ### Sequences and expression values
 
-`do` creates a sequence, evaluating its expressions in order and returning the
-last result. It also establishes Lispico’s existing sequence control-flow
-boundary. An ordinary function block expands its expressions as separate
-arguments; **explicit `do` is required to pass a sequence as one argument**.
+Both `series` and `do` evaluate expressions from left to right and return
+the final result. Each block supplies one argument to a call. A plain
+argument block supplies its expressions as separate arguments.
+
+Use `series` to keep the current scope and context. The first `_` can read
+the result from before the block. Each later step sees the preceding result.
+An empty `series {}` produces an empty result.
+
+```confetti
+10 + 5
+series {
+  _ * 2
+  _ + 12
+}
+assert { _ == 42 }
+
+var "i" 0
+repeat series { 1 + 2; _ * 2 } series {
+  local "step" 1
+  i += step
+}
+if series { i - 3; _ == 3 } series {
+  i = series { id i; _ + 1 }
+} else series {
+  fail "Unexpected count"
+}
+assert { i == 7 }
+```
+
+Use `series` wherever a runtime `do` block is accepted, including conditions,
+function bodies, computed indices, assignments and trailing call arguments.
+A function or loop iteration already provides a scope for `local` and `defer`.
+A top-level `series` provides neither. A jump can enter a `series` at a
+reachable label and skip the preceding steps.
+
+Use `do` for a new scope. When replacing `do` with `series`, check any
+`leave N` counts and the lifetime of locals and deferred work. Use `seq`
+for parse-time splicing. See `examples/series-blocks.confetti`.
 
 ```confetti
 var "answer" do {
@@ -2838,7 +2871,7 @@ do        # Equivalent to (do)
 ```
 
 Conditional branches are intentionally different: an `if` branch requires
-exactly one source expression, or an explicit `do` for an empty or
+exactly one source expression, or a `do` or `series` block for an empty or
 multi-expression source block. Parse-time splicing can still change the
 number of expressions emitted into the surrounding `if` call. Use `do` when
 the expanded body must remain one scoped runtime expression.
@@ -3053,7 +3086,8 @@ with-context do {
 `(do)`; parse-time expansion may emit any number of siblings.
 `do { … }` is always an explicit `(do …)` sequence scope, even when it
 contains one expression. Both `then do { … }` and `do { … }` are accepted
-as sequence bodies. For a blocked value, the body separator is a neighboring
+as sequence bodies. Use `then series { … }` or `series { … }` to keep the
+current scope. For a blocked value, the body separator is a neighboring
 Confetti directive because each native directive has at most one trailing
 block. `repeat do { … }` **without a following body separator** preserves
 its original meaning: one-argument indefinite `(repeat (do …))`.

@@ -1,0 +1,47 @@
+# The function and each loop iteration already supply a scope.
+fn "twice" args n series {
+  local "factor" 2
+  n * factor
+}
+
+var "i" 0
+repeat series { 1 + 2; _ * 2 } series {
+  local "step" 1
+  i += step
+}
+assert { i == 6 }
+
+while series { i - 1; _ > 0 } series {
+  i -= 1
+}
+if series { i + 2; _ == 3 } series {
+  i = series { twice i; _ + 3 }
+} else series {
+  fail "Unexpected branch"
+}
+assert { i == 5 }
+
+# A trailing block supplies exactly one argument.
+assert { == 10 series { id i; _ * 2 } }
+arr-new "nums" u32 2
+nums[] series { id 0; _ + 1 } = series { id i; _ + 2 }
+nums[] series { id 0; _ + 1 } += series { id 1; _ * 3 }
+assert { nums[1] == 10 }
+
+with-context series { id i; _ * 2 } series {
+  assert { id { get-context } == 10 }
+}
+assert { id { type-of { series {} } } == void }
+# Selected parse-time branches retain one runtime expression.
+ENABLED := 1
+when-defined "ENABLED" series {
+  if { i == 5 } then series {
+    i += 1
+    i += 1
+  }
+}
+macro-if true series {
+  assert { i == 7 }
+  assert { id { str "series" } == "series" }
+}
+id nums[1]
