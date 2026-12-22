@@ -3470,6 +3470,12 @@ Confetti syntax. CI requires the real highlighter
 local runs without `bat` still exercise the deterministic fake.
 All are run in CI.
 
+The CLI suite exercises all 18 binary output functions. It sends a
+513-element `f32` array through stdout, stderr and a file, crossing two
+conversion-buffer boundaries. It compares both byte orders against
+independent reference bytes, including negative zero, a NaN payload and
+the smallest positive subnormal.
+
 The `tests/c/storage-ownership.c` and `tests/c/parser-storage-growth.c`
 suites exercise fixed and owned tables, capacity boundaries, relocation,
 source mapping, macro provenance and parser reuse. The growth suite compares

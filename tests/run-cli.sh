@@ -200,6 +200,47 @@ EOF
 run_case 'binary file writers' 0 'AAAABBBBCDEFGHIJKLMNOPQRSTUV' 'WXYZ' \
   "$TMP_DIR/file-bytes.confetti" -- "$TMP_DIR/words.bin"
 
+# Cross two conversion-buffer boundaries with signed zero, a NaN payload
+# and the smallest positive subnormal. Build the reference bytes independently.
+cat > "$TMP_DIR/samples.confetti" <<'EOF'
+var "path" {arr-get args 0}
+arr-new "samples" f32 513
+arr-set "samples" 0 -0.0
+arr-set "samples" 255 0.5
+arr-set "samples" 256 {bit-cast f32 0x7FC12345}
+arr-set "samples" 512 {bit-cast f32 1}
+print-bytes-le {immutable-ref samples}
+eprint-bytes-be samples
+write-file-bytes-le path samples
+append-file-bytes-be path {immutable-ref samples}
+EOF
+{
+  printf '\x00\x00\x00\x80'
+  for (( i = 1; i < 255; ++i )); do printf '\0\0\0\0'; done
+  printf '\x00\x00\x00\x3F\x45\x23\xC1\x7F'
+  for (( i = 257; i < 512; ++i )); do printf '\0\0\0\0'; done
+  printf '\x01\x00\x00\x00'
+} > "$TMP_DIR/samples.le"
+{
+  printf '\x80\x00\x00\x00'
+  for (( i = 1; i < 255; ++i )); do printf '\0\0\0\0'; done
+  printf '\x3F\x00\x00\x00\x7F\xC1\x23\x45'
+  for (( i = 257; i < 512; ++i )); do printf '\0\0\0\0'; done
+  printf '\x00\x00\x00\x01'
+} > "$TMP_DIR/samples.be"
+cat -- "$TMP_DIR/samples.le" "$TMP_DIR/samples.be" > "$TMP_DIR/samples.expected"
+if timeout -- 15s "$LISPICO_EXECUTABLE" "$TMP_DIR/samples.confetti" -- "$TMP_DIR/samples.bin" \
+  > "$TMP_DIR/actual.stdout" 2> "$TMP_DIR/actual.stderr" \
+  && cmp -- "$TMP_DIR/samples.le" "$TMP_DIR/actual.stdout" \
+  && cmp -- "$TMP_DIR/samples.be" "$TMP_DIR/actual.stderr" \
+  && cmp -- "$TMP_DIR/samples.expected" "$TMP_DIR/samples.bin"; then
+  printf '%s[PASS]%s Multi-chunk binary output\n' "$O_PASS_COLOR" "$O_RESET_COLOR"
+  (( passed += 1 ))
+else
+  >&2 printf '%s[FAIL]%s Multi-chunk binary output\n' "$E_FAIL_COLOR" "$E_RESET_COLOR"
+  (( failed += 1 ))
+fi
+
 # Conditional compilation must not introduce runtime symbols or process
 # excluded includes and directives. The same source has two possible results.
 printf 'when-defined "DEBUG" {id 42}\nwhen-not-defined "DEBUG" {id 7}\n' > "$TMP_DIR/condition.confetti"
