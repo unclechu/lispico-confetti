@@ -3132,11 +3132,34 @@ while false 123
 These translate into `(while (< counter 10) (set "counter" (+ counter 1)))`
 and `(while false 123)` respectively, with **no explicit `(do)`** inserted.
 The condition is evaluated before each iteration, and the body is evaluated
-only when it is true. Lispico’s `(break)`, `(break N)`, and `(return)` work
-within loop bodies according to their normal control-flow semantics.
+only when it is true. A `return` inside a loop exits the current function.
 
-See `examples/while.confetti` and `examples/control-value-blocks.confetti`
-for these forms and a loop inside a function.
+### Returning a value from a loop
+
+`break` exits the nearest loop. With one argument, `break N` exits `N`
+enclosing loops. Both forms forward the previous sequence result.
+
+Use `break N VALUE` to supply the result of the outermost loop exited.
+Only loops count toward `N`. Deferred expressions run as the scopes unwind.
+Read the result in the next sequence step with `_` or `id { last-val }`.
+
+```confetti
+repeat { break 1 { 20 + 22 } }
+assert { _ == 42 }
+
+repeat 3 do {
+  while true do {
+    break 2 "found"
+  }
+}
+assert { _ == "found" }
+```
+
+An explicit `break 1 empty` clears the result, so a following `_` fails.
+
+See `examples/ported-lispico-examples/loops.confetti` for both forms of
+`break` with a loop count. The examples in `examples/while.confetti` and
+`examples/control-value-blocks.confetti` also cover loop bodies and conditions.
 
 ## Dynamically growing parser storage design
 

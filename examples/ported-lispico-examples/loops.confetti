@@ -46,6 +46,20 @@ repeat 5 {
 }
 assert { nested-count == 1 }
 
+# A single argument counts loops. The second argument supplies the result.
+repeat { break 1 { 20 + 22 } }
+assert { _ == 42 }
+
+# Exit both loops with a value computed from the inner loop’s local data.
+repeat 3 do {
+  while true do {
+    local "message" "found"
+    break 2 message
+  }
+  fail "The outer loop must also stop"
+}
+assert { _ == "found" }
+
 # Explicit `(leave)` has the same multi-loop exit semantics.
 repeat {
   repeat do {
