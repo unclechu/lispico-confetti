@@ -28,7 +28,7 @@ OPTIONS-SPEC := seq {
   }
 }
 
-fn "scene-play-victory-modal" args is-key-pressed key do {
+fn "scene-play-victory-modal" args is-key-pressed key series {
   local "buf-idx" 0
   local "from-idx" buf-idx
 
@@ -96,11 +96,11 @@ fn "scene-play-victory-modal" args is-key-pressed key do {
     descend SCENE-PLAY-ID
   } else {
 
-    if { expand-macro "is-label" EXIT-LABEL } do {
+    if { expand-macro "is-label" EXIT-LABEL } series {
       scene-play-draw-goodbye-modal
       expand-macro "reset"
       descend SCENE-EXIT-ID
-    } else if { expand-macro "is-label" NEW-GAME-LABEL } do {
+    } else if { expand-macro "is-label" NEW-GAME-LABEL } series {
       expand-macro "reset"
       scene-play # Restart the scene
       descend SCENE-PLAY-ID

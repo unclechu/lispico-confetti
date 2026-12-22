@@ -139,10 +139,10 @@ macro "draw" var-args buf-idx {
       when-defined "ENABLE-ASSERTS" {
         assert { id { type-of x == s } || { type-of x == u32 } }
       }
-      if { type-of x == s } do {
+      if { type-of x == s } series {
         str-set buf buf-idx x
         buf-idx += str-size x
-      } else do {
+      } else series {
         expand-macro "print-num-to-buffer" buf buf-idx x
       }
     } else {
@@ -164,7 +164,7 @@ macro "put-cursor" args buf-idx x y {
   expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx x y
 }
 
-fn "end-draw" do {
+fn "end-draw" series {
   local "buf-idx" 0
 
   expand-macro "tty-move-cursor" {
@@ -308,10 +308,10 @@ macro "draw" var-args buf-idx {
       when-defined "ENABLE-ASSERTS" {
         assert { id { type-of x == s } || { type-of x == u32 } }
       }
-      if { type-of x == s } do {
+      if { type-of x == s } series {
         str-set buf buf-idx x
         buf-idx += str-size x
-      } else do {
+      } else series {
         expand-macro "print-num-to-buffer" buf buf-idx x
       }
     } else {
@@ -333,7 +333,7 @@ macro "put-cursor" args buf-idx x y {
   expand-macro "tty-move-cursor" "draw-stdout-buffer" buf-idx x y
 }
 
-fn "end-draw" do {
+fn "end-draw" series {
   local "buf-idx" 0
 
   expand-macro "tty-move-cursor" {

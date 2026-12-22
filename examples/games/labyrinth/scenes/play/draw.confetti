@@ -12,7 +12,7 @@ include "dfs-labyrinth.confetti"
 include "colors.confetti"
 include "symbols.confetti"
 
-fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
+fn "scene-play-draw" args draw-x draw-y draw-w draw-h series {
   local "buf-idx" 0
   local "from-idx" buf-idx
 
@@ -20,12 +20,12 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
     if {
       id { scene-play-player-x == dfs-labyrinth-entrance-x }
       && { scene-play-player-y == dfs-labyrinth-entrance-y }
-    } do {
+    } series {
       local "player-symbol" {
         expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
       }
       expand-macro "draw" buf-idx TC-ENTRANCE-BG TC-ENTRANCE-FG player-symbol
-    } else do {
+    } else series {
       expand-macro "draw" buf-idx TC-ENTRANCE-BG " "
     }
   }
@@ -34,12 +34,12 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
     if {
       id { scene-play-player-x == dfs-labyrinth-exit-x }
       && { scene-play-player-y == dfs-labyrinth-exit-y }
-    } do {
+    } series {
       local "player-symbol" {
         expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
       }
       expand-macro "draw" buf-idx TC-EXIT-BG TC-EXIT-FG player-symbol
-    } else do {
+    } else series {
       expand-macro "draw" buf-idx TC-EXIT-BG " "
     }
   }
@@ -60,9 +60,9 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
     expand-macro "put-cursor" buf-idx col row
 
     # Top and bottom screen frame
-    if { id { row == 0 } || { row == terminal-last-row } } do {
+    if { id { row == 0 } || { row == terminal-last-row } } series {
 
-      repeat draw-w do {
+      repeat draw-w series {
         defer { col += 1 }
 
         if {
@@ -79,16 +79,16 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
         } else if row == 0 {
 
-          if col == 0 do {
+          if col == 0 series {
             expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-TOP-LEFT
-          } else if col == terminal-last-col do {
+          } else if col == terminal-last-col series {
             expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-TOP-RIGHT
-          } else do {
+          } else series {
 
             local "wall-symbol" {
               if scene-play-simple-walls-renderer {
                 expand TG-DBOX-HORIZONTAL
-              } else do {
+              } else series {
                 local "connect" 0b1001
 
                 # Check down direction
@@ -109,16 +109,16 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
         } else if row == terminal-last-row {
 
-          if col == 0 do {
+          if col == 0 series {
             expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-BOTTOM-LEFT
-          } else if col == terminal-last-col do {
+          } else if col == terminal-last-col series {
             expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-DBOX-BOTTOM-RIGHT
-          } else do {
+          } else series {
 
             local "wall-symbol" {
               if scene-play-simple-walls-renderer {
                 expand TG-DBOX-HORIZONTAL
-              } else do {
+              } else series {
 
                 local "connect" 0b1001
 
@@ -151,7 +151,7 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
       # Per-row printing
       expand-macro "draw-flush-slice" from-idx buf-idx
 
-      leave 2 # Next row loop iteration (if-do + repeat-do)
+      leave # Next row loop iteration
     }
 
     # Iterate over row columns
@@ -159,21 +159,21 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
       defer { col += 1 }
 
       # Left and right screen frame
-      if { id { col == 0 } || { col == terminal-last-col } } do {
+      if { id { col == 0 } || { col == terminal-last-col } } series {
 
         if {
           id { col == dfs-labyrinth-entrance-x }
           && { row == dfs-labyrinth-entrance-y }
-        } do {
+        } series {
           expand-macro "draw-entrance"
-          leave 3 # Next column loop iteration (2x if-do + repeat-do)
+          leave # Next column loop iteration
 
         } else if {
           id { col == dfs-labyrinth-exit-x }
           && { row == dfs-labyrinth-exit-y }
-        } do {
+        } series {
           expand-macro "draw-exit"
-          leave 3 # Next column loop iteration (2x if-do + repeat-do)
+          leave # Next column loop iteration
         }
 
         local "connect" 0b0110
@@ -186,7 +186,7 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
             expand TG-DBOX-VERTICAL
 
-          } else if col == 0 do {
+          } else if col == 0 series {
 
             # Check right direction
             if {
@@ -201,7 +201,7 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
               expand-macro "binary-connection-to-symbol" FRAME connect
             }
 
-          } else if col == terminal-last-col do {
+          } else if col == terminal-last-col series {
 
             # Check left direction
             local "dfs-x" { col - 2 }
@@ -224,7 +224,7 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
         expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG wall-symbol
 
-        leave 2 # Next column loop iteration (if-do + repeat-do)
+        leave # Next column loop iteration
       }
 
       local "dfs-x" { col - 1 }
@@ -235,9 +235,9 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
 
       # Wall
       if { cell == 0 } do {
-        if scene-play-simple-walls-renderer do {
+        if scene-play-simple-walls-renderer series {
           expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG TG-MEDIUM-SHADE
-          leave 2
+          leave # This wall cell is alreday drawn
         }
 
         local "connect" 0b0000 # 0bLDUR (0b1111 for all direction connections)
@@ -245,7 +245,7 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
         # Check left direction
         if {
           id { dfs-x == 0 } || {
-            dfs-labyrinth-grid[] do {
+            dfs-labyrinth-grid[] series {
               local "offset-x" { dfs-x - 1 }
               expand-macro "dfs-labyrinth-grid-pos" offset-x dfs-y
             } == 0
@@ -257,7 +257,7 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
         # Check down direction
         if {
           id { dfs-y >= { dfs-labyrinth-grid-height - 1 } } || {
-            dfs-labyrinth-grid[] do {
+            dfs-labyrinth-grid[] series {
               local "offset-y" { dfs-y + 1 }
               expand-macro "dfs-labyrinth-grid-pos" dfs-x offset-y
             } == 0
@@ -269,7 +269,7 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
         # Check up direction
         if {
           id { dfs-y == 0 } || {
-            dfs-labyrinth-grid[] do {
+            dfs-labyrinth-grid[] series {
               local "offset-y" { dfs-y - 1 }
               expand-macro "dfs-labyrinth-grid-pos" dfs-x offset-y
             } == 0
@@ -281,7 +281,7 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
         # Check right direction
         if {
           id { dfs-x >= { dfs-labyrinth-grid-width - 1 } } || {
-            dfs-labyrinth-grid[] do {
+            dfs-labyrinth-grid[] series {
               local "offset-x" { dfs-x + 1 }
               expand-macro "dfs-labyrinth-grid-pos" offset-x dfs-y
             } == 0
@@ -294,20 +294,20 @@ fn "scene-play-draw" args draw-x draw-y draw-w draw-h do {
         expand-macro "draw" buf-idx TC-WALL-BG TC-WALL-FG wall-symbol
       }
       # Passage
-      else do {
+      else series {
         if {
           id { scene-play-player-x == col }
           && { scene-play-player-y == row }
-        } do {
+        } series {
           local "player-symbol" {
             expand-macro "player-move-direction-to-symbol" scene-play-last-move-direction
           }
-          if scene-play-last-move-successful do {
+          if scene-play-last-move-successful series {
             expand-macro "draw" buf-idx TC-PASSAGE-BG TC-PLAYER-FG player-symbol
-          } else do {
+          } else series {
             expand-macro "draw" buf-idx TC-PASSAGE-BG TC-PLAYER-CANT-MOVE-FG player-symbol
           }
-        } else do {
+        } else series {
           expand-macro "draw" buf-idx " " TC-PASSAGE-BG
         }
       }

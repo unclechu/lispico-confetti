@@ -50,12 +50,12 @@ macro "print-num-to-buffer" args buf buf-index number seq {
   } else seq {
 
     # Single-digit number requires no division or modulo.
-    if number < 10 do {
+    if number < 10 series {
       str-set buf buf-index { descend ascii-numbers-start + number }
       buf-index += 1
     }
     # Two-digit number requires no modulo for the tens digit.
-    else if number < 100 do {
+    else if number < 100 series {
       str-set buf buf-index {
         descend ascii-numbers-start + div number 10
         descend ascii-numbers-start + mod number 10
@@ -63,7 +63,7 @@ macro "print-num-to-buffer" args buf buf-index number seq {
       buf-index += 2
     }
     # Write all three digits in a single operation.
-    else do {
+    else series {
       str-set buf buf-index {
         descend ascii-numbers-start + div number 100
         descend ascii-numbers-start + { div number 10 % 10 }
@@ -84,7 +84,7 @@ when-defined "ENABLE-ASSERTS" do {
   local-str-new "tmp-buf" 16
   local "buf-ref" { var-ref "tmp-buf" }
 
-  assert do {
+  assert series {
     $tmp-buf[0] = "A"
     index = 1
     expand-macro "print-num-to-buffer" buf-ref index 2
@@ -92,7 +92,7 @@ when-defined "ENABLE-ASSERTS" do {
     str-take tmp-buf { index + 1 } == "A2B"
   }
 
-  assert do {
+  assert series {
     $tmp-buf[0] = "A"
     index = 1
     expand-macro "print-num-to-buffer" buf-ref index 23
@@ -100,7 +100,7 @@ when-defined "ENABLE-ASSERTS" do {
     str-take tmp-buf { index + 1 } == "A23B"
   }
 
-  assert do {
+  assert series {
     $tmp-buf[0] = "A"
     index = 1
     expand-macro "print-num-to-buffer" buf-ref index 234
@@ -108,7 +108,7 @@ when-defined "ENABLE-ASSERTS" do {
     str-take tmp-buf { index + 1 } == "A234B"
   }
 
-  assert do {
+  assert series {
     $tmp-buf[0] = "A"
     index = 1
     local "number" 987

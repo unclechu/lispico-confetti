@@ -23,7 +23,7 @@ BYE-MSG-H :=! SCENE-PLAY-BYE-MSG-SIZE
 BYE-MSG-X :=! { id { MODAL-WIDTH - BYE-MSG-W } / 2 }
 BYE-MSG-Y :=! { id { MODAL-HEIGHT - BYE-MSG-H } / 2 }
 
-fn "scene-play-draw-goodbye-modal" do {
+fn "scene-play-draw-goodbye-modal" series {
   local "buf-idx" 0
   local "from-idx" buf-idx
 
@@ -34,16 +34,16 @@ fn "scene-play-draw-goodbye-modal" do {
 
   local "row" 0
   local "col" 0
-  repeat { descend BYE-MSG-H } do {
+  repeat { descend BYE-MSG-H } series {
     defer { row += 1 }
     col = 0
 
-    repeat { descend BYE-MSG-W } do {
+    repeat { descend BYE-MSG-W } series {
       defer { col += 1 }
 
       local "line" scene-play-bye-msg[row]
       local "char" $line[col]
-      if { char != descend { str-char " " } } do {
+      if { char != descend { str-char " " } } series {
         local "x" { col + expand MODAL-X-VAR + descend BYE-MSG-X }
         local "y" { row + expand MODAL-Y-VAR + descend BYE-MSG-Y }
         expand-macro "put-cursor" buf-idx x y

@@ -33,7 +33,7 @@ macro-assert { PRNG-PARK-MILLER-MODULUS-1 == 2_147_483_646 }
 var "prng-state" 1
 
 # Initialize the PRNG with a reproducible u32 seed.
-fn "prng-seed" args seed do {
+fn "prng-seed" args seed series {
   # +1 so that it is never 0 (invalid state).
   prng-state = { 1 + { seed % descend PRNG-PARK-MILLER-MODULUS-1 } }
 }
@@ -41,7 +41,7 @@ fn "prng-seed" args seed do {
 # Seed the PRNG using four bytes from /dev/urandom.
 # Each byte contributes its value multiplied by 256^INDEX (2^(8 * INDEX)).
 # So filling 4 of 256 max (8 bits) values into u32 value (32 bits).
-fn "prng-urandom-seed" do {
+fn "prng-urandom-seed" series {
   PRNG-URANDOM-SEED_BYTES-AMOUNT :=! 4
 
   local "bytes" {
@@ -127,7 +127,7 @@ macro "prng-next" args {
 
 # Generate the next pseudo-random number.
 # Returns u32 in the range [1, PRNG-PARK-MILLER-MODULUS-1].
-fn "prng-next" do { expand-macro "prng-next" }
+fn "prng-next" series { expand-macro "prng-next" }
 
 # Generate a number in the range [0, BOUND).
 # Minimum is 0, maximum is BOUND - 1.
@@ -192,7 +192,7 @@ macro "prng-below" args is-inlined bound {
   # The rejected tail contains fewer than bound values.
   while value >= cutoff then {
     macro-if is-inlined {
-      value = { do { expand-macro "prng-next" } - 1 }
+      value = { series { expand-macro "prng-next" } - 1 }
     } else {
       value = { id { prng-next } - 1 }
     }
@@ -201,7 +201,7 @@ macro "prng-below" args is-inlined bound {
   value % bound
 }
 
-fn "prng-below" args bound do { expand-macro "prng-below" false bound }
+fn "prng-below" args bound series { expand-macro "prng-below" false bound }
 
 # Get a random number within inclusive [from, to] range.
 macro "prng-range" args is-inlined min max {
@@ -261,4 +261,4 @@ macro "prng-range" args is-inlined min max {
   }
 }
 
-fn "prng-range" args min max do { expand-macro "prng-range" false min max }
+fn "prng-range" args min max series { expand-macro "prng-range" false min max }

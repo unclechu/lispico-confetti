@@ -23,7 +23,7 @@ OPTIONS-SPEC := seq {
   option { label { descend NO-LABEL }; value { expand-macro "auto-increment-next-value" }; default }
 }
 
-fn "scene-play-exit-confirmation-modal" args is-key-pressed key do {
+fn "scene-play-exit-confirmation-modal" args is-key-pressed key series {
   local "buf-idx" 0
   local "from-idx" buf-idx
 
@@ -84,19 +84,19 @@ fn "scene-play-exit-confirmation-modal" args is-key-pressed key do {
 
   if { update-result == descend BUTTON-SELECTION-MODAL-NOP } then {
     descend SCENE-PLAY-ID
-  } else if { update-result == descend BUTTON-SELECTION-MODAL-CANCEL } do {
+  } else if { update-result == descend BUTTON-SELECTION-MODAL-CANCEL } series {
     expand-macro "reset"
     descend SCENE-PLAY-ID
   } else {
 
-    if { expand-macro "is-label" YES-LABEL } do {
+    if { expand-macro "is-label" YES-LABEL } series {
       scene-play-draw-goodbye-modal
       expand-macro "reset"
       descend SCENE-EXIT-ID
-    } else if { expand-macro "is-label" NO-LABEL } do {
+    } else if { expand-macro "is-label" NO-LABEL } series {
       expand-macro "reset"
       descend SCENE-PLAY-ID
-    } else if { expand-macro "is-label" NEW-GAME-LABEL } do {
+    } else if { expand-macro "is-label" NEW-GAME-LABEL } series {
       expand-macro "reset"
       scene-play # Restart the scene
       descend SCENE-PLAY-ID

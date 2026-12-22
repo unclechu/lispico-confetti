@@ -168,7 +168,7 @@ UTF8-TERMINAL-WIDTH-RUNS := seq {
 }
 
 # Find the last run starting at or before the scalar.
-macro "utf8-codepoint-width" args codepoint seq {
+macro "utf8-codepoint-width" args codepoint {
   scalar @=! codepoint
   macro-assert { type-of scalar == u32 }
   macro-assert { scalar <= 0x10FFFF; "Code point above U+10FFFF" }
@@ -197,7 +197,7 @@ macro "utf8-codepoint-width" args codepoint seq {
 }
 
 # Decode in one pass without slicing. Only count completed scalars.
-macro "utf8-scan-width" args input is-single seq {
+macro "utf8-scan-width" args input is-single {
   text @=! input
   size @=! str-size text
   columns @= 0
@@ -289,7 +289,7 @@ when-defined "UTF8-RUNTIME-WIDTH-FUNCTIONS" {
 
   macro-assert { UTF8-TERMINAL-WIDTH-RUNS-SIZE == UTF8-TERMINAL-WIDTH-RUNS-EXPECTED-SIZE }
 
-  fn "utf8-codepoint-width" immutable-args codepoint do {
+  fn "utf8-codepoint-width" immutable-args codepoint series {
     if codepoint > 0x10FFFF { fail "Code point above U+10FFFF" }
     if { id { codepoint >= 0xD800 } && { codepoint <= 0xDFFF } } then {
       fail "Surrogate code point"
@@ -301,7 +301,7 @@ when-defined "UTF8-RUNTIME-WIDTH-FUNCTIONS" {
     # Find the last run starting at or before codepoint.
     local "lo" 0
     local "hi" { arr-size utf8-terminal-width-runs }
-    while { id { lo + 1 } < hi } do {
+    while { id { lo + 1 } < hi } series {
       local "mid" { id { lo + hi } >> 1 }
       if { id { utf8-terminal-width-runs[mid] >> 2 } <= codepoint } then {
         lo = mid
@@ -314,7 +314,7 @@ when-defined "UTF8-RUNTIME-WIDTH-FUNCTIONS" {
   freeze "utf8-codepoint-width"
 
   # Decode in one pass without slicing. Only count completed scalars.
-  fn "utf8-scan-width" immutable-args text single do {
+  fn "utf8-scan-width" immutable-args text single series {
     local "size" { str-size text }
     local "columns" 0
     local "pending" 0
@@ -325,36 +325,36 @@ when-defined "UTF8-RUNTIME-WIDTH-FUNCTIONS" {
     if { single && { size == 0 } } then {
       fail "Expected one UTF-8 symbol"
     }
-    while i < size do {
+    while i < size series {
       local "octet" { str-char text i }
-      if pending == 0 do {
+      if pending == 0 series {
         if { single && { i != 0 } } then { fail "Expected one UTF-8 symbol" }
-        if octet < 0x80 do {
+        if octet < 0x80 series {
           cp = octet
           minimum = 0
         } else if octet < 0xC2 {
           fail "Invalid UTF-8 leading byte"
-        } else if octet < 0xE0 do {
+        } else if octet < 0xE0 series {
           cp = { octet & 0x1F }
           pending = 1
           minimum = 0x80
-        } else if octet < 0xF0 do {
+        } else if octet < 0xF0 series {
           cp = { octet & 0x0F }
           pending = 2
           minimum = 0x800
-        } else if octet < 0xF5 do {
+        } else if octet < 0xF5 series {
           cp = { octet & 0x07 }
           pending = 3
           minimum = 0x10000
         } else {
           fail "Invalid UTF-8 leading byte"
         }
-      } else do {
+      } else series {
         if { id { octet & 0xC0 } != 0x80 } then { fail "Invalid UTF-8 continuation byte" }
         cp = { id { cp << 6 } | { octet & 0x3F } }
         pending -= 1
       }
-      if pending == 0 do {
+      if pending == 0 series {
         if cp < minimum { fail "Overlong UTF-8 encoding" }
         columns += { utf8-codepoint-width cp }
       }

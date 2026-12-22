@@ -49,7 +49,7 @@ macro "dfs-labyrinth-grid-pos" args x y {
   macro-assert { type-of x != expr; "Must be reduced" }
   macro-assert { type-of y != expr; "Must be reduced" }
   FORMULA @= { id { y * dfs-labyrinth-grid-width } + x }
-  macro-if { kind-of "ENABLE-ASSERTS" != empty-kind } do {
+  macro-if { kind-of "ENABLE-ASSERTS" != empty-kind } series {
     assert { x < dfs-labyrinth-grid-width }
     assert { y < dfs-labyrinth-grid-height }
     expand FORMULA
@@ -114,25 +114,25 @@ var "dfs-labyrinth-exit-pos" 0
 var "dfs-labyrinth-exit-x" 0
 var "dfs-labyrinth-exit-y" 0
 
-fn "dfs-labyrinth-generate" do {
+fn "dfs-labyrinth-generate" series {
   dfs-labyrinth-pick-openings
 
   # Zero-fill the DFS grid.
   # It is considered reset only initially.
-  if { not dfs-labyrinth-grid-is-reset } do {
-    defer { dfs-labyrinth-grid-is-reset = true }
+  if { not dfs-labyrinth-grid-is-reset } series {
     local "i" 0
-    repeat { arr-size dfs-labyrinth-grid } do {
-      defer { i += 1 }
+    repeat { arr-size dfs-labyrinth-grid } series {
       dfs-labyrinth-grid[i] = 0
+      i += 1
     }
+    dfs-labyrinth-grid-is-reset = true
   }
 
   dfs-labyrinth-carve-grid
 }
 freeze "dfs-labyrinth-generate"
 
-fn "dfs-labyrinth-pick-openings" do {
+fn "dfs-labyrinth-pick-openings" series {
   macro "pick-opening" args door {
     macro-assert { type-of door == s }
     macro-assert { id { door == "entrance" } || { door == "exit" } }
@@ -160,7 +160,7 @@ fn "dfs-labyrinth-pick-openings" do {
       # To satisfy DFS algorithm requirements the opening must be even
       # relative to the DFS grid (odd relative to entire screen).
       # This position is relative to the entire screen.
-      with-context {
+      series {
         expand-macro "mk-name" "axis"
         terminal-size[_]
         _ - 1 # Last terminal coordinate.
@@ -220,24 +220,22 @@ fn "dfs-labyrinth-pick-openings" do {
 
   MINIMAL_DISTANCE_THRESHOLD := 75 # Percentage of maximum distance.
 
-  if {
-    with-context {
-      manhattan-distance {
-        id dfs-labyrinth-entrance-x
-        id dfs-labyrinth-entrance-y
-        id dfs-labyrinth-exit-x
-        id dfs-labyrinth-exit-y
-      }
-      _ * 100
-      _ < { max-distance * descend MINIMAL_DISTANCE_THRESHOLD }
+  if series {
+    manhattan-distance {
+      id dfs-labyrinth-entrance-x
+      id dfs-labyrinth-entrance-y
+      id dfs-labyrinth-exit-x
+      id dfs-labyrinth-exit-y
     }
+    _ * 100
+    _ < { max-distance * descend MINIMAL_DISTANCE_THRESHOLD }
   } then {
     goto pick-another-exit
   }
 }
 freeze "dfs-labyrinth-pick-openings"
 
-fn "dfs-labyrinth-carve-grid" do {
+fn "dfs-labyrinth-carve-grid" series {
   when-defined "ENABLE-ASSERTS" { assert { dfs-labyrinth-grid-is-reset == true } }
   dfs-labyrinth-grid-is-reset = false
 
@@ -368,48 +366,48 @@ fn "dfs-labyrinth-carve-grid" do {
       neighbors-count = 0
 
       # Check left direction
-      if { x >= 2 } do {
+      if x >= 2 series {
         local "n-x" { x - 2 }
-        local "pos" { expand-macro "dfs-labyrinth-grid-pos" n-x y }
-        if dfs-labyrinth-grid[pos] == 0 do {
-          dfs-labyrinth-neighbors[neighbors-count] = pos
+        local "n-pos" { expand-macro "dfs-labyrinth-grid-pos" n-x y }
+        if dfs-labyrinth-grid[n-pos] == 0 series {
+          dfs-labyrinth-neighbors[neighbors-count] = n-pos
           neighbors-count += 1
         }
       }
 
       # Check right direction
-      if { id { x + 2 } < dfs-labyrinth-grid-width } do {
+      if { id { x + 2 } < dfs-labyrinth-grid-width } series {
         local "n-x" { x + 2 }
-        local "pos" { expand-macro "dfs-labyrinth-grid-pos" n-x y }
-        if dfs-labyrinth-grid[pos] == 0 do {
-          dfs-labyrinth-neighbors[neighbors-count] = pos
+        local "n-pos" { expand-macro "dfs-labyrinth-grid-pos" n-x y }
+        if dfs-labyrinth-grid[n-pos] == 0 series {
+          dfs-labyrinth-neighbors[neighbors-count] = n-pos
           neighbors-count += 1
         }
       }
 
       # Check top direction
-      if { y >= 2 } do {
+      if y >= 2 series {
         local "n-y" { y - 2 }
-        local "pos" { expand-macro "dfs-labyrinth-grid-pos" x n-y }
-        if dfs-labyrinth-grid[pos] == 0 do {
-          dfs-labyrinth-neighbors[neighbors-count] = pos
+        local "n-pos" { expand-macro "dfs-labyrinth-grid-pos" x n-y }
+        if dfs-labyrinth-grid[n-pos] == 0 series {
+          dfs-labyrinth-neighbors[neighbors-count] = n-pos
           neighbors-count += 1
         }
       }
 
       # Check bottom direction
-      if { id { y + 2 } < dfs-labyrinth-grid-height } do {
+      if { id { y + 2 } < dfs-labyrinth-grid-height } series {
         local "n-y" { y + 2 }
-        local "pos" { expand-macro "dfs-labyrinth-grid-pos" x n-y }
-        if dfs-labyrinth-grid[pos] == 0 do {
-          dfs-labyrinth-neighbors[neighbors-count] = pos
+        local "n-pos" { expand-macro "dfs-labyrinth-grid-pos" x n-y }
+        if dfs-labyrinth-grid[n-pos] == 0 series {
+          dfs-labyrinth-neighbors[neighbors-count] = n-pos
           neighbors-count += 1
         }
       }
     }
 
     # Reached dead end.
-    if neighbors-count < 1 do {
+    if neighbors-count < 1 series {
       # If backtrace is exhausted then the contruction is complete.
       if dfs-labyrinth-backtrace-count < 1 { break }
 
@@ -417,7 +415,7 @@ fn "dfs-labyrinth-carve-grid" do {
       dfs-labyrinth-backtrace-count -= 1
       local "backtrace-previous-pos" dfs-labyrinth-backtrace[dfs-labyrinth-backtrace-count]
       expand-macro "set-current-pos" backtrace-previous-pos
-      leave 2 # Next loop iteration
+      leave # Next loop iteration
     }
 
     # Pick next step randomly.
@@ -466,15 +464,15 @@ fn "dfs-labyrinth-carve-grid" do {
   # When DFS grid width is even there is a wall on the right that is uncarved.
   # Just carve to neighboring passage.
   macro-if COMPENSATE-EVEN-WIDTH {
-    if { mod dfs-labyrinth-grid-width 2 == 0 } do {
+    if { mod dfs-labyrinth-grid-width 2 == 0 } series {
       y = 0
       local "previous-was-cut" { descend false }
-      repeat dfs-labyrinth-grid-height do {
+      repeat dfs-labyrinth-grid-height series {
         defer { y += 1 }
         x = { dfs-labyrinth-grid-width - 2 }
         pos = expand-macro "dfs-labyrinth-grid-pos" x y
 
-        if dfs-labyrinth-grid[pos] == 1 do {
+        if dfs-labyrinth-grid[pos] == 1 series {
 
           COMPENSATE-EVEN-WIDTH-EXPR := {
             dfs-labyrinth-grid[] { pos + 1 } = 1
@@ -483,7 +481,7 @@ fn "dfs-labyrinth-carve-grid" do {
           macro-if { not COMPENSATE-EVEN-WIDTH-RANDOMLY } seq {
             expand COMPENSATE-EVEN-WIDTH-EXPR
             previous-was-cut = true
-          } else do {
+          } else series {
             local "next-y" { y + 1 }
             local "can-next-be-cut" {
               id { next-y < dfs-labyrinth-grid-height }
@@ -496,7 +494,7 @@ fn "dfs-labyrinth-carve-grid" do {
               not previous-was-cut
               || not can-next-be-cut
               || prng-below 2
-            } do {
+            } series {
               expand COMPENSATE-EVEN-WIDTH-EXPR
               previous-was-cut = descend true
             } else {
@@ -513,15 +511,15 @@ fn "dfs-labyrinth-carve-grid" do {
   # When DFS grid height is even there is a wall on the bottom that is uncarved.
   # Just carve to neighboring passage.
   macro-if COMPENSATE-EVEN-HEIGHT {
-    if { mod dfs-labyrinth-grid-height 2 == 0 } do {
+    if { mod dfs-labyrinth-grid-height 2 == 0 } series {
       x = 0
       local "previous-was-cut" { descend false }
-      repeat dfs-labyrinth-grid-width do {
+      repeat dfs-labyrinth-grid-width series {
         defer { x += 1 }
         y = { dfs-labyrinth-grid-height - 2 }
         pos = expand-macro "dfs-labyrinth-grid-pos" x y
 
-        if dfs-labyrinth-grid[pos] == 1 do {
+        if dfs-labyrinth-grid[pos] == 1 series {
 
           COMPENSATE-EVEN-HEIGHT-EXPR := {
             dfs-labyrinth-grid[] { pos + dfs-labyrinth-grid-width } = 1
@@ -530,7 +528,7 @@ fn "dfs-labyrinth-carve-grid" do {
           macro-if { not COMPENSATE-EVEN-HEIGHT-RANDOMLY } seq {
             expand COMPENSATE-EVEN-HEIGHT-EXPR
             previous-was-cut = true
-          } else do {
+          } else series {
             local "next-x" { x + 1 }
             local "can-next-be-cut" {
               id { next-x < dfs-labyrinth-grid-width }
@@ -543,7 +541,7 @@ fn "dfs-labyrinth-carve-grid" do {
               not previous-was-cut
               || not can-next-be-cut
               || prng-below 2
-            } do {
+            } series {
               expand COMPENSATE-EVEN-HEIGHT-EXPR
               previous-was-cut = descend true
             } else {

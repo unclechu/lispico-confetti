@@ -16,7 +16,7 @@ include "print-num-to-buffer.confetti"
 include "terminal-colors/color-constants.confetti"
 include "terminal-colors/packing.confetti"
 
-macro "tc-print-color" args buf buf-index color do {
+macro "tc-print-color" args buf buf-index color {
   macro-assert {
     id {
       id { type-of buf != expr }
@@ -45,7 +45,7 @@ macro "tc-print-color" args buf buf-index color do {
   buf-index += 1
 }
 
-macro "tc-print-color-reset" args buf buf-index seq {
+macro "tc-print-color-reset" args buf buf-index {
   macro-assert {
     id {
       id { type-of buf != expr }
@@ -74,7 +74,7 @@ arr-new "tc-print-colorized-unpack-buf" { descend u32; descend TC-MAX-CODES }
 # Returns new `buf` index right after the added bytes.
 # If unpacked colors count is 0 then plain text is added to the buffer,
 # without any coloring sequences.
-fn "tc-print-colorized" immutable-args buf buf-index is-auto-reset packed-colors text do {
+fn "tc-print-colorized" immutable-args buf buf-index is-auto-reset packed-colors text series {
   when-defined "ENABLE-ASSERTS" {
     assert { type-of buf == descend s }
     assert { kind-of buf == descend var-kind }
@@ -92,7 +92,7 @@ fn "tc-print-colorized" immutable-args buf buf-index is-auto-reset packed-colors
   }
 
   # If no colors are provided just print the uncolorized text.
-  if colors-count == 0 do {
+  if colors-count == 0 series {
     str-set buf buf-index text
     return { buf-index + str-size text }
   }
@@ -104,11 +104,11 @@ fn "tc-print-colorized" immutable-args buf buf-index is-auto-reset packed-colors
   buf-index += descend { str-size opening-sequence }
 
   local "i" 0
-  repeat colors-count do {
+  repeat colors-count series {
     defer { i += 1 }
 
     # Add separator.
-    if i > 0 do {
+    if i > 0 series {
       str-set buf buf-index { descend { str-char ";" } }
       buf-index += 1
     }

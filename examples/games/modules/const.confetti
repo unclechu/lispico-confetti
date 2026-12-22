@@ -2,12 +2,12 @@
 
 instruction "include-once"
 
-fn "const" args name value do {
+fn "const" args name value series {
   var name value
   freeze name
 }
 
-fn "local-const" args name value do {
+fn "local-const" args name value series {
   local name value
   freeze name
 }

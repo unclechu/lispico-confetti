@@ -12,6 +12,7 @@ include "modules/prng.confetti"
 include "modules/text-graphics.confetti"
 include "modules/tty-cursor-control.confetti"
 include "modules/auto-increment.confetti"
+include "modules/window-title.confetti"
 
 include "labyrinth/draw.confetti"
 
@@ -26,7 +27,7 @@ prng-urandom-seed
 # Set to 0 to immediately poll.
 const "key-timeout" 100
 
-fn "init-scene" immutable-args scene-id do {
+fn "init-scene" immutable-args scene-id series {
   when-defined "ENABLE-ASSERTS" {
     assert { type-of scene-id == u32 }
   }
@@ -43,13 +44,16 @@ fn "init-scene" immutable-args scene-id do {
 }
 
 do {
-  defer do {
+  defer series {
+    expand-macro "restore-original-window-title"
     expand-macro "tty-show-cursor"
     tty-disable
   }
 
   tty-enable
   expand-macro "tty-hide-cursor"
+  expand-macro "save-original-window-title"
+  expand-macro "set-window-title" "Labyrinth game"
 
   local "is-running" { descend true }
   const "is-running-ref" { var-ref "is-running" }
@@ -62,7 +66,7 @@ do {
   local "current-scene-id" { init-scene { descend SCENE-INTRO-ID } }
   local "next-scene-id" current-scene-id
 
-  while is-running do {
+  while is-running series {
     UPDATE-ARGS := seq {
       id is-key-pressed
       id key-buf
@@ -70,7 +74,7 @@ do {
 
     is-key-pressed = tty-read-byte "key-buf" key-timeout
 
-    if { current-scene-id == descend SCENE-EXIT-ID } do {
+    if { current-scene-id == descend SCENE-EXIT-ID } series {
 
       end-draw
       println "Quitting the game…"
@@ -81,11 +85,11 @@ do {
       next-scene-id = scene-intro-update { expand UPDATE-ARGS }
     } else if { current-scene-id == descend SCENE-PLAY-ID } then {
       next-scene-id = scene-play-update { expand UPDATE-ARGS }
-    } else do {
+    } else {
       fail "Unexpected scene ID: " { show current-scene-id }
     }
 
-    if { next-scene-id != current-scene-id } then {
+    if next-scene-id != current-scene-id {
       current-scene-id = init-scene next-scene-id
     }
   }

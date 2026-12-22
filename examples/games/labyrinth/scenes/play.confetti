@@ -31,7 +31,7 @@ var "scene-play-last-move-successful" { descend false }
 # False — Text graphics with rendered connections.
 var "scene-play-simple-walls-renderer" { descend false }
 
-fn "scene-play" do {
+fn "scene-play" series {
   scene-play-is-confirming-exit = descend false
   scene-play-exit-confirmation-modal-drawn = descend false
 
@@ -64,7 +64,7 @@ fn "scene-play" do {
     }
 
     # Make sure it does not draw over the frame.
-    if { msg-y < terminal-last-row } do {
+    if { msg-y < terminal-last-row } series {
       expand-macro "put-cursor" buf-idx msg-x msg-y
       expand-macro "draw" buf-idx TC-MODAL-BG TC-MODAL-FG { descend MSG }
     }
@@ -79,7 +79,7 @@ fn "scene-play" do {
     scene-play-player-x = dfs-labyrinth-entrance-x
     scene-play-player-y = dfs-labyrinth-entrance-y
     scene-play-last-move-successful = descend true
-    scene-play-last-move-direction = do {
+    scene-play-last-move-direction = {
       # X
       if dfs-labyrinth-entrance-axis == 0 {
         if dfs-labyrinth-entrance-side == 0 {
@@ -103,7 +103,7 @@ fn "scene-play" do {
 }
 freeze "scene-play"
 
-fn "scene-play-update" args is-key-pressed key do {
+fn "scene-play-update" args is-key-pressed key series {
   when-defined "ENABLE-ASSERTS" {
     assert { type-of is-key-pressed == u32 }
     assert { type-of key == u32 }
@@ -114,11 +114,11 @@ fn "scene-play-update" args is-key-pressed key do {
     id key
   }
 
-  if scene-play-is-confirming-exit do {
+  if scene-play-is-confirming-exit series {
 
     return { scene-play-exit-confirmation-modal { expand ARGS-TO-FORWARD } }
 
-  } else if scene-play-exit-confirmation-modal-drawn do {
+  } else if scene-play-exit-confirmation-modal-drawn series {
 
     # Restore the area that was drawn over for by the modal
     scene-play-draw {
@@ -131,11 +131,11 @@ fn "scene-play-update" args is-key-pressed key do {
     scene-play-exit-confirmation-modal-drawn = descend false
   }
 
-  if scene-play-is-victory do {
+  if scene-play-is-victory series {
 
     return { scene-play-victory-modal { expand ARGS-TO-FORWARD } }
 
-  } else if scene-play-victory-modal-drawn do {
+  } else if scene-play-victory-modal-drawn series {
 
     # Restore the area that was drawn over for by the modal
     scene-play-draw {
@@ -151,7 +151,7 @@ fn "scene-play-update" args is-key-pressed key do {
   if {
     id { scene-play-player-x == dfs-labyrinth-exit-x }
     && { scene-play-player-y == dfs-labyrinth-exit-y }
-  } do {
+  } series {
     scene-play-is-victory = descend true
     return { descend SCENE-PLAY-ID }
   }
@@ -220,7 +220,7 @@ fn "scene-play-update" args is-key-pressed key do {
     scene-play-move-down
   } else if { action == expand-macro "action" MOVE-UP } then {
     scene-play-move-up
-  } else if { action == expand-macro "action" WALLS-GRAPHICS-TOGGLE } do {
+  } else if { action == expand-macro "action" WALLS-GRAPHICS-TOGGLE } series {
     scene-play-simple-walls-renderer = not scene-play-simple-walls-renderer
     scene-play-draw 0 0 { terminal-size[0]; terminal-size[1] }
   }
@@ -229,7 +229,7 @@ fn "scene-play-update" args is-key-pressed key do {
 }
 freeze "scene-play-update"
 
-fn "scene-play-move-left" do {
+fn "scene-play-move-left" series {
   scene-play-last-move-direction = descend MOVE-DIRECTION-LEFT
 
   local "redraw-x" scene-play-player-x # decrease if move successful
@@ -246,7 +246,7 @@ fn "scene-play-move-left" do {
       id { scene-play-player-x > 1 }
       && { scene-play-player-y > 0 }
       && { scene-play-player-y < terminal-last-row }
-      && do {
+      && series {
         local "dfs-x" { scene-play-player-x - 2 }
         local "dfs-y" { scene-play-player-y - 1 }
         dfs-labyrinth-grid[] {
@@ -254,10 +254,10 @@ fn "scene-play-move-left" do {
         } == 1
       }
     }
-  } do {
+  } series {
     redraw-x = { scene-play-player-x -= 1 }
     scene-play-last-move-successful = true
-  } else do {
+  } else series {
     redraw-w -= 1
     scene-play-last-move-successful = false
   }
@@ -266,7 +266,7 @@ fn "scene-play-move-left" do {
 }
 freeze "scene-play-move-left"
 
-fn "scene-play-move-right" do {
+fn "scene-play-move-right" series {
   scene-play-last-move-direction = descend MOVE-DIRECTION-RIGHT
 
   local "redraw-x" scene-play-player-x
@@ -283,7 +283,7 @@ fn "scene-play-move-right" do {
       id { scene-play-player-x < { terminal-last-col - 1 } }
       && { scene-play-player-y > 0 }
       && { scene-play-player-y < terminal-last-row }
-      && do {
+      && series {
         local "dfs-x" scene-play-player-x
         local "dfs-y" { scene-play-player-y - 1 }
         dfs-labyrinth-grid[] {
@@ -291,10 +291,10 @@ fn "scene-play-move-right" do {
         } == 1
       }
     }
-  } do {
+  } series {
     scene-play-player-x += 1
     scene-play-last-move-successful = true
-  } else do {
+  } else series {
     redraw-w -= 1
     scene-play-last-move-successful = false
   }
@@ -303,7 +303,7 @@ fn "scene-play-move-right" do {
 }
 freeze "scene-play-move-right"
 
-fn "scene-play-move-down" do {
+fn "scene-play-move-down" series {
   scene-play-last-move-direction = descend MOVE-DIRECTION-DOWN
 
   local "redraw-x" scene-play-player-x
@@ -320,7 +320,7 @@ fn "scene-play-move-down" do {
       id { scene-play-player-y < { terminal-last-row - 1 } }
       && { scene-play-player-x > 0 }
       && { scene-play-player-x < terminal-last-col }
-      && do {
+      && series {
         local "dfs-x" { scene-play-player-x - 1 }
         local "dfs-y" scene-play-player-y
         dfs-labyrinth-grid[] {
@@ -328,10 +328,10 @@ fn "scene-play-move-down" do {
         } == 1
       }
     }
-  } do {
+  } series {
     scene-play-player-y += 1
     scene-play-last-move-successful = true
-  } else do {
+  } else series {
     redraw-h -= 1
     scene-play-last-move-successful = false
   }
@@ -340,7 +340,7 @@ fn "scene-play-move-down" do {
 }
 freeze "scene-play-move-down"
 
-fn "scene-play-move-up" do {
+fn "scene-play-move-up" series {
   scene-play-last-move-direction = descend MOVE-DIRECTION-UP
 
   local "redraw-x" scene-play-player-x
@@ -357,7 +357,7 @@ fn "scene-play-move-up" do {
       id { scene-play-player-y > 1 }
       && { scene-play-player-x > 0 }
       && { scene-play-player-x < terminal-last-col }
-      && do {
+      && series {
         local "dfs-x" { scene-play-player-x - 1 }
         local "dfs-y" { scene-play-player-y - 2 }
         dfs-labyrinth-grid[] {
@@ -365,10 +365,10 @@ fn "scene-play-move-up" do {
         } == 1
       }
     }
-  } do {
+  } series {
     redraw-y = { scene-play-player-y -= 1 }
     scene-play-last-move-successful = true
-  } else do {
+  } else series {
     redraw-h -= 1
     scene-play-last-move-successful = false
   }

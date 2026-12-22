@@ -239,7 +239,7 @@ macro "button-selection-modal-option-value-by-label" args options-spec by-label 
 # Does not automatically flush the buffer to stdout.
 #
 # Set `draw-modal-frame` to false if frame is already drawn.
-fn "draw-button-selection-modal" immutable-args draw-modal-frame from-idx-ref buf-idx-ref do {
+fn "draw-button-selection-modal" immutable-args draw-modal-frame from-idx-ref buf-idx-ref series {
   when-defined "ENABLE-ASSERTS" {
     assert { type-of draw-modal-frame == u32 } # boolean flag
     assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
@@ -249,7 +249,7 @@ fn "draw-button-selection-modal" immutable-args draw-modal-frame from-idx-ref bu
 
   local "buf-idx" { get buf-idx-ref }
   local "from-idx" { get from-idx-ref }
-  defer do {
+  defer series {
     set from-idx-ref from-idx
     set buf-idx-ref buf-idx
   }
@@ -262,13 +262,13 @@ fn "draw-button-selection-modal" immutable-args draw-modal-frame from-idx-ref bu
   }
 
   local "i" 0
-  repeat button-selection-modal-options-count do {
+  repeat button-selection-modal-options-count series {
     defer { i += 1 }
     local "button-x" button-selection-modal-buttons-x[i]
     expand-macro "put-cursor" buf-idx button-x button-selection-modal-buttons-y
     if {
        button-selection-modal-values[i] == button-selection-modal-selected-option-value
-    } do {
+    } series {
       local "button-label" button-selection-modal-labels-selected[i]
       expand-macro "draw" buf-idx {
         id TC-BUTTON-SELECTION-MODAL-SELECTED-BUTTON-BG
@@ -276,7 +276,7 @@ fn "draw-button-selection-modal" immutable-args draw-modal-frame from-idx-ref bu
         id TC-BOLD
         id button-label
       }
-    } else do {
+    } else series {
       local "button-label" button-selection-modal-labels[i]
       expand-macro "draw" buf-idx {
         id TC-BUTTON-SELECTION-MODAL-BUTTON-BG
@@ -304,7 +304,7 @@ BUTTON-SELECTION-MODAL-CANCEL :=! { u32-max - 1 }
 # be cancellable.
 #
 # On confirmed option or canceled modal/selection it does not redraw anything.
-fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-key-pressed key do {
+fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-key-pressed key series {
   when-defined "ENABLE-ASSERTS" {
     assert { id { type-of from-idx-ref == s } && { kind-of from-idx-ref == var-kind } }
     assert { id { type-of buf-idx-ref == s } && { kind-of buf-idx-ref == var-kind } }
@@ -313,7 +313,7 @@ fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-ke
 
   local "buf-idx" { get buf-idx-ref }
   local "from-idx" { get from-idx-ref }
-  defer do {
+  defer series {
     set from-idx-ref from-idx
     set buf-idx-ref buf-idx
   }
@@ -376,7 +376,7 @@ fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-ke
   } else if {
     id { action == expand-macro "action" FOCUS-NEXT-OPTION }
     || { action == expand-macro "action" FOCUS-PREV-OPTION }
-  } do {
+  } series {
 
     if { button-selection-modal-selected-option-value == descend u32-max } then {
       if { action == expand-macro "action" FOCUS-NEXT-OPTION } then {
@@ -386,15 +386,15 @@ fn "update-button-selection-modal" immutable-args from-idx-ref buf-idx-ref is-ke
           button-selection-modal-values[] { button-selection-modal-options-count - 1 }
         }
       }
-    } else do {
+    } else series {
 
       local "i" 0
-      repeat button-selection-modal-options-count do {
+      repeat button-selection-modal-options-count series {
         defer { i += 1 }
         if {
           button-selection-modal-selected-option-value == button-selection-modal-values[i]
         } then {
-          leave 2 i
+          break 1 i
         } else {
           id u32-max # not a match
         }

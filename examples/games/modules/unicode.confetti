@@ -14,33 +14,33 @@ str-new "unicode-utf8-buffer" 4
 #
 # Returns an immutable string view whose contents may change on the next
 # `get-unicode-glyph-str` call.
-fn "get-unicode-glyph-str" immutable-args codepoint do {
+fn "get-unicode-glyph-str" immutable-args codepoint series {
   when-defined "ENABLE-ASSERTS" {
     assert { type-of codepoint == u32 }
     assert { codepoint <= 0x10FFFF }
 
     # Unicode surrogate code points are not valid scalar values.
-    if codepoint >= 0xD800 do {
+    if codepoint >= 0xD800 {
       assert { codepoint > 0xDFFF }
     }
   }
 
   local "length" 0
 
-  if codepoint < 0x80 do {
+  if codepoint < 0x80 series {
     # U+0000…U+007F: 1 byte.
     # 0xxxxxxx
     $unicode-utf8-buffer[0] = codepoint
     length = 1
 
-  } else if codepoint < 0x800 do {
+  } else if codepoint < 0x800 series {
     # U+0080…U+07FF: 2 bytes.
     # 110xxxxx 10xxxxxx
     $unicode-utf8-buffer[0] = { 0xC0 | { codepoint >> 6 } }
     $unicode-utf8-buffer[1] = { 0x80 | { codepoint & 0x3F } }
     length = 2
 
-  } else if codepoint < 0x10000 do {
+  } else if codepoint < 0x10000 series {
     # U+0800…U+FFFF: 3 bytes.
     # 1110xxxx 10xxxxxx 10xxxxxx
     $unicode-utf8-buffer[0] = { 0xE0 | { codepoint >> 12 } }
@@ -48,7 +48,7 @@ fn "get-unicode-glyph-str" immutable-args codepoint do {
     $unicode-utf8-buffer[2] = { 0x80 | { codepoint & 0x3F } }
     length = 3
 
-  } else do {
+  } else series {
     # U+10000…U+10FFFF: 4 bytes.
     # 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
     $unicode-utf8-buffer[0] = { 0xF0 | { codepoint >> 18 } }

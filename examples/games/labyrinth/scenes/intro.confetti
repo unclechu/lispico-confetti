@@ -34,28 +34,14 @@ expand-macro "mk-const-arr" "scene-intro-logo" s immutable-ref {
 SCENE-INTRO-LOGO-W :=! str-size { expr-get SCENE-INTRO-LOGO 0 }
 SCENE-INTRO-LOGO-H :=! SCENE-INTRO-LOGO-SIZE
 
-const "scene-intro-logo-pos-x" {
-  with-context {
-    id { terminal-size[0] - descend SCENE-INTRO-LOGO-W } / 2
-    if { id { get-context } > terminal-size[0] } then {
-      0
-    } else {
-      get-context
-    }
-  }
+const "scene-intro-logo-pos-x" series {
+  id { terminal-size[0] - descend SCENE-INTRO-LOGO-W } / 2
+  if _ > terminal-size[0] then { 0 } else { _ }
 }
 
-const "scene-intro-logo-pos-y" {
-  with-context {
-    id {
-      id { id { terminal-size[1] - descend SCENE-INTRO-LOGO-H } / 2 }
-    }
-    if { id { get-context } > terminal-size[1] } then {
-      0
-    } else {
-      get-context
-    }
-  }
+const "scene-intro-logo-pos-y" series {
+  id { terminal-size[1] - descend SCENE-INTRO-LOGO-H } / 2
+  if _ > terminal-size[1] then { 0 } else { _ }
 }
 
 const "scene-intro-logo-pos-x-last" {
@@ -258,14 +244,14 @@ macro "scene-intro-draw-logo" args {
   }
 
   # Render space character as normal
-  if { logo-char == descend { str-char " " } } do {
+  if { logo-char == descend { str-char " " } } series {
 
     expand-macro "normal-color" { descend { str-char " " } }
 
-  } else do {
+  } else series {
 
     local "random-color" {
-      tc-all-non-default-fg[] do {
+      tc-all-non-default-fg[] series {
         expand-macro "prng-below" true { descend TC-ALL-NON-DEFAULT-FG-SIZE }
       }
     }
@@ -278,7 +264,7 @@ macro "scene-intro-draw-logo" args {
   }
 }
 
-fn "scene-intro" do {
+fn "scene-intro" series {
   local "row" 0
   local "col" 0
 
@@ -290,47 +276,47 @@ fn "scene-intro" do {
   local "from-idx" buf-idx
 
   # Iterate over rows
-  repeat terminal-size[1] do {
+  repeat terminal-size[1] series {
     col = 0
     expand-macro "put-cursor" buf-idx 0 row
 
     # Iterate over row columns
-    repeat terminal-size[0] do {
+    repeat terminal-size[0] series {
       # Drawing a frame
       if row == 0 {
 
-        if col == 0 do {
+        if col == 0 series {
           expand-macro "normal-color" TG-DBOX-TOP-LEFT
-        } else if col == terminal-last-col do {
+        } else if col == terminal-last-col series {
           expand-macro "normal-color" TG-DBOX-TOP-RIGHT
-        } else do {
+        } else series {
           expand-macro "normal-color" TG-DBOX-HORIZONTAL
         }
 
       # Drawing a frame
       } else if row == terminal-last-row {
 
-        if col == 0 do {
+        if col == 0 series {
           expand-macro "normal-color" TG-DBOX-BOTTOM-LEFT
-        } else if col == terminal-last-col do {
+        } else if col == terminal-last-col series {
           expand-macro "normal-color" TG-DBOX-BOTTOM-RIGHT
-        } else do {
+        } else series {
           expand-macro "normal-color" TG-DBOX-HORIZONTAL
         }
 
       # All rows in between first and last one
       } else {
 
-        if { id { col == 0 } || { col == terminal-last-col } } do {
+        if { id { col == 0 } || { col == terminal-last-col } } series {
           expand-macro "normal-color" TG-DBOX-VERTICAL
         } else if {
           id { row >= scene-intro-logo-pos-y }
           && { row <= scene-intro-logo-pos-y-last }
           && { col >= scene-intro-logo-pos-x }
           && { col <= scene-intro-logo-pos-x-last }
-        } do {
+        } series {
           expand-macro "scene-intro-draw-logo"
-        } else do {
+        } else series {
           expand-macro "normal-color" { descend { str-char " " } }
         }
       }
@@ -350,7 +336,7 @@ fn "scene-intro" do {
       scene-intro-msg-pre-lines-y + descend { i - 1 }
     }
     # Make sure it does not draw over the frame.
-    if y > 0 do {
+    if y > 0 series {
       local "x" {
         descend { type name { str "scene-intro-msg-pre-line-" { stringify i; "-x" } } }
       }
@@ -366,16 +352,16 @@ fn "scene-intro" do {
       scene-intro-msg-post-lines-y + descend { i - 1 }
     }
     # Make sure it does not draw over the frame.
-    if y < terminal-last-row do {
+    if y < terminal-last-row series {
       local "x" {
         descend { type name { str "scene-intro-msg-post-line-" { stringify i; "-x" } } }
       }
       expand-macro "put-cursor" buf-idx x y
       MSG-LINE-VAR :=! str "MSG-POST-LINE-" { stringify i }
       macro-if MSG-LINE-VAR == WALL-GRAPHICS-MSG-LINE {
-        if scene-play-simple-walls-renderer do {
+        if scene-play-simple-walls-renderer series {
           expand-macro "normal-color" { descend SIMPLE-WALL-GRAPHICS }
-        } else do {
+        } else series {
           expand-macro "normal-color" { descend CONNECTED-THIN-WALLS }
         }
       } else {
@@ -390,7 +376,7 @@ fn "scene-intro" do {
 
 freeze "scene-intro"
 
-fn "scene-intro-update" args is-key-pressed key do {
+fn "scene-intro-update" args is-key-pressed key series {
   when-defined "ENABLE-ASSERTS" {
     assert { type-of is-key-pressed == u32 }
     assert { type-of key == u32 }
@@ -430,7 +416,7 @@ fn "scene-intro-update" args is-key-pressed key do {
     row = scene-intro-logo-pos-y
     if row == 0 { row += 1 }
 
-    repeat { descend SCENE-INTRO-LOGO-H } do {
+    repeat { descend SCENE-INTRO-LOGO-H } series {
       if { row > { terminal-size[1] - 2 } } then { break }
 
       col = scene-intro-logo-pos-x
@@ -438,7 +424,7 @@ fn "scene-intro-update" args is-key-pressed key do {
 
       expand-macro "put-cursor" buf-idx col row
 
-      repeat { descend SCENE-INTRO-LOGO-W } do {
+      repeat { descend SCENE-INTRO-LOGO-W } series {
         if { col > { terminal-size[0] - 2 } } then { break }
         expand-macro "scene-intro-draw-logo"
         col += 1
@@ -458,14 +444,14 @@ fn "scene-intro-update" args is-key-pressed key do {
         scene-intro-msg-post-lines-y + descend { i - 1 }
       }
       # Make sure it does not draw over the frame.
-      if y < terminal-last-row do {
+      if y < terminal-last-row series {
         local "x" {
           descend { type name { str "scene-intro-msg-post-line-" { stringify i; "-x" } } }
         }
         expand-macro "put-cursor" buf-idx x y
-        if scene-play-simple-walls-renderer do {
+        if scene-play-simple-walls-renderer series {
           expand-macro "normal-color" { descend SIMPLE-WALL-GRAPHICS }
-        } else do {
+        } else series {
           expand-macro "normal-color" { descend CONNECTED-THIN-WALLS }
         }
       }

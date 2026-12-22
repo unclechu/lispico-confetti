@@ -17,7 +17,7 @@ macro-assert { TC-CODES-EMPTY == 4_294_967_295 }
 # Pack 0–4 SGR codes into one u32.
 # The first code occupies the least significant 8 bits.
 # No storage allocations.
-fn "tc-pack-codes" immutable-var-args do {
+fn "tc-pack-codes" immutable-var-args series {
   when-defined "ENABLE-ASSERTS" {
     assert { argc <= descend TC-MAX-CODES }
   }
@@ -26,7 +26,7 @@ fn "tc-pack-codes" immutable-var-args do {
   local "i" { min argc { descend TC-MAX-CODES } }
 
   # Process supplied codes from highest to lowest.
-  repeat i do {
+  repeat i series {
     i -= 1
 
     local "code" { get-arg i }
@@ -51,7 +51,7 @@ freeze "tc-pack-codes"
 # Unused slots (up to `TC-MAX-CODES`, if the buffer is bigger the rest is
 # untouched) will be set to `TC-CODE-UNUSED` (255).
 # No storage allocations.
-fn "tc-unpack-codes" immutable-args packed buffer-name do {
+fn "tc-unpack-codes" immutable-args packed buffer-name series {
   when-defined "ENABLE-ASSERTS" {
     assert { type-of packed == descend u32 }
     assert { type-of buffer-name == descend s }
@@ -63,7 +63,7 @@ fn "tc-unpack-codes" immutable-args packed buffer-name do {
   local "count" 0
   local "i" 0
 
-  repeat { descend TC-MAX-CODES } do {
+  repeat { descend TC-MAX-CODES } series {
     # Extract the lowest 8 bits.
     local "code" { remaining & descend TC-CODE-UNUSED }
 

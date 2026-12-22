@@ -1,0 +1,21 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+macro "save-original-window-title" args {
+  print "\\x1B[22;2t" # Save current window title
+}
+
+macro "restore-original-window-title" args {
+  print "\\x1B[23;2t" # Restore saved title
+}
+
+macro "set-window-title" args title {
+  print {
+    macro-if { type-of title == s } then {
+      descend { str "\\x1B]0;" title "\\x07" }
+    } else seq {
+      "\\x1B]0;"; expand title; "\\x07"
+    }
+  }
+}

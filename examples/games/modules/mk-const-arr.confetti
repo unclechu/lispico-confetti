@@ -3,7 +3,7 @@
 instruction "include-once"
 
 # Pass `seq` as `value-wrap` for identity wrap.
-macro "mk-const-arr" var-args arr-name arr-type value-wrap seq {
+macro "mk-const-arr" var-args arr-name arr-type value-wrap {
   macro-assert { type-of arr-name == s }
   macro-assert {
     id { type-of arr-type == u32 } || {
