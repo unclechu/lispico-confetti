@@ -2121,6 +2121,24 @@ println "name"
 (println "name")
 ```
 
+### Binary numeric output
+
+The desktop interpreter registers Lispico’s optional `stdlib-print-bytes`
+module. Mix `u32`, `i32`, `f32` and numeric arrays in a single call.
+Each number contributes four bytes. Arrays contribute their elements in
+order, with no length prefix or separators.
+
+```confetti
+# Three little-endian floating-point samples (12 bytes).
+print-bytes-le 0.0 {arr 0.25 -0.25}
+```
+
+`print-bytes` uses native byte order. Add `-le` or `-be` to specify the
+byte order of each number. The same suffixes work with `eprint-bytes`
+(stderr), `println-bytes` and `eprintln-bytes`. Both newline variants
+accept zero arguments and append one `0x0A` byte. For raw audio, use
+`print-bytes-le` with an `f32le` consumer and keep diagnostics on stderr.
+
 ### Standalone literal directives
 
 A directive consisting of **exactly one** quoted string or numeric literal,

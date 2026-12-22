@@ -144,6 +144,44 @@ run_help_case() {
   fi
 }
 
+# Compare binary output in files. Shell variables cannot preserve NUL bytes.
+cat > "$TMP_DIR/bytes.confetti" <<'EOF'
+print-bytes 0x41414141
+println-bytes
+print-bytes-le 0x45444342
+println-bytes-le
+print-bytes-be 0x46474849
+println-bytes-be
+eprint-bytes 0x41414141
+eprintln-bytes
+eprint-bytes-le 0x45444342
+eprintln-bytes-le
+eprint-bytes-be 0x46474849
+eprintln-bytes-be
+print-bytes-le 0.5 -1 {arr 0 0x12345678}
+eprintln-bytes-be 0.5 -1 {arr 0 0x12345678}
+EOF
+printf 'AAAA\nBCDE\nFGHI\n' > "$TMP_DIR/bytes.stdout"
+printf 'AAAA\nBCDE\nFGHI\n' > "$TMP_DIR/bytes.stderr"
+printf '\x00\x00\x00\x3F\xFF\xFF\xFF\xFF\x00\x00\x00\x00\x78\x56\x34\x12' \
+  >> "$TMP_DIR/bytes.stdout"
+printf '\x3F\x00\x00\x00\xFF\xFF\xFF\xFF\x00\x00\x00\x00\x12\x34\x56\x78\n' \
+  >> "$TMP_DIR/bytes.stderr"
+if timeout -- 15s "$LISPICO_EXECUTABLE" "$TMP_DIR/bytes.confetti" \
+  > "$TMP_DIR/actual.stdout" 2> "$TMP_DIR/actual.stderr" \
+  && cmp -- "$TMP_DIR/bytes.stdout" "$TMP_DIR/actual.stdout" \
+  && cmp -- "$TMP_DIR/bytes.stderr" "$TMP_DIR/actual.stderr"; then
+  printf '%s[PASS]%s Binary standard streams\n' "$O_PASS_COLOR" "$O_RESET_COLOR"
+  (( passed += 1 ))
+else
+  >&2 printf '%s[FAIL]%s Binary standard streams\n' "$E_FAIL_COLOR" "$E_RESET_COLOR"
+  (( failed += 1 ))
+fi
+
+printf 'println-bytes-le 123 "x"\n' > "$TMP_DIR/bad-bytes.confetti"
+run_case 'validate all words before printing' 1 '' '(println-bytes-le) argument 2' \
+  "$TMP_DIR/bad-bytes.confetti"
+
 # Conditional compilation must not introduce runtime symbols or process
 # excluded includes and directives. The same source has two possible results.
 printf 'when-defined "DEBUG" {id 42}\nwhen-not-defined "DEBUG" {id 7}\n' > "$TMP_DIR/condition.confetti"

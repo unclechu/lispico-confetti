@@ -10,6 +10,9 @@
 #include "lispico/src/storage.h"
 #include "lispico/src/storage-usage.h"
 #include "lispico/src/stdlib-print.h"
+#ifndef LISPICO_NO_PRINT_BYTES
+#include "lispico/src/stdlib-print-bytes.h"
+#endif
 #include "lispico/src/stdlib-bitwise-extras.h"
 #include "lispico/src/stdlib-sleep.h"
 #include "lispico/src/stdlib-env-var.h"
@@ -55,6 +58,9 @@ static void eval_settings_cb(EvalSettingsInterface *interface) {
   POPULATE_STDLIB_BITWISE_EXTRAS();
 #endif
   POPULATE_STDLIB_PRINT();
+#ifndef LISPICO_NO_PRINT_BYTES
+  POPULATE_STDLIB_PRINT_BYTES();
+#endif
   POPULATE_STDLIB_SLEEP();
   POPULATE_STDLIB_TIME();
   POPULATE_STDLIB_ENV_VAR();
