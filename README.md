@@ -1249,6 +1249,7 @@ values only in parse-time expressions. Use `descend` in ordinary source.
 | `kind-of KEY`                  | Return the visible parse-time symbol kind.    |
 | `type TYPE VALUE`              | Convert a literal to a resolved type.         |
 | `bit-cast TYPE VALUE`          | Reinterpret all 32 numeric bits.              |
+| `host-endianness`              | Byte order of the parsing host.               |
 | `type-of AST`                  | Return the type of an unreduced AST fragment. |
 | `expr-size EXPR`               | Count immediate AST children.                 |
 | `expr-is-seq EXPR`             | Test whether an AST is a sequence.            |
@@ -1358,10 +1359,10 @@ arithmetic, even when all of its operands are literals.
 - Boolean operations: `and`, `or`, `not`, `xor`. `and` and `or` reduce only
   operands reached by short-circuit evaluation.
 - Bitwise operations: `bit-and`, `bit-or`, `bit-xor`, `bit-not`, `bit-shl`,
-  `bit-shr`, `bit-sar`, `bit-rol`, `bit-ror`, `bit-cast`.
+  `bit-shr`, `bit-sar`, `bit-rol`, `bit-ror`, `bit-cast`, `host-endianness`.
 - Optional bitwise operations (unless `LISPICO_NO_BITWISE_EXTRAS` is
   defined): `bit-count`, `bit-clz`, `bit-ctz`, `bit-test`, `bit-set`,
-  `bit-clear`, `bit-toggle`, `bit-reverse`.
+  `bit-clear`, `bit-toggle`, `bit-reverse`, `bit-bswap`.
 - String operations: `str`, `str-from-chars`, `str-len`, `str-size`,
   `str-char`, `str-slice`, `str-take`, `str-drop`.
 - Type conversion: `type` (both the target type and the operand).
@@ -1595,13 +1596,15 @@ The parser initially defines these ordinary parse-time values:
 | `native-fn-kind` | 4 (`SYM_NATIVE_FUNCTION`) |
 | `macro-kind`     | 200 (parse-time only)     |
 
-The following eleven numeric constants are also initially defined, using
+The following thirteen numeric constants are also initially defined, using
 exactly the same typed C values as runtime stdlib registration:
 
 | Name               | Type  | Value          |
 | ---                | ---   | ---            |
 | `pi`               | `f32` | π              |
 | `e`                | `f32` | Euler’s number |
+| `byte-order-le`    | `u32` | 1              |
+| `byte-order-be`    | `u32` | 2              |
 | `u32-min`          | `u32` | 0              |
 | `u32-max`          | `u32` | 4_294_967_295  |
 | `i32-min`          | `i32` | -2_147_483_648 |
@@ -2565,10 +2568,24 @@ are invalid. Decimal floating-point syntax is unchanged. The shared
 Lispico numeric parser also applies these rules to CLI integer values
 and string-to-integer conversions.
 
+The zero-argument call `host-endianness` returns `byte-order-le` (1) or
+`byte-order-be` (2) as a `u32`. An ordinary call queries the execution host.
+In a parse-time condition or `descend {host-endianness}`, it queries the
+parsing host. Shifts and rotations give the same results on both byte orders.
+
+The optional `bit-bswap` reverses the four bytes of one `u32` or `i32` on
+either host, preserving the integer type and the bits within each byte.
+
+```confetti
+assert {bit-bswap 0x12345678 == 0x78563412}
+macro-assert {bit-bswap 1 == 0x01000000}
+macro-assert {bit-reverse 1 == 0x80000000}
+```
+
 Both desktop interpreters register the optional `stdlib-bitwise-extras`
 module (`bit-count`, `bit-clz`, `bit-ctz`, `bit-test`, `bit-set`,
-`bit-clear`, `bit-toggle`, and `bit-reverse`). Other hosts can omit runtime
-registration, or exclude the module entirely by compiling with
+`bit-clear`, `bit-toggle`, `bit-reverse`, and `bit-bswap`). Other hosts can
+omit runtime registration, or exclude the module entirely by compiling with
 `-DLISPICO_NO_BITWISE_EXTRAS` and omitting its C file. See Lispico’s
 bitwise operations documentation for precise operand and result types.
 
