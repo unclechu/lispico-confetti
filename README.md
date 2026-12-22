@@ -2139,6 +2139,23 @@ byte order of each number. The same suffixes work with `eprint-bytes`
 accept zero arguments and append one `0x0A` byte. For raw audio, use
 `print-bytes-le` with an `f32le` consumer and keep diagnostics on stderr.
 
+#### Writing binary files
+
+Use `write-file-bytes` to create or truncate a file and
+`append-file-bytes` to append, creating the file if needed. Both take
+a filename followed by one or more numbers or numeric arrays. The
+unsuffixed functions use native byte order. Add `-le` or `-be` for a
+specific byte order, just as with `print-bytes`.
+
+```confetti
+write-file-bytes-le "audio.f32le" 0.0 {arr 0.25 -0.25}
+append-file-bytes-le "audio.f32le" 0.0
+```
+
+The resulting file contains four little-endian 32-bit floating-point
+samples (16 bytes). The desktop interpreter registers these functions
+through Lispico’s optional `stdlib-file-io-bytes` module.
+
 ### Standalone literal directives
 
 A directive consisting of **exactly one** quoted string or numeric literal,

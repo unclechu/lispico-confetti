@@ -17,6 +17,9 @@
 #include "lispico/src/stdlib-sleep.h"
 #include "lispico/src/stdlib-env-var.h"
 #include "lispico/src/stdlib-file-io.h"
+#ifndef LISPICO_NO_FILE_IO_BYTES
+#include "lispico/src/stdlib-file-io-bytes.h"
+#endif
 #include "lispico/src/stdlib-time.h"
 #include "lispico/src/stdlib-tty.h"
 #include "lispico/src/symbol-error.h"
@@ -65,6 +68,9 @@ static void eval_settings_cb(EvalSettingsInterface *interface) {
   POPULATE_STDLIB_TIME();
   POPULATE_STDLIB_ENV_VAR();
   POPULATE_STDLIB_FILE_IO();
+#ifndef LISPICO_NO_FILE_IO_BYTES
+  POPULATE_STDLIB_FILE_IO_BYTES();
+#endif
   POPULATE_STDLIB_TTY();
 
   // CLI definitions come last, intentionally allowing overrides of built-in

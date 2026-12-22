@@ -182,6 +182,24 @@ printf 'println-bytes-le 123 "x"\n' > "$TMP_DIR/bad-bytes.confetti"
 run_case 'validate all words before printing' 1 '' '(println-bytes-le) argument 2' \
   "$TMP_DIR/bad-bytes.confetti"
 
+# Read back each pair to verify all six file writers and both borrowed streams.
+cat > "$TMP_DIR/file-bytes.confetti" <<'EOF'
+var "path" {arr-get args 0}
+write-file-bytes path 0x41414141
+append-file-bytes path 0x42424242
+print {read-file path}
+write-file-bytes-le path 0x46454443
+append-file-bytes-be path 0x4748494A
+print {read-file path}
+write-file-bytes-be path 0x4B4C4D4E
+append-file-bytes-le path 0x5251504F
+print {read-file path}
+write-file-bytes-be "/dev/stdout" 0x53545556
+append-file-bytes-le "/dev/stderr" 0x5A595857
+EOF
+run_case 'binary file writers' 0 'AAAABBBBCDEFGHIJKLMNOPQRSTUV' 'WXYZ' \
+  "$TMP_DIR/file-bytes.confetti" -- "$TMP_DIR/words.bin"
+
 # Conditional compilation must not introduce runtime symbols or process
 # excluded includes and directives. The same source has two possible results.
 printf 'when-defined "DEBUG" {id 42}\nwhen-not-defined "DEBUG" {id 7}\n' > "$TMP_DIR/condition.confetti"
