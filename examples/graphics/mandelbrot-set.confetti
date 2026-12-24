@@ -1,0 +1,118 @@
+#!/usr/bin/env lispico-confetti
+# License SPDX: MIT
+
+include "modules/animation-boilerplate.confetti"
+
+# *3 because each pixel has 3 bytes for RGB.
+str-new "frame-buf" { width * height * 3 }
+var "frame-idx" 0
+
+macro "write-pixel" args red green blue {
+  str-set "frame-buf" frame-idx red green blue
+  frame-idx += 3
+}
+
+# Mandelbrot Set detalization iterations per second.
+var "detalization-speed" 30.
+
+# Configurable zoom and navigation
+seq {
+  if { kind-of "zoom" == empty-kind } then {
+    # Zoom out a little
+    var "zoom" .75
+  }
+  assert { id { type-of zoom == f32 } && { zoom > 0. } }
+
+  if { kind-of "nav-x" == empty-kind } then {
+    # Kind of centering the most interesting part
+    var "nav-x" -.25
+  }
+  assert { type-of nav-x == f32 }
+
+  if { kind-of "nav-y" == empty-kind } then { var "nav-y" 0. }
+  assert { type-of nav-y == f32 }
+}
+
+var "frame-n" 1
+repeat duration-frames series {
+  defer { frame-n += 1 }
+
+  eprintln-poly "Generating frame " frame-n "/" duration-frames "…"
+
+  frame-idx = 0
+  local "t" { expand-macro "get-frame-seconds-time" frame-n }
+
+  if { id { fps == 1 } && { duration-seconds-f == 1. } } then {
+    # Fixed forwarded “time” when rendering only one frame
+    t = 1.
+  }
+
+  MAX-ITERATIONS := 1000
+
+  local "iterations-limit" {
+    min {
+      descend MAX-ITERATIONS
+      type u32 { round { t * detalization-speed } }
+    }
+  }
+
+  local "row" 0
+  repeat height series {
+    defer { row += 1 }
+
+    local "col" 0
+    repeat width series {
+      defer { col += 1 }
+
+      expand-macro "get-ndc-coordinates" col row "ndc-x" "ndc-y"
+
+      ndc-x += nav-x
+      ndc-y += nav-y
+
+      # Scaling/zooming-in
+      ndc-x /= zoom
+      ndc-y /= zoom
+
+      local "i" 0
+      local "x" 0.
+      local "y" 0.
+
+      local "result" {
+        repeat series {
+
+          if i >= iterations-limit { break 1 0. }
+
+          local "xx" { x * x }
+          local "yy" { y * y }
+
+          # Escape condition
+          if { id { xx + yy } > 4. } then {
+            break 1 { type f32 i / type f32 iterations-limit }
+          }
+
+          # z = z² + c
+          y = { id { 2. * x * y } + ndc-y }
+          x = { id { xx - yy } + ndc-x }
+
+          i += 1
+        }
+      }
+
+      # Normalized floating point colors (between 0.0 and 1.0).
+      # Note that here they are not clamped yet, can go below 0 and above 1!
+      local "r" { id { sqrt result } / 3. }
+      local "g" result
+      local "b" { sqrt result }
+
+      expand-macro "write-pixel" {
+        type u32 { clamp r 0. 1. * descend MAX-COLOR-COMPONENT-VALUE-F }
+        type u32 { clamp g 0. 1. * descend MAX-COLOR-COMPONENT-VALUE-F }
+        type u32 { clamp b 0. 1. * descend MAX-COLOR-COMPONENT-VALUE-F }
+      }
+    }
+  }
+
+  local "file-path" { get-frame-file-path frame-n }
+  eprintln "Writing frame file “" file-path "”…"
+  make-frame-file file-path frame-buf
+}

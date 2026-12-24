@@ -1,0 +1,127 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+if { arr-size args != 4 } then {
+  fail {
+    "Incorrect `args`."
+    "\\nUsage: "; argv[1]; " --"
+      " FRAME-FILE-PATH-PREFIX"
+      " FRAME-NUM-ZERO-PAD"
+      " FRAME-FILE-PATH-SUFFIX"
+      " DURATION-SECONDS"
+    "\\nUsage example: "; argv[1]; " -- build/animation-name/frame- 3 .ppm 5.0"
+    "\\nWill produce frame files like: build/animation-name/frame-001.ppm"
+  }
+}
+
+var "frame-file-path-prefix" { str-take args[0] { str-len args[0] } }
+var "frame-file-path-prefix-len" { str-size frame-file-path-prefix }
+var "frame-file-path-zero-pad" { type u32 args[1] }
+var "frame-file-path-suffix" args[2]
+var "duration-seconds-f" { type f32 args[3] }
+
+assert { duration-seconds-f > 0. }
+
+if { kind-of "width" == empty-kind } then { var "width" 320 }
+if { kind-of "height" == empty-kind } then { var "height" 240 }
+if { kind-of "fps" == empty-kind } then { var "fps" 30 }
+assert { id { type-of width == u32 } && { width > 0 } }
+assert { id { type-of height == u32 } && { height > 0 } }
+assert { id { type-of fps == u32 } && { fps > 0 } }
+var "width-f" { type f32 width }
+var "height-f" { type f32 height }
+var "fps-f" { type f32 fps }
+
+var "duration-frames-f" { duration-seconds-f * fps-f }
+var "duration-frames" { type u32 duration-frames-f }
+assert { duration-frames > 0 }
+
+fn "get-amount-of-number-digits" args number series {
+  assert { type-of number == u32 }
+  local "count" 1
+  while number >= 10 series {
+    count += 1
+    number /= 10
+  }
+  id count
+}
+
+# Frame file path
+seq {
+  str-new "frame-file-path-buf" 128
+  str-new "zero-pad-buf" 16
+  assert { frame-file-path-zero-pad <= str-size zero-pad-buf }
+
+  # Writes the result to `frame-file-path-buf` and returning immutable reference
+  # view of it (mind that the underlying string may change on next call).
+  # Runtime storage allocation-free (writing only to existing string buffers).
+  fn "get-frame-file-path" args frame-n series {
+    assert { type-of frame-n == u32 }
+
+    # Set file path prefix
+    local "i" frame-file-path-prefix-len
+    str-set "frame-file-path-buf" frame-file-path-prefix
+
+    local "digits-amount" { get-amount-of-number-digits frame-n }
+    assert { digits-amount <= frame-file-path-zero-pad }
+
+    # Zero-pad
+    repeat { frame-file-path-zero-pad - digits-amount } series {
+      $frame-file-path-buf[i] = descend { str-char "0" }
+      i += 1
+    }
+
+    # Print number (`frame-n` modified)
+    seq {
+      i += digits-amount
+      local "j" i
+      # Writing backwards (from least significant digit to most significant)
+      repeat digits-amount series {
+        j -= 1
+        $frame-file-path-buf[j] = { descend { str-char "0" } + { frame-n % 10 } }
+        frame-n /= 10
+      }
+    }
+
+    $frame-file-path-buf[i] = frame-file-path-suffix
+    str-take frame-file-path-buf { i + str-len frame-file-path-suffix }
+  }
+}
+
+# Creating frame file
+seq {
+  MAX-COLOR-COMPONENT-VALUE := 255
+  MAX-COLOR-COMPONENT-VALUE-F :=! type f32 MAX-COLOR-COMPONENT-VALUE
+
+  fn "make-frame-file" immutable-args frame-file-path frame-str-buf series {
+    assert { type-of frame-file-path == s }
+    assert { type-of frame-str-buf == s }
+
+    write-file-poly frame-file-path {
+      # Print PPM header
+      "P6\\n"
+      id width; " "; id height; "\\n"
+      descend MAX-COLOR-COMPONENT-VALUE; "\\n"
+    }
+
+    # Frame binary content
+    append-file frame-file-path frame-str-buf
+  }
+}
+
+macro "get-frame-seconds-time" args frame-n { type f32 frame-n / fps-f }
+
+# Get Normalized Device Coordinates (NDC).
+#
+# X and Y range from -1 to +1 where X=-1 Y=-1 is left-bottom corner of the frame.
+# With a frame aspect ratio compensation (so that a circle stays a circle in a rectangular frame).
+macro "get-ndc-coordinates" args x y ndc-x-var-name ndc-y-var-name {
+  macro-assert { type-of ndc-x-var-name == s }
+  macro-assert { type-of ndc-y-var-name == s }
+
+  # Without aspect ratio compensation you would divide NDC-X at the end
+  # by `width-f` instead of `height-f`.
+  local ndc-x-var-name { id { id { 2. * { type f32 x + 0.5 } } - width-f } / height-f }
+  local ndc-y-var-name { id { height-f - { 2. * { type f32 y + 0.5 } } } / height-f }
+}
