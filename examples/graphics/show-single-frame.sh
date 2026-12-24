@@ -12,6 +12,7 @@ if [[ "$LISPICO_EXECUTABLE" == lispico-confetti ]]; then
 fi
 
 # Example: SHOW_FRAME_CMD='eog --'
+# You can also set SHOW_FRAME_CMD=true to skip it (only render the frame).
 : "${SHOW_FRAME_CMD:=xdg-open}"
 if [[ "$SHOW_FRAME_CMD" == xdg-open ]]; then
   >/dev/null type xdg-open

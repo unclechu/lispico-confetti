@@ -34,13 +34,17 @@ seq {
 }
 
 var "frame-n" 1
+var "frame-n-zero-index" { frame-n - 1 }
 repeat duration-frames series {
-  defer { frame-n += 1 }
+  defer series {
+    frame-n += 1
+    frame-n-zero-index += 1
+  }
 
   eprintln-poly "Generating frame " frame-n "/" duration-frames "…"
 
   frame-idx = 0
-  local "t" { expand-macro "get-frame-seconds-time" frame-n }
+  local "t" { expand-macro "get-frame-seconds-time" frame-n-zero-index }
 
   if { id { fps == 1 } && { duration-seconds-f == 1. } } then {
     # Fixed forwarded “time” when rendering only one frame
