@@ -27,6 +27,9 @@ concentrates on expressing Lispico programs using Confetti syntax.
 
 ## Example programs
 
+See [examples](examples) for smaller programs demonstrating
+individual language features.
+
 ### Labyrinth
 
 [Labyrinth](examples/games/labyrinth.confetti) is a fully playable terminal
@@ -84,12 +87,63 @@ See the [entry point](examples/games/labyrinth.confetti),
 [game implementation](examples/games/labyrinth) and
 [shared modules](examples/games/modules) for the complete source code.
 
-See also [examples](examples) for smaller programs demonstrating
-individual language features.
+### Mandelbrot Set
+
+[Mandelbrot Set](examples/graphics/mandelbrot-set.confetti) is a procedural
+animation generator written entirely in Lispico Confetti.
+
+The animation progressively reveals the boundary of the Mandelbrot set
+by increasing the maximum number of iterations of the recurrence
+at a rate of 30 additional iterations per second.
+
+![Mandelbrot Set animation](https://raw.githubusercontent.com/unclechu/lispico-confetti/913462ff6c0c9ca609f1870a86a751ee182bc048/examples/graphics/mandelbrot-set.gif)
+
+The example demonstrates:
+
+- Floating-point arithmetic and mathematical functions
+- Complex number arithmetic implemented using scalar operations
+- Normalized screen coordinates and aspect ratio compensation
+- Parse-time macros and metaprogramming
+- Runtime configuration through command-line variables
+- Mutable strings used as reusable binary RGB frame buffers
+- Binary file output in the PPM (Portable Pixmap) image format
+- Sharing reusable animation infrastructure between programs using `include`
+
+Every pixel is calculated by the Lispico interpreter. No external
+graphics libraries are involved in rendering the frames. FFmpeg is
+used to assemble the generated images into a video/gif.
+
+#### Rendering a single frame
+
+```sh
+LISPICO_EXECUTABLE=./lispico-confetti \
+  examples/graphics/show-single-frame.sh \
+  examples/graphics/mandelbrot-set.confetti
+```
+
+#### Rendering an animation
+
+```sh
+LISPICO_EXECUTABLE=./lispico-confetti \
+  WIDTH=320 HEIGHT=240 FPS=30 DURATION=3.0 \
+  examples/graphics/show-animation.sh \
+  examples/graphics/mandelbrot-set.confetti
+```
+
+The animation rendering script requires FFmpeg and opens the resulting
+video using `xdg-open` by default.
+
+The resolution, frame rate, duration, zoom level and position within
+the complex plane are configurable without modifying the program’s
+source code.
+
+See the [animation implementation](examples/graphics/mandelbrot-set.confetti)
+and the [shared animation boilerplate](examples/graphics/modules/animation-boilerplate.confetti)
+for the complete source code.
 
 #### Inspecting the generated Lispico expressions
 
-You can also inspect the fully expanded program in Lispico's native
+You can also inspect the fully expanded program in Lispico’s native
 S-expression syntax, after all parse-time metaprogramming has taken place:
 
 ```sh
