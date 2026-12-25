@@ -8,31 +8,22 @@ when-not-defined "BUF-SIZE" { BUF-SIZE := 512 }
 when-not-defined "MASTER-GAIN" { MASTER-GAIN := .15 }
 
 macro-if ENDIANNESS == "LE" {
-
-  macro "print-bytes" var-args {
-    print-bytes-le {
-      i @= 0
-      macro-repeat argc seq {
-        macro-get-arg i
-        i @+=! 1
-      }
-    }
-  }
-
+  ENDIANNESS-PRINT-BYTES-FN := print-bytes-le
 } else macro-if ENDIANNESS == "BE" {
-
-  macro "print-bytes" var-args {
-    print-bytes-be {
-      i @= 0
-      macro-repeat argc seq {
-        macro-get-arg i
-        i @+=! 1
-      }
-    }
-  }
-
+  ENDIANNESS-PRINT-BYTES-FN := print-bytes-be
 } else {
   error-poly "[FAIL] Incorrect ENDIANNESS value: “" ENDIANNESS "”"
+}
+
+macro "print-bytes" var-args {
+  expr {
+    expand ENDIANNESS-PRINT-BYTES-FN
+    i @= 0
+    macro-repeat argc seq {
+      macro-get-arg i
+      i @+=! 1
+    }
+  }
 }
 
 macro-assert { BUF-SIZE > 0 }
@@ -47,4 +38,5 @@ A4-F :=! type f32 A4
 
 macro-assert { SAMPLE-RATE > { A4 * 2 } }
 
-arr-new "audio-buf" f32 { descend BUF-SIZE }
+# Stereo buffer (2 channels)
+arr-new "audio-buf" f32 { descend { BUF-SIZE * 2 } }

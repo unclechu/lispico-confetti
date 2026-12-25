@@ -24,9 +24,13 @@ repeat series {
   local "i" 0
 
   repeat { descend BUF-SIZE } series {
+
+    # Write 2 samples (stereo)
     audio-buf[i] = { sin phase * descend MASTER-GAIN }
+    audio-buf[] { i + 1 } = { sin phase * descend MASTER-GAIN }
+
     expand-macro "advance-phase"
-    i += 1
+    i += 2
   }
 
   expand-macro "print-bytes" audio-buf

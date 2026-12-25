@@ -2,11 +2,17 @@
 # License SPDX: MIT
 set -o errexit || exit; set -o errtrace; set -o nounset; set -o pipefail
 
->/dev/null type ffplay
-
 : "${LISPICO_EXECUTABLE:=lispico-confetti}"
 if [[ "$LISPICO_EXECUTABLE" == lispico-confetti ]]; then
   >/dev/null type lispico-confetti
+fi
+
+# Set either to `FFPLAY` or `APLAY`.
+: "${PLAYER:=FFPLAY}"
+if [[ "$PLAYER" == FFPLAY ]]; then
+  >/dev/null type ffplay
+elif [[ "$PLAYER" == APLAY ]]; then
+  >/dev/null type aplay
 fi
 
 if (( $# == 1 )) && [[ -e "$1" && "$1" =~ \.confetti$ ]]; then
@@ -23,12 +29,17 @@ fi
 
 if [[ "$ENDIANNESS" == LE ]]; then
   FFMPEG_FORMAT=f32le
+  APLAY_FORMAT=FLOAT_LE
 elif [[ "$ENDIANNESS" == BE ]]; then
   FFMPEG_FORMAT=f32be
+  APLAY_FORMAT=FLOAT_BE
 else
   >&2 printf '[FAIL] Incorrect ENDIANNESS value: “%s”\n' "$ENDIANNESS"
   exit 1
 fi
+
+FFMPEG_CHANNELS=stereo
+APLAY_CHANNELS=2
 
 GENERATE_SOUND_CMD=(
   "$LISPICO_EXECUTABLE"
@@ -43,10 +54,27 @@ FFPLAY_CMD=(
   ffplay
   -f "$FFMPEG_FORMAT"
   -ar "$SAMPLE_RATE"
-  -ch_layout mono
+  -ch_layout "$FFMPEG_CHANNELS"
   -showmode rdft
   - # Read from stdin
 )
 
+APLAY_CMD=(
+  aplay
+  -t raw
+  -f "$APLAY_FORMAT"
+  -r "$SAMPLE_RATE"
+  -c "$APLAY_CHANNELS"
+)
+
+if [[ "$PLAYER" == FFPLAY ]]; then
+  PLAY_CMD=("${FFPLAY_CMD[@]}")
+elif [[ "$PLAYER" == APLAY ]]; then
+  PLAY_CMD=("${APLAY_CMD[@]}")
+else
+  >&2 printf '[FAIL] Unexpected PLAYER value: “%s”\n' "$PLAYER"
+  exit 1
+fi
+
 set -o xtrace
-"${GENERATE_SOUND_CMD[@]}" | "${FFPLAY_CMD[@]}"
+"${GENERATE_SOUND_CMD[@]}" | "${PLAY_CMD[@]}"
