@@ -33,6 +33,18 @@ macro-assert { MASTER-GAIN <= 1. }
 
 SAMPLE-RATE-F :=! type f32 SAMPLE-RATE
 
+PI2 :=! { 2. * pi }
+
+macro "hz-radian-step" args freq {
+  id { descend PI2 * freq } / descend SAMPLE-RATE-F
+}
+
+# Prevent from loosing precision over time.
+macro "wrap-radians" args radians {
+  macro-assert { type-of radians == name }
+  if { radians >= descend PI2 } then { radians -= descend PI2 }
+}
+
 A4 := 445 # Not 440
 A4-F :=! type f32 A4
 

@@ -5,12 +5,6 @@ include "modules/audio-boilerplate.confetti"
 
 set-stdout-buffering 0
 
-PI2 :=! { 2. * pi }
-
-macro "hz-radian-step" args freq {
-  id { descend PI2 * freq } / descend SAMPLE-RATE-F
-}
-
 var "phase-l" 0.
 var "phase-r" 0.
 
@@ -23,12 +17,6 @@ var "tremolo-l-phase" 0.
 var "tremolo-r-phase" 0.
 var "tremolo-l-step" { descend { expand-macro "hz-radian-step" .5 } }
 var "tremolo-r-step" { descend { expand-macro "hz-radian-step" .7 } }
-
-# Prevent from loosing precision over time.
-macro "wrap-radians" args radians {
-  macro-assert { type-of radians == name }
-  if { radians >= descend PI2 } then { radians -= descend PI2 }
-}
 
 # Infinite oscillation loop
 repeat series {
@@ -44,14 +32,14 @@ repeat series {
     audio-buf[i] = {
       * {
         sin phase-l
-        id { sin tremolo-l-phase + 1. } / 2.
+        id { sin tremolo-l-phase + 1. } / 2. # Bias to oscillate within 0..+1
         descend MASTER-GAIN
       }
     }
     audio-buf[] { i + 1 } = {
       * {
         sin phase-r
-        id { sin tremolo-r-phase + 1. } / 2.
+        id { sin tremolo-r-phase + 1. } / 2. # Bias to oscillate within 0..+1
         descend MASTER-GAIN
       }
     }

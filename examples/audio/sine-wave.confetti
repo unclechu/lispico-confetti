@@ -6,18 +6,10 @@ include "modules/audio-boilerplate.confetti"
 set-stdout-buffering 0
 
 # Increment per sample in radians.
-var "step" { descend { id { 2. * pi * A4-F } / SAMPLE-RATE-F } }
+var "step" { descend { expand-macro "hz-radian-step" A4-F } }
 
 # Current oscillator state.
 var "phase" 0.
-
-macro "advance-phase" args {
-  WRAP-THRESHOLD @=! { 2. * pi }
-  phase += step
-  if { phase >= descend WRAP-THRESHOLD } then {
-    phase -= descend WRAP-THRESHOLD
-  }
-}
 
 # Infinite sine-wave oscillation loop
 repeat series {
@@ -29,7 +21,12 @@ repeat series {
     audio-buf[i] = { sin phase * descend MASTER-GAIN }
     audio-buf[] { i + 1 } = { sin phase * descend MASTER-GAIN }
 
-    expand-macro "advance-phase"
+    # Advance phase
+    seq {
+      phase += step
+      expand-macro "wrap-radians" phase
+    }
+
     i += 2
   }
 
