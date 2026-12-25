@@ -24,6 +24,7 @@ fi
 : "${MASTER_GAIN:=.15}"
 
 # Limit an infinite generator to this amount of seconds.
+# Set to 0 to remove the limit (take as much as generator outputs).
 : "${TAKE_SECONDS:=10}"
 
 : "${BITRATE:=128}"
@@ -54,6 +55,12 @@ GENERATE_SOUND_CMD=(
 
 FFMPEG_CHANNELS=2
 
+if (( TAKE_SECONDS == ̛0 )); then
+  FFMPEG_TIME_LIMIT_ARGS=()
+else
+  FFMPEG_TIME_LIMIT_ARGS=(-t "$TAKE_SECONDS")
+fi
+
 FFMPEG_CMD=(
   ffmpeg
 
@@ -62,7 +69,7 @@ FFMPEG_CMD=(
   -ac "$FFMPEG_CHANNELS"
   -i - # Read from stdin
 
-  -t "$TAKE_SECONDS"
+  "${FFMPEG_TIME_LIMIT_ARGS[@]}"
 
   -c:a libmp3lame
   -b:a "${BITRATE}k"
