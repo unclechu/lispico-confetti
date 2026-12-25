@@ -1,0 +1,81 @@
+#!/usr/bin/env lispico-confetti
+# License SPDX: MIT
+
+include "modules/audio-boilerplate.confetti"
+
+set-stdout-buffering 0
+
+PI2 :=! { 2. * pi }
+
+macro "hz-radian-step" args freq {
+  id { descend PI2 * freq } / descend SAMPLE-RATE-F
+}
+
+var "phase-l" 0.
+var "phase-r" 0.
+
+var "pitch-shift-l-phase" 0.
+var "pitch-shift-r-phase" 0.
+var "pitch-shift-l-step" { descend { expand-macro "hz-radian-step" 1. } }
+var "pitch-shift-r-step" { descend { expand-macro "hz-radian-step" 3. } }
+
+var "tremolo-l-phase" 0.
+var "tremolo-r-phase" 0.
+var "tremolo-l-step" { descend { expand-macro "hz-radian-step" .5 } }
+var "tremolo-r-step" { descend { expand-macro "hz-radian-step" .7 } }
+
+# Prevent from loosing precision over time.
+macro "wrap-radians" args radians {
+  macro-assert { type-of radians == name }
+  if { radians >= descend PI2 } then { radians -= descend PI2 }
+}
+
+# Infinite oscillation loop
+repeat series {
+  local "i" 0
+
+  repeat { descend BUF-SIZE } series {
+
+    local "freq-l" { descend A4-F + { 10. * sin pitch-shift-l-phase } }
+    local "freq-r" { descend A4-F + { 10. * sin pitch-shift-r-phase } }
+    local "step-l" { expand-macro "hz-radian-step" freq-l }
+    local "step-r" { expand-macro "hz-radian-step" freq-r }
+
+    audio-buf[i] = {
+      * {
+        sin phase-l
+        id { sin tremolo-l-phase + 1. } / 2.
+        descend MASTER-GAIN
+      }
+    }
+    audio-buf[] { i + 1 } = {
+      * {
+        sin phase-r
+        id { sin tremolo-r-phase + 1. } / 2.
+        descend MASTER-GAIN
+      }
+    }
+
+    # Advance phase
+    seq {
+      phase-l += step-l
+      phase-r += step-r
+      expand-macro "wrap-radians" phase-l
+      expand-macro "wrap-radians" phase-r
+
+      pitch-shift-l-phase += pitch-shift-l-step
+      pitch-shift-r-phase += pitch-shift-r-step
+      expand-macro "wrap-radians" pitch-shift-l-phase
+      expand-macro "wrap-radians" pitch-shift-r-phase
+
+      tremolo-l-phase += tremolo-l-step
+      tremolo-r-phase += tremolo-r-step
+      expand-macro "wrap-radians" tremolo-l-phase
+      expand-macro "wrap-radians" tremolo-r-phase
+    }
+
+    i += 2
+  }
+
+  expand-macro "print-bytes" audio-buf
+}
