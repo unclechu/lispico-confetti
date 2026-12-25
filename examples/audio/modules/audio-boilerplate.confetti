@@ -1,0 +1,50 @@
+# License SPDX: MIT
+
+instruction "include-once"
+
+when-not-defined "ENDIANNESS" { ENDIANNESS := "LE" }
+when-not-defined "SAMPLE-RATE" { SAMPLE-RATE := 48_000 }
+when-not-defined "BUF-SIZE" { BUF-SIZE := 512 }
+when-not-defined "MASTER-GAIN" { MASTER-GAIN := .15 }
+
+macro-if ENDIANNESS == "LE" {
+
+  macro "print-bytes" var-args {
+    print-bytes-le {
+      i @= 0
+      macro-repeat argc seq {
+        macro-get-arg i
+        i @+=! 1
+      }
+    }
+  }
+
+} else macro-if ENDIANNESS == "BE" {
+
+  macro "print-bytes" var-args {
+    print-bytes-be {
+      i @= 0
+      macro-repeat argc seq {
+        macro-get-arg i
+        i @+=! 1
+      }
+    }
+  }
+
+} else {
+  error-poly "[FAIL] Incorrect ENDIANNESS value: “" ENDIANNESS "”"
+}
+
+macro-assert { BUF-SIZE > 0 }
+macro-assert { SAMPLE-RATE > 0 }
+macro-assert { MASTER-GAIN >= 0. }
+macro-assert { MASTER-GAIN <= 1. }
+
+SAMPLE-RATE-F :=! type f32 SAMPLE-RATE
+
+A4 := 445 # Not 440
+A4-F :=! type f32 A4
+
+macro-assert { SAMPLE-RATE > { A4 * 2 } }
+
+arr-new "audio-buf" f32 { descend BUF-SIZE }

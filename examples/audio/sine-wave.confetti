@@ -1,0 +1,33 @@
+#!/usr/bin/env lispico-confetti
+# License SPDX: MIT
+
+include "modules/audio-boilerplate.confetti"
+
+set-stdout-buffering 0
+
+# Increment per sample in radians.
+var "step" { descend { id { 2. * pi * A4-F } / SAMPLE-RATE-F } }
+
+# Current oscillator state.
+var "phase" 0.
+
+macro "advance-phase" args {
+  WRAP-THRESHOLD @=! { 2. * pi }
+  phase += step
+  if { phase >= descend WRAP-THRESHOLD } then {
+    phase -= descend WRAP-THRESHOLD
+  }
+}
+
+# Infinite sine-wave oscillation loop
+repeat series {
+  local "i" 0
+
+  repeat { descend BUF-SIZE } series {
+    audio-buf[i] = { sin phase * descend MASTER-GAIN }
+    expand-macro "advance-phase"
+    i += 1
+  }
+
+  expand-macro "print-bytes" audio-buf
+}
