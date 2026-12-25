@@ -1,3 +1,5 @@
+build/
+
 *.mp3
 *.ogg
 *.wav

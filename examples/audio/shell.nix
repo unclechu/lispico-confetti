@@ -3,6 +3,7 @@
 
 pkgs.mkShell {
   packages = [
-    pkgs.ffmpeg
+    pkgs.ffmpeg # ffplay
+    pkgs.alsa-utils # aplay
   ];
 }
