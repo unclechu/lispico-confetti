@@ -1356,6 +1356,27 @@ macro-assert {expr-size {expr-get ITEMS 1} == 2}
 + {expr-get ITEMS 1} # (+ 20 30)
 ```
 
+In an ordinary call, a bare `seq` immediately before a block groups the
+block as one structural argument. This also works after other arguments
+and for empty blocks. For example, these two spellings store the same AST.
+
+```confetti
+SHORT := seq { song seq { id a-minor; id a-minor } }
+LONG := seq { song { seq { id a-minor; id a-minor } } }
+macro-assert { show SHORT == { show LONG } }
+
+entry := expr-get SHORT 0
+macro-assert { expr-size entry == 2 }
+items := expr-get entry 1
+macro-assert { expr-is-seq items }
+macro-assert { expr-size items == 2 }
+```
+
+Here `song` is child 0 and the sequence is child 1. Omitting `seq` in
+`song { id a-minor; id a-minor }` gives two separate arguments instead.
+Use `song { id seq; id a-minor }` to pass the name `seq` as data.
+A bare `seq` without a following block remains an ordinary argument.
+
 Confetti’s `expr` and `id` translation helpers do not appear as ordinary
 AST children. A raw `expr` list headed by `seq` is still an ordinary list,
 not a structural sequence. Its head is included in indexing and counting.
@@ -1826,6 +1847,9 @@ descend {stringify EMPTY} # ""
 A stored sequence is rendered as separate directives, one per line,
 without a `seq` wrapper or trailing newline. Nested sequence wrappers at
 the sequence level are flattened; empty sequences contribute no text.
+Inside a call, `stringify` and `error-poly` preserve each structural
+sequence argument, including `seq {}`. For example, `song seq { id a-minor }`
+renders in the nested form `song { seq { id a-minor } }` with line breaks.
 Both `define NAME seq {…}` and `define NAME {seq {…}}` store sequences
 with the same rendering. A flag definition renders as `"1"`.
 

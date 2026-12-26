@@ -3833,6 +3833,10 @@ int main(void) {
       "expr {\n  id /\n  1\n  0\n}"
     },
     {
+      "TREE := seq {song seq {id a-minor; id a-minor}}\nerror-poly {expr-get TREE 0}",
+      "song {\n  seq {\n    id a-minor\n    id a-minor\n  }\n}"
+    },
+    {
       "define \"TREE\" seq {1; seq {2; 3}}; error-poly TREE",
       "1\n2\n3"
     },

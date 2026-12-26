@@ -233,6 +233,68 @@ static void check_stringification(TestProgram *expanded, TestProgram *stringifie
   free(rendered);
 }
 
+// Stringify splices the outer sequence. Reparse its contents and inspect the
+// children directly so an ordinary list with the same spelling cannot pass.
+static void check_nested_sequences(TestProgram *original, TestProgram *reparsed) {
+  parse(
+    original,
+    "A := seq {\n"
+    "  song seq { id a-minor; id a-minor }\n"
+    "  foo 123 \"hello\" seq { seq {}; seq { synth A2 } }\n"
+    "  foo seq {}\n"
+    "  foo seq\n"
+    "  foo \"seq\" { id a-minor }\n"
+    "  foo { expr {id seq; id a-minor} }\n"
+    "}\n"
+    "B := seq {\n"
+    "  song { seq { id a-minor; id a-minor } }\n"
+    "  foo 123 \"hello\" { seq { seq {}; seq { synth A2 } } }\n"
+    "  foo { seq {} }\n"
+    "  foo { id seq }\n"
+    "  foo \"seq\" a-minor\n"
+    "  foo { expr {id seq; id a-minor} }\n"
+    "}\n"
+    "macro-assert {show A == {show B}}\n"
+    "descend {stringify A}\n"
+  );
+  assert(original->interpreter.expression_count == 1u);
+  const Expression *literal = &original->expressions[0];
+  assert(literal->kind == EXPR_STRING);
+  const ExpressionAllocation *text = get_expression_allocation(
+    &original->interpreter,
+    literal->data
+  );
+  assert(text != NULL);
+
+  char source[2048];
+  int length = snprintf(
+    source,
+    sizeof(source),
+    "TREE := seq {\n%s\n}\n"
+    "macro-assert {expr-size TREE == 6}\n"
+    "entry := expr-get TREE 0\n"
+    "macro-assert {expr-size entry == 2}\n"
+    "macro-assert {stringify {expr-get entry 0} == \"song\"}\n"
+    "items := expr-get entry 1\n"
+    "macro-assert {expr-is-seq items}\n"
+    "macro-assert {expr-size items == 2}\n"
+    "macro-assert {stringify {expr-get items 1} == \"a-minor\"}\n"
+    "nested := expr-get {expr-get TREE 1; 3}\n"
+    "macro-assert {expr-is-seq nested}\n"
+    "macro-assert {expr-is-seq {expr-get nested 0}}\n"
+    "macro-assert {expr-size {expr-get nested 0} == 0}\n"
+    "macro-assert {expr-is-seq {expr-get nested 1}}\n"
+    "macro-assert {expr-is-seq {expr-get {expr-get TREE 2; 1}}}\n"
+    "macro-assert {type-of {expr-get {expr-get TREE 3; 1}} == name}\n"
+    "macro-assert {type-of {expr-get {expr-get TREE 4; 1}} == s}\n"
+    "macro-assert {not {expr-is-seq {expr-get {expr-get TREE 5; 1}}}}\n"
+    "42",
+    (const char *)text->data
+  );
+  assert(length > 0 && (size_t)length < sizeof(source));
+  parse(reparsed, source);
+}
+
 static void cleanup(TestProgram *program) {
   free_program_metadata(&program->metadata);
   clean_expressions(&program->interpreter);
@@ -246,6 +308,7 @@ int main(void) {
   parse(&original, "");
   round_trip(&original, &reparsed);
   check_stringification(&original, &reparsed);
+  check_nested_sequences(&original, &reparsed);
 
   // Generate all 256 possible byte values, split into source literals. This
   // checks hexadecimal decoding, long strings and both escaping layers.

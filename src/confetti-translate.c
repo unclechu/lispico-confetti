@@ -1181,22 +1181,16 @@ static bool translate_call_span(
     (end - first) > 1 &&
     is_runtime_sequence(translator, conf_get_argument(directive, end - 1))
   );
-  // A definition owns the sequence wrapper; do not flatten its block into
-  // additional initializer arguments, even if the sequence is empty.
-  bool definition_seq = (
+  // A trailing `seq` groups the entire block as one structural argument.
+  // Leave a standalone `seq { … }` head and a bare name without a block alone.
+  bool explicit_seq = (
     include_block &&
-    (end - first) == 3 &&
-    (
-      is_bare_argument(translator, head, "define") ||
-      is_bare_argument(translator, head, "local-define") ||
-      is_bare_argument(translator, head, "define-reduced") ||
-      is_bare_argument(translator, head, "local-define-reduced")
-    ) &&
+    (end - first) > 1 &&
     is_bare_argument(translator, conf_get_argument(directive, end - 1), "seq")
   );
   // Exclude the block marker from the ordinary arguments.
   long argument_end = end;
-  if (explicit_sequence || definition_seq) argument_end--;
+  if (explicit_sequence || explicit_seq) argument_end--;
   for (long i = first; i < argument_end; ++i) {
     uint32_t argument = EXPR_NONE;
     const conf_argument *item = conf_get_argument(directive, i);
@@ -1217,7 +1211,7 @@ static bool translate_call_span(
     append_child(translator, *index, &previous_child, argument);
   }
 
-  if (definition_seq) {
+  if (explicit_seq) {
     uint32_t argument = EXPR_NONE;
     if (!translate_seq_block(translator, directive, &argument)) return false;
     append_child(translator, *index, &previous_child, argument);
